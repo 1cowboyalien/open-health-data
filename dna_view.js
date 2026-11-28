@@ -180,21 +180,26 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'dna', 'DNA', D.sample.label, true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'DNA panel', 'grp:dna', [ID], 'DNA');
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: a panel id (the row is a whole panel) or {key, id, label, pick} (one item in a panel): either way the row gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
-    (D.flags || []).forEach(f => { const d = document.createElement('div'); d.className = 't'; d.title = f.text; d.innerHTML = '<span class="nm">⚑ ' + esc(f.title) + '</span>'; d.onclick = () => { if (!sel.includes(ID)) setLabSel([ID], true); }; SEC.append(d); });
+      d.append(cb, nm); if (pid) d.append(typeof pid === 'string' ? onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)
+        : onlyBtn('Show only this panel, with just ' + pid.label, () => { if (!(soloLab && soloLab.key === pid.key)) pid.pick(); onlyLab(pid.key, [pid.id], pid.label); }, soloLab && soloLab.key === pid.key)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+    /* "only" on a view row (no tick of its own): just the DNA panel, on that view; it goes before the count */
+    const viewOnly = (d, view, title) => { const k = 'item:dna:' + (view ? 'view:' + view : 'flag:' + title),   // view null (a flag): the panel as it is
+      b = onlyBtn('Show only the DNA panel, on ' + title, () => { if (!(soloLab && soloLab.key === k) && view) { V.view = view; save(); } onlyLab(k, [ID], 'DNA · ' + title); }, soloLab && soloLab.key === k);
+      const n = d.querySelector('.n'); if (n) d.insertBefore(b, n); else d.appendChild(b); };
+    (D.flags || []).forEach(f => { const d = document.createElement('div'); d.className = 't'; d.title = f.text; d.innerHTML = '<span class="nm">⚑ ' + esc(f.title) + '</span>'; d.onclick = () => { if (!sel.includes(ID)) setLabSel([ID], true); }; viewOnly(d, null, f.title); SEC.append(d); });
     if (D.mito) { const d = document.createElement('div'); d.className = 't'; d.title = D.mito.intro; d.innerHTML = '<span class="nm">' + esc(D.mito.title) + '</span><span class="n">' + D.mito.variants.length + ' sites</span>';
-      d.onclick = () => { V.view = 'mito'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); }
+      d.onclick = () => { V.view = 'mito'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; viewOnly(d, 'mito', D.mito.title); SEC.append(d); }
     if (D.microbes) { const d = document.createElement('div'); d.className = 't'; d.title = D.microbes.intro; d.innerHTML = '<span class="nm">' + esc(D.microbes.title) + '</span><span class="n">' + D.microbes.organisms.length + ' named</span>';
-      d.onclick = () => { V.view = 'microbes'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); }
+      d.onclick = () => { V.view = 'microbes'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; viewOnly(d, 'microbes', D.microbes.title); SEC.append(d); }
     (D.views || []).forEach(X => { const d = document.createElement('div'); d.className = 't'; d.title = X.intro; d.innerHTML = '<span class="nm">' + esc(X.title) + '</span><span class="n">' + esc(X.count || '') + '</span>';
-      d.onclick = () => { V.view = 'x:' + X.key; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); });
-    SEC.append(row('Gene copies and drugs', D.genes.length + ' genes', 'Gene copy number in the tumor next to the drugs that target each gene', sel.includes(ID), v => setLabSel([ID], v)));
+      d.onclick = () => { V.view = 'x:' + X.key; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; viewOnly(d, 'x:' + X.key, X.title); SEC.append(d); });
+    SEC.append(row('Gene copies and drugs', D.genes.length + ' genes', 'Gene copy number in the tumor next to the drugs that target each gene', sel.includes(ID), v => setLabSel([ID], v), null, ID));
     /* gene ticks choose which genes the table shows (several at once); the name opens that gene's card */
     const shownG = () => sel.includes(ID) && V.view === 'genes';
     const showGenes = names => { setPicksG(names); V.view = 'genes'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } };
@@ -205,7 +210,8 @@
         S.append(row(g.gene + (g.mutation ? ' ●' : ''), fx(g.ratio), g.gene + ': ' + fx(g.ratio) + ' the genome average' + (g.mutation ? '\nMutation: ' + g.mutation.name : '') + '\nTick: show this gene in the table (tick several to see them together)\nClick the name: open its card in the DNA panel',
           shownG() && inG(g.gene),
           v => { const base = shownG() ? picksG() : []; showGenes(v ? base.concat(g.gene) : base.filter(x => x !== g.gene)); },
-          () => { open(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } })); });
+          () => { open(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } },
+          {key: 'item:dna:' + g.gene, id: ID, label: 'DNA · ' + g.gene, pick: () => { setPicksG([g.gene]); V.view = 'genes'; V.cur = g.gene; save(); }})); });
       const ss = S.firstChild, add = b => ss.insertBefore(b, ss.lastChild), gkey = 'grp:dna:' + G.key;
       add(miniBtn('All', 'Tick every gene in this group', () => showGenes((shownG() ? picksG() : []).concat(names))));
       add(miniBtn('None', 'Untick every gene in this group', () => showGenes(shownG() ? picksG().filter(x => !names.includes(x)) : [])));

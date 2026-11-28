@@ -391,15 +391,16 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'photo', NAME, ALL.length + ' photos', true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'photo panel', 'grp:photo', [IDS, IDG], NAME);
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: a panel id (the row is a whole panel) or {key, id, label, pick} (one item in a panel): either way the row gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
-    SEC.append(row('Photos over time', TL.length, 'Small pictures on the time axis, lined up with every chart', sel.includes(IDS), v => setLabSel([IDS], v)));
-    SEC.append(row('Gallery', ALL.length, 'Every photo and video by chapter and month; click one to open it, with its date and the stories told about it', sel.includes(IDG), v => setLabSel([IDG], v)));
+      d.append(cb, nm); if (pid) d.append(typeof pid === 'string' ? onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)
+        : onlyBtn('Show only this panel, with just ' + pid.label, () => { if (!(soloLab && soloLab.key === pid.key)) pid.pick(); onlyLab(pid.key, [pid.id], pid.label); }, soloLab && soloLab.key === pid.key)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+    SEC.append(row('Photos over time', TL.length, 'Small pictures on the time axis, lined up with every chart', sel.includes(IDS), v => setLabSel([IDS], v), null, IDS));
+    SEC.append(row('Gallery', ALL.length, 'Every photo and video by chapter and month; click one to open it, with its date and the stories told about it', sel.includes(IDG), v => setLabSel([IDG], v), null, IDG));
     /* chapter ticks choose which chapters the Gallery shows (several at once); the name opens the gallery at just that chapter */
     const shownC = () => sel.includes(IDG), nCh = CHS().length;
     const showChs = ts => { setChPicks(ts); S.win = false; saveS(); if (!sel.includes(IDG)) setLabSel([IDG], true); else { redrawAll(); list(); } };
@@ -408,7 +409,8 @@
     CH.filter(c => ALL.some(i => i.chapter === c.title)).forEach(c => { const n = ALL.filter(i => i.chapter === c.title).length;
       const open = () => { S.chapter = c.title; S.win = false; saveS(); if (!sel.includes(IDG)) setLabSel([IDG], true); else { redrawAll(); list(); } };
       G.append(row(c.title, n, (c.about || c.title) + '\nTick: show this chapter in the Gallery (tick several to see them together)\nClick the name: open the gallery at just this chapter', shownC() && inCh(c.title),
-        v => { const base = shownC() ? chPicks() : []; showChs(v ? base.concat(c.title) : base.filter(t => t !== c.title)); }, open)); });
+        v => { const base = shownC() ? chPicks() : []; showChs(v ? base.concat(c.title) : base.filter(t => t !== c.title)); }, open,
+        {key: 'item:photo:ch:' + c.title, id: IDG, label: 'Gallery · ' + c.title, pick: () => { setChPicks([c.title]); S.chapter = c.title; S.win = false; saveS(); }})); });
     { const gs = G.firstChild, add = b => gs.insertBefore(b, gs.lastChild), gkey = 'grp:photo:ch';
       add(miniBtn('All', 'Tick every chapter', () => showChs(CHS())));
       add(miniBtn('None', 'Untick every chapter', () => showChs([])));

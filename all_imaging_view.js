@@ -6,7 +6,7 @@
      imgall:dates = one row per kind of scan (brain MRI, head CT, spine MRI, PET, body CT, ultrasound, breast, echo, X-ray, …),
                     one point per study, coloured by hospital. Filled = pictures on file; hollow = report only;
                     square = pictures with no report on file. Hover: exam, the report's short impression, image count.
-                    Click a brain MRI we measured: open it in the slice viewer. Click a PET or nuclear scan: show its own panels.
+                    Click a brain MRI we measured: open it in the slice viewer. Click a PET, nuclear or CT scan: show its own panels.
    Library: an "All imaging" group under Imaging with the panel row and one row per kind of scan (tick = shown in the panel;
    "only" = only that kind). Hidden kinds are kept in localStorage labs.imgall.view.
    Data: STUDY_DATA = {kinds: [{key, label}], studies: [{date, kind, site, hospital, part, exam, short, reports, images}], note, made} */
@@ -46,6 +46,7 @@
   const action = s => s.kind === 'mri_brain' && measured(s.date) && typeof window.openMriViewer === 'function' ? ['Click: open it in the slice viewer', () => window.openMriViewer(s.date)]
     : s.kind === 'pet' && typeof PET_DATA !== 'undefined' ? ['Click: show the PET panels', () => setLabSel(['pet:dates'], true)]
     : s.kind === 'nm' && typeof NM_DATA !== 'undefined' && MRD.isId('nm:dates') ? ['Click: show the nuclear medicine panel', () => setLabSel(['nm:dates'], true)]
+    : typeof CT_DATA !== 'undefined' && MRD.isId('ct:dates') && (CT_DATA.scans || []).some(c => c.date === s.date) && /^(ct_|vessel)/.test(s.kind) ? ['Click: show the CT panels', () => setLabSel(['ct:dates'], true)]   // any CT the CT group lists, the arm CT angiogram too
     : null;
 
   function drawDates(id, body) {

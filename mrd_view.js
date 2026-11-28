@@ -518,7 +518,7 @@ ${ADATES.length ? `<div class="card" data-r="var"></div>
       cb.onclick = e => { e.stopPropagation(); setLabSel([id], cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = PANELS[id].title.replace('Signatera · ', ''); nm.title = PANELS[id].title + ' (tick to compare; click to open the full page)';
       const n = document.createElement('span'); n.className = 'n'; n.textContent = id === 'mrd:var' ? NT + ' · ' + ADATES.length + ' files' : '';
-      d.append(cb, nm, n); d.onclick = open;
+      d.append(cb, nm, onlyBtn('Show only ' + PANELS[id].title + ' (deselect the others)', () => onlyLab('id:' + id, [id], PANELS[id].title), soloLab && soloLab.key === 'id:' + id), n); d.onclick = open;
       d.onmouseenter = () => setHlLab(id); d.onmouseleave = () => setHlLab(null);
       G.appendChild(d);
     });
@@ -530,7 +530,7 @@ ${ADATES.length ? `<div class="card" data-r="var"></div>
       const nm = document.createElement('span'); nm.className = 'nm'; nm.innerHTML = 'Over time <span class="tag">BillionToOne · methylation score</span>';
       nm.title = 'Northstar Response Tumor Methylation Score (tick to compare; click to open the MRD page)';
       const n = document.createElement('span'); n.className = 'n'; n.textContent = 'latest ' + NS[NS.length - 1].value;
-      d.append(cb, nm, n); d.onclick = open;
+      d.append(cb, nm, onlyBtn('Show only ' + PANELS['mrd:ns'].title + ' (deselect the others)', () => onlyLab('id:' + 'mrd:ns', ['mrd:ns'], PANELS['mrd:ns'].title), soloLab && soloLab.key === 'id:' + 'mrd:ns'), n); d.onclick = open;
       d.onmouseenter = () => setHlLab('mrd:ns'); d.onmouseleave = () => setHlLab(null);
       N.appendChild(d);
     }

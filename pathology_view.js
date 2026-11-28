@@ -929,14 +929,15 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'path', 'Pathology', nSlides + ' slides', true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'Pathology panel', 'grp:path', [ID], 'Pathology');
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: a panel id (the row is a whole panel) or {key, id, label, pick} (one item in a panel): either way the row gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
-    SEC.append(row('Slide photos', nPhotos + ' photos', 'Overview, gallery, viewer and side-by-side compare of the slide photos', sel.includes(ID), v => setLabSel([ID], v)));
+      d.append(cb, nm); if (pid) d.append(typeof pid === 'string' ? onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)
+        : onlyBtn('Show only this panel, with just ' + pid.label, () => { if (!(soloLab && soloLab.key === pid.key)) pid.pick(); onlyLab(pid.key, [pid.id], pid.label); }, soloLab && soloLab.key === pid.key)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+    SEC.append(row('Slide photos', nPhotos + ' photos', 'Overview, gallery, viewer and side-by-side compare of the slide photos', sel.includes(ID), v => setLabSel([ID], v), null, ID));
     P.cases.forEach(c => {
       const G = section(SEC, 'path:' + c.key, c.title + ' · ' + c.date.slice(0, 7), c.slides.length + ' slides', false, 'grp', q);
       G.append(row('Line on the timeline', c.date.slice(0, 7), 'A line on every chart on ' + fd(c.date) + '; click the line to open these photos',
@@ -951,7 +952,8 @@
         G.append(row(slideName(c, s), (c.results[s.stain] || '').slice(0, 14), (c.results[s.stain] || '') + '\nTick: show this slide in the Gallery and Viewer (tick several to see them together)\nClick the name: open just this slide in the Viewer',
           shown() && inF(c, s),
           v => { const base = shown() ? picks(c) : []; showPicks(v ? base.concat(sk) : base.filter(k => k !== sk)); },
-          () => { open(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } })); });
+          () => { open(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } },
+          {key: 'item:path:' + sk, id: ID, label: 'Pathology · ' + slideName(c, s), pick: () => { setPicks(c, [sk]); open(); }})); });
       const gs = G.firstChild, add = b => gs.insertBefore(b, gs.lastChild), gkey = 'grp:path:' + c.key;
       add(miniBtn('All', 'Tick every slide of this biopsy', () => showPicks(allKeys(c))));
       add(miniBtn('None', 'Untick every slide of this biopsy', () => showPicks([])));

@@ -4,11 +4,13 @@ What is kept (in local/usage.sqlite, git-ignored, private):
 - hits:   one row per request: UTC time, IP, visitor ID, method, path, status, bytes, response ms,
           user agent, referer. Paths of scan/slide files are shortened to their folder
           (/imaging/..., /pathology/...), and query strings are dropped.
-- events: what the page itself reports (usage.js): page open/close, seconds on the page, which
+- events: what the page itself reports (usage.js): page open/close, a once-a-minute "still open"
+          mark while the tab is showing, seconds on the page, which
           controls and panels were used (only their code names, e.g. "click:txHide",
           "show:mrd"), screen size. Never health values, test names, or Ask-chat text.
 The visitor ID is a random cookie (ohd_vid) the server gives each browser, so the same browser
 is recognised on later visits. Clearing cookies or a private window looks like a new browser.
+Names the family gives to browsers and addresses on /stats are kept in local/usage_names.json.
 
 Rows older than KEEP_DAYS are deleted, and the table is capped at MAX_ROWS.
 """
@@ -30,7 +32,12 @@ MAX_ROWS = 1_000_000
 PAGE_PATHS = ("/", "/labs.html")
 STARTED = time.time()
 EV_OK = re.compile(r"^[A-Za-z0-9_:.\-+]{0,48}$")
-EV_TYPES = {"open", "close", "click", "show", "toggle", "hidden"}
+EV_TYPES = {"open", "close", "click", "show", "toggle", "hidden", "alive"}
+NOW_SECS = 300            # "watching now" = the page reported or asked for something this recently
+NAME_KEY = re.compile(r"^(b:[A-Za-z0-9_\-]{6,10}|ip:[0-9A-Fa-f:.]{3,45})$")
+NAME_LOCK = threading.Lock()
+PAGE_NAMES = {"/pathology-slides": "slides", "/pathology-review": "review", "/story": "story",
+              "/consent": "consent", "/ask/api/chat": "Ask"}
 
 
 def norm_path(p):
@@ -101,6 +108,18 @@ def device(ua):
     br = ("Edge" if "Edg/" in u else "Firefox" if re.search(r"Firefox|FxiOS", u)
           else "Chrome" if re.search(r"Chrome|CriOS", u) else "Safari" if "Safari" in u else "other")
     return os_, br
+
+
+def os_version(ua):
+    """The system version a user agent states, e.g. "iOS 18.7" or "macOS 10.15" (browsers often
+    freeze this number, so it is a hint, not a fact)."""
+    u = ua or ""
+    for name, rx in (("iOS", r"(?:iPhone )?OS (\d+[_.]\d+)"), ("Android", r"Android (\d+(?:\.\d+)?)"),
+                     ("macOS", r"Mac OS X (\d+[_.]\d+)"), ("Windows", r"Windows NT (\d+\.\d+)")):
+        m = re.search(rx, u)
+        if m and (name != "iOS" or re.search(r"iPhone|iPad", u)):
+            return name + " " + m.group(1).replace("_", ".")
+    return ""
 
 
 class Usage:
@@ -190,47 +209,98 @@ class Usage:
         db.commit()
         db.close()
 
+    # ---- names the family gives to browsers and addresses (private file next to the log) ----
+    def names_path(self):
+        return os.path.join(os.path.dirname(self.path), "usage_names.json")
+
+    def names(self):
+        n = load_conf(self.names_path())
+        return n if isinstance(n, dict) else {}
+
+    def set_name(self, key, name):
+        """key is 'b:<first 10 letters of a visitor ID>' or 'ip:<address>'; an empty name removes it."""
+        key, name = str(key)[:80], " ".join(str(name).split())[:40]
+        if not NAME_KEY.match(key):
+            return False
+        with NAME_LOCK:
+            n = self.names()
+            if name:
+                n[key] = name
+            else:
+                n.pop(key, None)
+            tmp = self.names_path() + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(n, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.names_path())
+        return True
+
     # ---- report ----
     def stats(self, rng="day"):
+        """Who counts as what:
+        - viewer: a browser whose page script reported back at least once (usage.js ran), so a real
+          browser showed the page. New = first seen ever inside the period; returning = seen before it.
+          The Claude app's own browser pane is listed with a tag and left out of the counts.
+        - automatic: checkers, scripts, link-preview fetchers and scanners (by user agent).
+        - no script: opened the page with a browser-like user agent, but the page never reported
+          (a preview fetcher posing as a browser, a blocked script, or a visit before /stats existed)."""
         span, step = {"hour": (3600, 300), "day": (86400, 3600), "week": (7 * 86400, 6 * 3600),
                       "month": (30 * 86400, 86400)}.get(rng, (86400, 3600))
         now = time.time()
         db = self.connect()
         db.row_factory = sqlite3.Row
         pv = "path IN ('/', '/labs.html') AND method = 'GET' AND status = 200"
+        names = self.names()
+        real = {r[0] for r in db.execute("SELECT DISTINCT vid FROM events WHERE vid != ''")}
+        # The Claude app's own browser pane (used when Claude checks the viewer) is listed, not counted.
+        claude = {r[0] for r in db.execute("SELECT DISTINCT vid FROM hits WHERE ua LIKE '%Claude/%' AND vid != ''")}
+        people_ids = real - claude
         first = {r[0]: r[1] for r in db.execute(
             "SELECT vid, MIN(t) FROM hits WHERE vid != '' GROUP BY vid")}
         ip_first = {r[0]: r[1] for r in db.execute(f"SELECT ip, MIN(t) FROM hits WHERE {pv} GROUP BY ip")}
+        # Whole-history figures for real viewers: page views and on how many different days they came.
+        ever = {r[0]: (r[1] or 0, r[2]) for r in db.execute(f"""SELECT vid, SUM({pv}),
+                COUNT(DISTINCT date(t, 'unixepoch', 'localtime')) FROM hits
+                WHERE vid IN (SELECT DISTINCT vid FROM events WHERE vid != '') GROUP BY vid""")}
 
         def summary(since):
             r = db.execute(f"""SELECT COUNT(*) req, SUM({pv}) views, COALESCE(SUM(bytes),0) bytes,
                 SUM(status >= 500) err5, SUM(status >= 400 AND status < 500) err4,
                 COUNT(DISTINCT CASE WHEN {pv} THEN ip END) ips
                 FROM hits WHERE t >= ?""", (since,)).fetchone()
-            vids = [v[0] for v in db.execute(
-                f"SELECT DISTINCT vid FROM hits WHERE t >= ? AND vid != '' AND {pv}", (since,))]
-            new = sum(1 for v in vids if first.get(v, 0) >= since)
+            seen = {v[0]: v[1] for v in db.execute(
+                f"SELECT vid, COUNT(*) FROM hits WHERE t >= ? AND vid != '' AND {pv} GROUP BY vid", (since,))}
+            people = [v for v in seen if v in people_ids]
+            new = sum(1 for v in people if first.get(v, 0) >= since)
             tp = db.execute("SELECT COALESCE(SUM(ms),0) FROM events WHERE t >= ? AND ev IN ('close','hidden')",
                             (since,)).fetchone()[0]
-            bots = db.execute(f"SELECT ua FROM hits WHERE t >= ? AND {pv}", (since,)).fetchall()
-            nbot = sum(1 for (ua,) in bots if device(ua)[0] == "bot")
+            pviews = sum(seen[v] for v in people)
             return {"requests": r["req"], "views": r["views"] or 0, "bytes": r["bytes"],
                     "errors5": r["err5"] or 0, "errors4": r["err4"] or 0, "ips": r["ips"],
-                    "browsers": len(vids), "newBrowsers": new, "returning": len(vids) - new,
-                    "secondsOnPage": round(tp / 1000), "botViews": nbot}
+                    "viewers": len(people), "newViewers": new, "returning": len(people) - new,
+                    "cameBack": sum(1 for v in people if ever.get(v, (0, 0))[1] >= 2),
+                    "viewerViews": pviews, "otherViews": (r["views"] or 0) - pviews,
+                    "otherBrowsers": len(seen) - len(people), "secondsOnPage": round(tp / 1000)}
 
         cards = {k: summary(now - s) for k, s in (("hour", 3600), ("day", 86400), ("month", 30 * 86400))}
         since = now - span
         start = since - since % step
         buckets = []
         for b0 in range(int(start), int(now) + 1, step):
-            buckets.append({"t": b0, "views": 0, "browsers": 0, "requests": 0, "bytes": 0})
+            buckets.append({"t": b0, "views": 0, "viewers": 0, "newViewers": 0, "viewerViews": 0,
+                            "requests": 0, "bytes": 0})
         idx = {b["t"]: b for b in buckets}
-        for r in db.execute(f"""SELECT CAST(t / ? AS INT) * ? b, COUNT(*) n, SUM({pv}) v,
-                COUNT(DISTINCT CASE WHEN {pv} AND vid != '' THEN vid END) u, SUM(bytes) nb
+        for r in db.execute(f"""SELECT CAST(t / ? AS INT) * ? b, COUNT(*) n, SUM({pv}) v, SUM(bytes) nb
                 FROM hits WHERE t >= ? GROUP BY b""", (step, step, start)):
             if r["b"] in idx:
-                idx[r["b"]].update(requests=r["n"], views=r["v"] or 0, browsers=r["u"], bytes=r["nb"] or 0)
+                idx[r["b"]].update(requests=r["n"], views=r["v"] or 0, bytes=r["nb"] or 0)
+        for r in db.execute(f"""SELECT CAST(t / ? AS INT) * ? b, vid, SUM({pv}) v FROM hits
+                WHERE t >= ? AND vid != '' GROUP BY b, vid""", (step, step, start)):
+            b = idx.get(r["b"])
+            if b and r["vid"] in people_ids:
+                b["viewers"] += 1
+                b["viewerViews"] += r["v"] or 0
+                if first.get(r["vid"], 0) >= r["b"]:
+                    b["newViewers"] += 1
 
         feats = {}
         for r in db.execute("""SELECT ev || ':' || detail k, COUNT(*) n, COUNT(DISTINCT vid) u
@@ -249,29 +319,97 @@ class Usage:
         screens = [list(r) for r in db.execute("""SELECT w || '×' || h s, COUNT(DISTINCT vid) FROM events
                 WHERE t >= ? AND ev = 'open' AND w > 0 GROUP BY s ORDER BY 2 DESC LIMIT 8""", (since,))]
 
-        visitors = []
-        for r in db.execute(f"""SELECT CASE WHEN vid != '' THEN vid ELSE 'ip:' || ip END who,
-                MAX(t) last, SUM({pv}) views, COUNT(*) req, GROUP_CONCAT(DISTINCT ip) ips,
-                MAX(ua) ua, SUM(bytes) bytes
-                FROM hits WHERE t >= ? GROUP BY who HAVING views > 0 ORDER BY last DESC LIMIT 60""", (since,)):
-            who = r["who"]
-            ips = (r["ips"] or "").split(",")
-            vid = "" if who.startswith("ip:") else who
-            fst = first.get(vid) if vid else ip_first.get(ips[0])
-            allv = db.execute(f"SELECT COUNT(*) FROM hits WHERE {pv} AND " +
-                              ("vid = ?" if vid else "ip = ?"), (vid or ips[0],)).fetchone()[0]
-            secs = db.execute("SELECT COALESCE(SUM(ms),0) FROM events WHERE ev IN ('close','hidden') AND " +
-                              ("vid = ?" if vid else "ip = ?") + " AND t >= ?", (vid or ips[0], since)).fetchone()[0]
-            kind, br = device(r["ua"])
-            visitors.append({"id": (vid[:6] if vid else "no cookie"), "ips": ips[:4],
-                             "where": "LAN" if all(is_lan(i) for i in ips) else "internet",
-                             "device": kind, "browser": br, "first": fst, "last": r["last"],
-                             "viewsInRange": r["views"], "viewsEver": allv, "bytes": r["bytes"],
-                             "secondsOnPage": round(secs / 1000), "newInRange": bool(fst and fst >= since),
-                             "bot": kind == "bot"})
+        # ---- who: one entry per browser (visitor ID), or per address when there is no ID ----
+        who = {}
+        for r in db.execute(f"""SELECT vid, ip, ua, MAX(t) last, SUM({pv}) views, COUNT(*) req,
+                COALESCE(SUM(bytes),0) bytes FROM hits WHERE t >= ? GROUP BY vid, ip, ua""", (since,)):
+            k = r["vid"] or "ip:" + r["ip"]
+            w = who.setdefault(k, {"vid": r["vid"], "ips": {}, "ua": "", "uaT": 0, "last": 0, "views": 0,
+                                   "req": 0, "bytes": 0, "pages": set()})
+            w["ips"][r["ip"]] = max(w["ips"].get(r["ip"], 0), r["last"])
+            if r["last"] > w["uaT"] and r["ua"]:
+                w["ua"], w["uaT"] = r["ua"], r["last"]
+            w["last"] = max(w["last"], r["last"])
+            w["views"] += r["views"] or 0
+            w["req"] += r["req"]
+            w["bytes"] += r["bytes"]
+        for r in db.execute("""SELECT DISTINCT vid, ip, path FROM hits WHERE t >= ? AND status = 200
+                AND path IN ('/pathology-slides', '/pathology-review', '/story', '/consent', '/ask/api/chat')""",
+                            (since,)):
+            w = who.get(r["vid"] or "ip:" + r["ip"])
+            if w:
+                w["pages"].add(PAGE_NAMES[r["path"]])
+        secs, ev_last, scr = {}, {}, {}
+        for r in db.execute("""SELECT vid, SUM(CASE WHEN ev IN ('close','hidden') THEN ms ELSE 0 END), MAX(t)
+                FROM events WHERE t >= ? AND vid != '' GROUP BY vid""", (since,)):
+            secs[r[0]], ev_last[r[0]] = (r[1] or 0) / 1000, r[2]
+        for r in db.execute("""SELECT vid, detail, MAX(t) FROM events WHERE ev = 'open'
+                AND detail LIKE 'screen-%' AND vid != '' GROUP BY vid"""):   # detail of the newest row
+            scr[r[0]] = r[1][7:]
+
+        def ip_list(w):
+            ips = sorted(w["ips"], key=lambda i: -w["ips"][i])
+            return [{"ip": i, "name": names.get("ip:" + i, ""), "lan": is_lan(i)} for i in ips[:6]], len(ips)
+
+        viewers, noscript, auto = [], [], {}
+        for k, w in who.items():
+            vid = w["vid"]
+            kind, br = device(w["ua"])
+            last = max(w["last"], ev_last.get(vid, 0))
+            if vid in real:
+                ips, nips = ip_list(w)
+                fst = first.get(vid)
+                viewers.append({
+                    "id": vid[:6], "key": "b:" + vid[:10], "name": names.get("b:" + vid[:10], ""),
+                    "ips": ips, "ipCount": nips, "where": "LAN" if all(is_lan(i) for i in w["ips"]) else "internet",
+                    "device": kind, "browser": br, "os": os_version(w["ua"]), "ua": w["ua"],
+                    "screen": scr.get(vid, ""), "first": fst, "last": last, "viewsInRange": w["views"],
+                    "viewsEver": ever.get(vid, (0, 0))[0], "daysEver": ever.get(vid, (0, 0))[1],
+                    "bytes": w["bytes"], "secondsOnPage": round(secs.get(vid, 0)),
+                    "newInRange": bool(fst and fst >= since), "pages": sorted(w["pages"]),
+                    "now": now - last < NOW_SECS, "claude": vid in claude})
+            elif kind == "bot":
+                lan = all(is_lan(i) for i in w["ips"])
+                loop = all(i in ("127.0.0.1", "::1") for i in w["ips"])
+                g = auto.setdefault((br, "this Mac" if loop else "home network" if lan else "internet"),
+                                    {"views": 0, "req": 0, "last": 0, "ips": set(), "ids": 0})
+                g["views"] += w["views"]
+                g["req"] += w["req"]
+                g["last"] = max(g["last"], w["last"])
+                g["ips"].update(w["ips"])
+                g["ids"] += 1
+            elif w["views"] or w["pages"]:
+                ips, nips = ip_list(w)
+                noscript.append({"id": vid[:6] if vid else "no cookie", "ips": ips, "ipCount": nips,
+                                 "where": "LAN" if all(is_lan(i) for i in w["ips"]) else "internet",
+                                 "device": kind, "browser": br, "os": os_version(w["ua"]), "ua": w["ua"],
+                                 "first": first.get(vid) if vid else ip_first.get(k[3:]), "last": w["last"],
+                                 "views": w["views"], "pages": sorted(w["pages"])})
+        viewers.sort(key=lambda v: -v["last"])
+        noscript.sort(key=lambda v: -v["last"])
+        automatic = sorted(({"what": k[0], "from": k[1], "views": g["views"], "requests": g["req"],
+                             "last": g["last"], "ids": g["ids"], "ips": sorted(g["ips"])[:4],
+                             "ipCount": len(g["ips"])} for k, g in auto.items()),
+                           key=lambda a: -a["requests"])
+
+        # ---- addresses: every address a real viewer came from in the period ----
+        addr = {}
+        for k, w in who.items():
+            if w["vid"] not in people_ids:
+                continue
+            label = names.get("b:" + w["vid"][:10]) or w["vid"][:6]
+            for ip, t in w["ips"].items():
+                a = addr.setdefault(ip, {"ip": ip, "name": names.get("ip:" + ip, ""), "lan": is_lan(ip),
+                                         "last": 0, "browsers": []})
+                a["last"] = max(a["last"], t)
+                a["browsers"].append(label)
+        addresses = sorted(addr.values(), key=lambda a: (-len(a["browsers"]), -a["last"]))[:80]
         db.close()
         return {"now": now, "range": rng, "span": span, "step": step, "cards": cards,
-                "timeline": buckets, "features": top, "screens": screens, "visitors": visitors,
+                "timeline": buckets, "features": top, "screens": screens,
+                "viewers": viewers[:200], "viewerCount": sum(1 for v in viewers if not v["claude"]),
+                "noscript": noscript[:60], "noscriptCount": len(noscript),
+                "automatic": automatic[:30], "addresses": addresses, "nowSecs": NOW_SECS,
                 "health": self.health()}
 
     # ---- health meter ----

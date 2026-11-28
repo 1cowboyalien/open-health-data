@@ -113,7 +113,7 @@ USAGE = None   # usage.Usage, set in __main__
 USAGE_JS = os.path.join(HERE, "usage.js")
 STATS_HTML = os.path.join(HERE, "stats_view.html")
 USAGE_CONF = os.path.join(LOCAL, "usage.json")
-NOLOG = ("/stats", "/api/stats", "/api/ping", "/usage.js", "/api/usage")
+NOLOG = ("/stats", "/api/stats", "/api/stats/name", "/api/ping", "/usage.js", "/api/usage")
 ASK_CONF = os.path.join(LOCAL, "ask.json")
 START = os.path.join(LOCAL, "start_view.json")
 CONSENT = consent.Consent(LOCAL, HERE)   # consent.py: the /consent page and Recipient Copies (off until local/consent/settings.json exists)
@@ -477,6 +477,18 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 return self.send(400, {"error": "bad"})
             return self.send(200, {"ok": USAGE.events(self, self._vid, body)})
+        if self.path.split("?")[0] == "/api/stats/name":   # a name for a browser or an address on /stats
+            ok, _ = self.stats_allowed()
+            n = int(self.headers.get("Content-Length") or 0)
+            if not ok or not USAGE:
+                return self.send(404, {"error": "not found"})
+            try:
+                assert 0 < n <= 1000
+                body = json.loads(self.rfile.read(n))
+                done = USAGE.set_name(body["key"], body.get("name", ""))
+            except Exception:  # noqa: BLE001
+                done = False
+            return self.send(200 if done else 400, {"ok": done})
         if self.path.split("?")[0] == "/api/start-view":
             return self.save_start()
         if self.path.split("?")[0] == "/photos/edits":

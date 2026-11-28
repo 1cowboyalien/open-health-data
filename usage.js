@@ -1,7 +1,7 @@
 /* Usage events for the viewer's /stats page (added by serve_viewer.py when it serves labs.html).
    Sends only code names of what was used: "click:<button id>", "click:window-<data-p>",
-   "show:<panel id>" when a hidden panel appears, plus page open/close, seconds the page was
-   visible, and the window size. Never text, test names, values, or anything typed. */
+   "show:<panel id>" when a hidden panel appears, plus page open/close, a once-a-minute "still
+   open" mark while the tab is showing, seconds the page was visible, and the window size. Never text, test names, values, or anything typed. */
 (() => {
   const q = [];
   let shownAt = document.visibilityState === 'visible' ? Date.now() : 0, spent = 0;
@@ -47,5 +47,7 @@
     else shownAt = Date.now();
   });
   addEventListener('pagehide', () => { pause(); add('close', '', spent); spent = 0; flush(true); });
+  // While the tab is showing, say so once a minute, so /stats can list who has the page open now.
+  setInterval(() => { if (document.visibilityState === 'visible') add('alive'); }, 60000);
   setInterval(() => flush(false), 20000);
 })();

@@ -47,6 +47,7 @@
     : s.kind === 'pet' && typeof PET_DATA !== 'undefined' ? ['Click: show the PET panels', () => setLabSel(['pet:dates'], true)]
     : s.kind === 'nm' && typeof NM_DATA !== 'undefined' && MRD.isId('nm:dates') ? ['Click: show the nuclear medicine panel', () => setLabSel(['nm:dates'], true)]
     : typeof CT_DATA !== 'undefined' && MRD.isId('ct:dates') && (CT_DATA.scans || []).some(c => c.date === s.date) && /^(ct_|vessel)/.test(s.kind) ? ['Click: show the CT panels', () => setLabSel(['ct:dates'], true)]   // any CT the CT group lists, the arm CT angiogram too
+    : typeof window.xrusOpen === 'function' && window.xrusOpen(s.kind, s.date, s.exam) ? ['Click: see its pictures', window.xrusOpen(s.kind, s.date, s.exam)]   // X-ray and ultrasound groups (xr_us_view.js)
     : null;
 
   function drawDates(id, body) {

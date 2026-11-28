@@ -616,9 +616,9 @@ function panelBtns(D,what,key,ids,label,opt){opt=opt||{};const s=D.firstChild,ad
  add(groupOnlyBtn(what,key,ids,soloLab&&soloLab.key===key,!!(soloLab&&soloLab.key!==key&&soloLab.ids.length===1&&ids.includes(soloLab.ids[0])),()=>onlyLab(key,ids,label)))}
 /* the pills at the top: "Only: <name> ✕" for labs and for medications */
 function soloBarRender(){const el=$('soloBar');el.innerHTML='';
- const pill=(what,name,off)=>{const p=document.createElement('span');p.className='solo';const t=document.createElement('span');t.textContent='Only '+what+': '+name;t.title=t.textContent;
+ const pill=(what,name,off)=>{const p=document.createElement('span');p.className='solo';const t=document.createElement('span');t.textContent=(what?'Only '+what+': ':'Only: ')+name;t.title=t.textContent;
   const b=document.createElement('button');b.textContent='✕ Show all again';b.title='Turn off "only" and bring back the earlier selection';b.onclick=off;p.append(t,b);el.appendChild(p)};
- if(soloLab)pill(soloLab.key.startsWith('grp:')?'lab group':'lab',soloLab.label,endSoloLab);
+ if(soloLab){const labs=soloLab.ids.length&&soloLab.ids.every(id=>BYID[id]);pill(!labs?'':soloLab.key.startsWith('grp:')?'lab group':'lab',soloLab.label,endSoloLab)}
  if(typeof soloMed!=='undefined'&&soloMed)pill(soloMed.key.startsWith('grp:')?'medication group':'medication',soloMed.label,endSoloMed)}
 function list(){const q=$('q').value.toLowerCase();const el=$('list');el.innerHTML='';sectionIds=[];
  const groups={};D.tests.forEach(t=>{if(t.kind==='vital'||(q&&!labSearch(t).includes(q)))return;(groups[t.panel]=groups[t.panel]||[]).push(t)});
@@ -1415,12 +1415,32 @@ if os.path.exists(img_json):
                 thumbs[f[:10]] = "data:image/jpeg;base64," + base64.b64encode(open(os.path.join(tdir, f), "rb").read()).decode()
     imgjs = ("const IMG_DATA=" + open(img_json).read().strip().replace("</", "<\\/") + ";\n"
              + "IMG_DATA.thumbs=" + json.dumps(thumbs) + ";\n"
+             # the 3D timelapse panel (Library → Imaging → Brain MRI) is offered only when phone_view.js and its model are on the page
+             + "IMG_DATA.phone3d=" + json.dumps(os.path.exists(os.path.join(os.path.dirname(out), "phone", "model.json"))) + ";\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lesion_chips.js")).read() + "\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "projection_dates.js")).read() + "\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lesion_trends_view.js")).read() + "\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "perfusion_view.js")).read() + "\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "swelling_view.js")).read() + "\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "imaging_view.js")).read())
+    # PET (Library → Imaging → PET; pet_view.js): only if local/imaging/pet/pet.json exists (made outside this repo: scan facts,
+    # our liver and brain numbers, the turning whole-body pictures served from local/imaging/pet/*.jpg)
+    pet_json = os.path.join(os.path.dirname(out), "imaging", "pet", "pet.json")
+    if os.path.exists(pet_json):
+        imgjs += ("\nconst PET_DATA=" + open(pet_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet_view.js")).read())
+    # Nuclear medicine (Library → Imaging → Nuclear medicine; nm_view.js): only if local/imaging/nm/nm.json exists (made outside
+    # this repo: every nuclear scan's tracer and dose, bone scan pictures, MUGA heartbeats, EF over time; pictures in local/imaging/nm/)
+    nm_json = os.path.join(os.path.dirname(out), "imaging", "nm", "nm.json")
+    if os.path.exists(nm_json):
+        imgjs += ("\nconst NM_DATA=" + open(nm_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nm_view.js")).read())
+    # CT (Library → Imaging → CT; ct_view.js): only if local/imaging/ct/ct.json exists (made outside this repo: every CT with its
+    # report summary and radiation dose, slice pictures in local/imaging/ct/)
+    ct_json = os.path.join(os.path.dirname(out), "imaging", "ct", "ct.json")
+    if os.path.exists(ct_json):
+        imgjs += ("\nconst CT_DATA=" + open(ct_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_view.js")).read())
 # Procedures (Library → Procedures): only if local/procedures/procedures.json exists. It is made outside this repo
 # (procedures, devices, hospital stays, visits, radiation fractions, with their sources); drawn by procedures_view.js.
 proc_json = os.path.join(os.path.dirname(out), "procedures", "procedures.json")
@@ -1428,6 +1448,31 @@ procjs = ""
 if os.path.exists(proc_json):
     procjs = ("const PROC_DATA=" + open(proc_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "procedures_view.js")).read())
+# Body CT slice viewer (Library → Imaging → CT → Body slice viewer; ct_viewer_view.js, after ct_view.js): only if
+# local/imaging/ct/viewer/ctv.json exists (made outside this repo by ../imaging/ct/build_ct_viewer.py; slice strips in the same folder)
+ctv_json = os.path.join(os.path.dirname(out), "imaging", "ct", "viewer", "ctv.json")
+if imgjs and os.path.exists(ctv_json):
+    imgjs += ("\nconst CTV_DATA=" + open(ctv_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_viewer_view.js")).read())
+# X-ray and Ultrasound (Library → Imaging → X-ray / Ultrasound; xr_us_view.js): only if local/imaging/xr_us/xr_us.json exists (made
+# outside this repo by ../imaging/xr_us/build_xr_us.py: every X-ray and ultrasound with our pictures, served from local/imaging/xr_us/*.jpg)
+xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")
+if imgjs and os.path.exists(xrus_json):
+    imgjs += ("\nconst XRUS_DATA=" + open(xrus_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "xr_us_view.js")).read())
+# Spine MRI (Library → Imaging → Spine MRI; spine_view.js): only if local/imaging/spine/spine.json exists (made outside this repo by
+# ../imaging/spine/build_spine.py: every spine MRI visit with side-view slice strips, served from local/imaging/spine/*.jpg)
+spine_json = os.path.join(os.path.dirname(out), "imaging", "spine", "spine.json")
+if imgjs and os.path.exists(spine_json):
+    imgjs += ("\nconst SPINE_DATA=" + open(spine_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spine_view.js")).read())
+# All imaging (Library → Imaging → All imaging; all_imaging_view.js): every imaging study of every kind on the time axis, only
+# if local/imaging/studies.json exists (made outside this repo by ../imaging/all_studies_export.py). Added to the imaging
+# scripts after the brain MRI, PET and nuclear medicine files, so its Library group goes under their Imaging heading.
+studies_json = os.path.join(os.path.dirname(out), "imaging", "studies.json")
+if imgjs and os.path.exists(studies_json):
+    imgjs += ("\nconst STUDY_DATA=" + open(studies_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "all_imaging_view.js")).read())
 # Photo story (Library → photo story section): only if local/photos/photos_view.json exists. It is made outside this repo by the
 # private local/photos/build_web.py (dates, chapters, people, notes; no location or camera data); the viewer server serves
 # the website copies from local/photos/{thumb,web}/ and the stories from local/photos/stories/; drawn by photos_view.js.

@@ -1454,6 +1454,12 @@ xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")
 if imgjs and os.path.exists(xrus_json):
     imgjs += ("\nconst XRUS_DATA=" + open(xrus_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "xr_us_view.js")).read())
+# Spine MRI (Library → Imaging → Spine MRI; spine_view.js): only if local/imaging/spine/spine.json exists (made outside this repo by
+# ../imaging/spine/build_spine.py: every spine MRI visit with side-view slice strips, served from local/imaging/spine/*.jpg)
+spine_json = os.path.join(os.path.dirname(out), "imaging", "spine", "spine.json")
+if imgjs and os.path.exists(spine_json):
+    imgjs += ("\nconst SPINE_DATA=" + open(spine_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "spine_view.js")).read())
 # All imaging (Library → Imaging → All imaging; all_imaging_view.js): every imaging study of every kind on the time axis, only
 # if local/imaging/studies.json exists (made outside this repo by ../imaging/all_studies_export.py). Added to the imaging
 # scripts after the brain MRI, PET and nuclear medicine files, so its Library group goes under their Imaging heading.

@@ -784,9 +784,11 @@
     let scan = V.proj.on ? simScan(real) : real;
     if (V.ser) scan = serScan(scan, V.ser);
     if (V.scan === scan && V.nv) return;
-    /* switching between the real outlines and a simulation of the same scan: stay where the user is looking */
-    V.keep = V.nv && V.scan && V.scan.date === scan.date ? {mm: Array.from(V.nv.frac2mm(V.nv.scene.crosshairPos)).slice(0, 3), pan: Array.from(V.nv.scene.pan2Dxyzmm || [0, 0, 0, 1]),
-      az: V.nv.scene.renderAzimuth, el: V.nv.scene.renderElevation} : null;
+    /* another date (or the simulation of this one): stay where the user is looking. Every scan sits on the baseline scan's grid,
+       so the same head-space mm is the same place in the brain: keep the crosshair (= the same 2D slices), the 2D zoom and pan,
+       the 3D angle and 3D zoom, so flipping dates changes only the scan, not the view (Dan, 2026-11-28) */
+    V.keep = V.nv && V.scan && V.nv.volumes.length ? {mm: Array.from(V.nv.frac2mm(V.nv.scene.crosshairPos)).slice(0, 3), pan: Array.from(V.nv.scene.pan2Dxyzmm || [0, 0, 0, 1]),
+      az: V.nv.scene.renderAzimuth, el: V.nv.scene.renderElevation, z3: V.nv.volScaleMultiplier || 1} : null;
     V.scan = scan; V.R('scan').value = scan.date; V.picked = null;   // picked: the lesion the user chose while this scan was loading
     /* one load at a time: NiiVue's loads overlap badly (an older scan finishing last replaced the newer one).
        Each pick waits for the load before it; picks that were overtaken while waiting are skipped. */
@@ -832,7 +834,9 @@
     const cv = V.R('cv'); cv.style.visibility = 'hidden';
     try { await V.nv.loadVolumes([{url: scan.t1c, name: 't1c_' + scan.date + (scan.ser ? '_' + scan.ser.key : '') + '.nii.gz'}, {url: scan.labels, name: 'lesions_' + scan.date + (scan.ser && scan.ser.labels ? '_' + scan.ser.key : '') + '.nii.gz', opacity: V.R('op').value / 100}]);   // NiiVue reads the file type from the name
     V.raw = null; V.toned = false; applyTone();   // a fresh image: match its brightness (if on) before anything is drawn from it
-    applyContrast(); } finally { cv.style.visibility = ''; }   // its black/white points on the matched range, then show it
+    applyContrast();   // its black/white points on the matched range
+    keepView(scan);   // and the previous scan's place and angle (loading resets them), all before the first visible draw
+    } finally { cv.style.visibility = ''; }
     const L = scan.lesions, max = Math.max(0, ...L.map(l => l.n));
     const cm = {R: [0], G: [0], B: [0], A: [0], I: [0], labels: ['']};
     for (let n = 1; n <= max; n++) { const l = L.find(x => x.n === n);
@@ -843,19 +847,22 @@
     // lesions also as 3D surface models: they stay visible in the cut-open space even while the dose overlay is cut and see-through
     await V.nv.loadMeshes(L.filter(l => l.mesh).map(l => ({url: l.mesh, name: l.id + '.obj', rgba255: [...l.rgb, 255]})));
     V.nv.setMeshThicknessOn2D(V.disp.les2d === 'shiny' ? Infinity : 0);
-    applyDisplay(); V.nv.setRenderAzimuthElevation(110, 15);
+    applyDisplay(); if (!keepView(scan)) V.nv.setRenderAzimuthElevation(110, 15);
     lesionList(scan); simBanner(); serBanner(); V.R('status').textContent = '';
     if (!L.length) V.R('read').textContent = 'Click or drag in a view to move the crosshair; scroll to change slice; right-drag to adjust brightness.';   // not the previous scan's lesion
     applyContrast(); applyOrient(); applyGlass(); viewsBar(); await applyDose(); await applyPerf(); await applySwell(); await applyGrid();
     const big = L.slice().sort((a, b) => b.enh - a.enh)[0]; const pk = V.picked && scan.lesions.includes(V.picked) ? V.picked : null;
     if (pk) jump(pk, true);   // a lesion picked during loading wins (loading the images resets the crosshair, so go there again now)
-    else if (V.keep && V.scan === scan) { const k = V.keep; V.nv.scene.crosshairPos = V.nv.mm2frac(k.mm); V.nv.setRenderAzimuthElevation(k.az, k.el); V.nv.setPan2Dxyzmm(k.pan); V.nv.drawScene();
+    else if (keepView(scan)) { const k = V.keep; V.nv.drawScene();
       const here = scan.lesions.find(l => Math.hypot(l.ras[0] - k.mm[0], l.ras[1] - k.mm[1], l.ras[2] - k.mm[2]) < 12);   // same place as before: mark the lesion there, if any
       V.R('list').querySelectorAll('.nvles').forEach(e => e.classList.toggle('on', !!here && e.dataset.id === here.id));
       if (here) say(here); else V.R('read').textContent = 'Click or drag in a view to move the crosshair; scroll to change slice; right-drag to adjust brightness.'; }
     else if (big) jump(big, true);
     V.keep = null;
   }
+  /* put back the view kept by load() (V.keep) if it is for this scan; true if it did */
+  function keepView(scan) { const k = V.keep, nv = V.nv; if (!k || V.scan !== scan || !nv) return false;
+    nv.scene.crosshairPos = nv.mm2frac(k.mm); nv.volScaleMultiplier = k.z3; nv.setPan2Dxyzmm(k.pan); nv.setRenderAzimuthElevation(k.az, k.el); return true; }
   const volOf = l => (typeof L !== 'undefined' && L.rule === 'old' && l.enh_old != null) ? l.enh_old : l.enh;   // outline rule switch
   function lesionList(scan) {   // (not 'list': that name is the viewer's own Library function)
     const box = V.R('list'); const tot = scan.lesions.reduce((a, l) => a + volOf(l), 0);

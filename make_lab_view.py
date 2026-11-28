@@ -1448,6 +1448,12 @@ procjs = ""
 if os.path.exists(proc_json):
     procjs = ("const PROC_DATA=" + open(proc_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "procedures_view.js")).read())
+# Body CT slice viewer (Library → Imaging → CT → Body slice viewer; ct_viewer_view.js, after ct_view.js): only if
+# local/imaging/ct/viewer/ctv.json exists (made outside this repo by ../imaging/ct/build_ct_viewer.py; slice strips in the same folder)
+ctv_json = os.path.join(os.path.dirname(out), "imaging", "ct", "viewer", "ctv.json")
+if imgjs and os.path.exists(ctv_json):
+    imgjs += ("\nconst CTV_DATA=" + open(ctv_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_viewer_view.js")).read())
 # X-ray and Ultrasound (Library → Imaging → X-ray / Ultrasound; xr_us_view.js): only if local/imaging/xr_us/xr_us.json exists (made
 # outside this repo by ../imaging/xr_us/build_xr_us.py: every X-ray and ultrasound with our pictures, served from local/imaging/xr_us/*.jpg)
 xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")

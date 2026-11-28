@@ -1435,6 +1435,12 @@ if os.path.exists(img_json):
     if os.path.exists(nm_json):
         imgjs += ("\nconst NM_DATA=" + open(nm_json).read().strip().replace("</", "<\\/") + ";\n"
                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nm_view.js")).read())
+    # CT (Library → Imaging → CT; ct_view.js): only if local/imaging/ct/ct.json exists (made outside this repo: every CT with its
+    # report summary and radiation dose, slice pictures in local/imaging/ct/)
+    ct_json = os.path.join(os.path.dirname(out), "imaging", "ct", "ct.json")
+    if os.path.exists(ct_json):
+        imgjs += ("\nconst CT_DATA=" + open(ct_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_view.js")).read())
 # Procedures (Library → Procedures): only if local/procedures/procedures.json exists. It is made outside this repo
 # (procedures, devices, hospital stays, visits, radiation fractions, with their sources); drawn by procedures_view.js.
 proc_json = os.path.join(os.path.dirname(out), "procedures", "procedures.json")

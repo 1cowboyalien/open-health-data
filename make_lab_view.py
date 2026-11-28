@@ -1448,6 +1448,12 @@ procjs = ""
 if os.path.exists(proc_json):
     procjs = ("const PROC_DATA=" + open(proc_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "procedures_view.js")).read())
+# X-ray and Ultrasound (Library → Imaging → X-ray / Ultrasound; xr_us_view.js): only if local/imaging/xr_us/xr_us.json exists (made
+# outside this repo by ../imaging/xr_us/build_xr_us.py: every X-ray and ultrasound with our pictures, served from local/imaging/xr_us/*.jpg)
+xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")
+if imgjs and os.path.exists(xrus_json):
+    imgjs += ("\nconst XRUS_DATA=" + open(xrus_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "xr_us_view.js")).read())
 # All imaging (Library → Imaging → All imaging; all_imaging_view.js): every imaging study of every kind on the time axis, only
 # if local/imaging/studies.json exists (made outside this repo by ../imaging/all_studies_export.py). Added to the imaging
 # scripts after the brain MRI, PET and nuclear medicine files, so its Library group goes under their Imaging heading.

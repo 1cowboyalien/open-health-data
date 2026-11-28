@@ -245,12 +245,7 @@
     groups.forEach(g => {
       const ids = g.rows.map(r => r[0]), k = ids.filter(i => sel.includes(i)).length, gk = 'grp:' + g.key;
       const G = section(S0, 'img:' + g.key, g.title, k ? k + '/' + ids.length : g.count, true, 'grp', q);
-      const s = G.firstChild;
-      if (ids.length > 1) {
-        s.insertBefore(miniBtn('All', 'Show every ' + g.what, () => setLabSel(ids, true)), s.lastChild);
-        s.insertBefore(miniBtn('None', 'Hide every ' + g.what, () => setLabSel(ids, false)), s.lastChild);
-      }
-      s.insertBefore(groupOnlyBtn(g.what, gk, ids, soloLab && soloLab.key === gk, !!(soloLab && ids.some(i => soloLab.key === 'id:' + i)), () => onlyLab(gk, ids, g.title)), s.lastChild);
+      panelBtns(G, g.what, gk, ids, g.title);   // All / None / Only on every group, like the rest of the Library
       g.rows.forEach(([id, label, count, tip]) => {
         const d = document.createElement('div'); d.className = 't';
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(id); cb.setAttribute('aria-label', 'Compare ' + PANELS[id].title);

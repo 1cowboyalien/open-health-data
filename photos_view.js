@@ -391,15 +391,15 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'photo', NAME, ALL.length + ' photos', true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'photo panel', 'grp:photo', [IDS, IDG], NAME);
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: this row is a whole panel, so it gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
-    SEC.append(row('Photos over time', TL.length, 'Small pictures on the time axis, lined up with every chart', sel.includes(IDS), v => setLabSel([IDS], v)));
-    SEC.append(row('Gallery', ALL.length, 'Every photo and video by chapter and month; click one to open it, with its date and the stories told about it', sel.includes(IDG), v => setLabSel([IDG], v)));
+      d.append(cb, nm); if (pid) d.append(onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+    SEC.append(row('Photos over time', TL.length, 'Small pictures on the time axis, lined up with every chart', sel.includes(IDS), v => setLabSel([IDS], v), null, IDS));
+    SEC.append(row('Gallery', ALL.length, 'Every photo and video by chapter and month; click one to open it, with its date and the stories told about it', sel.includes(IDG), v => setLabSel([IDG], v), null, IDG));
     /* chapter ticks choose which chapters the Gallery shows (several at once); the name opens the gallery at just that chapter */
     const shownC = () => sel.includes(IDG), nCh = CHS().length;
     const showChs = ts => { setChPicks(ts); S.win = false; saveS(); if (!sel.includes(IDG)) setLabSel([IDG], true); else { redrawAll(); list(); } };

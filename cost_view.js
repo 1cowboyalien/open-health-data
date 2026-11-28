@@ -293,7 +293,7 @@
       cb.onclick = e => { e.stopPropagation(); setLabSel([id], cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); }; return d; };
+      d.append(cb, nm, onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + id, [id], label), soloLab && soloLab.key === 'id:' + id), n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); }; return d; };
     SEC.append(row(IDT, 'Running total', k$(sumBy(DONE, 'al')), 'The running total of care costs since diagnosis on the time axis'),
       row(IDD, 'Breakdown, flags and every line', DONE.length + ' lines', 'Totals by kind and hospital, price flags, caveats and every line'));
   };

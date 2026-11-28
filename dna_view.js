@@ -180,13 +180,13 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'dna', 'DNA', D.sample.label, true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'DNA panel', 'grp:dna', [ID], 'DNA');
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: this row is a whole panel, so it gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+      d.append(cb, nm); if (pid) d.append(onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
     (D.flags || []).forEach(f => { const d = document.createElement('div'); d.className = 't'; d.title = f.text; d.innerHTML = '<span class="nm">⚑ ' + esc(f.title) + '</span>'; d.onclick = () => { if (!sel.includes(ID)) setLabSel([ID], true); }; SEC.append(d); });
     if (D.mito) { const d = document.createElement('div'); d.className = 't'; d.title = D.mito.intro; d.innerHTML = '<span class="nm">' + esc(D.mito.title) + '</span><span class="n">' + D.mito.variants.length + ' sites</span>';
       d.onclick = () => { V.view = 'mito'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); }
@@ -194,7 +194,7 @@
       d.onclick = () => { V.view = 'microbes'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); }
     (D.views || []).forEach(X => { const d = document.createElement('div'); d.className = 't'; d.title = X.intro; d.innerHTML = '<span class="nm">' + esc(X.title) + '</span><span class="n">' + esc(X.count || '') + '</span>';
       d.onclick = () => { V.view = 'x:' + X.key; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } }; SEC.append(d); });
-    SEC.append(row('Gene copies and drugs', D.genes.length + ' genes', 'Gene copy number in the tumor next to the drugs that target each gene', sel.includes(ID), v => setLabSel([ID], v)));
+    SEC.append(row('Gene copies and drugs', D.genes.length + ' genes', 'Gene copy number in the tumor next to the drugs that target each gene', sel.includes(ID), v => setLabSel([ID], v), null, ID));
     /* gene ticks choose which genes the table shows (several at once); the name opens that gene's card */
     const shownG = () => sel.includes(ID) && V.view === 'genes';
     const showGenes = names => { setPicksG(names); V.view = 'genes'; save(); if (!sel.includes(ID)) setLabSel([ID], true); else { redraw(); list(); } };

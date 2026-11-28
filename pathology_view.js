@@ -929,14 +929,14 @@
     if (q && !hay.includes(q)) return;
     const SEC = section(el, 'path', 'Pathology', nSlides + ' slides', true, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'Pathology panel', 'grp:path', [ID], 'Pathology');
-    const row = (label, count, tip, checked, onTick, onName) => {
+    const row = (label, count, tip, checked, onTick, onName, pid) => {   // pid: this row is a whole panel, so it gets its own "only"
       const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = checked; cb.setAttribute('aria-label', 'Show ' + label);
       cb.onclick = e => { e.stopPropagation(); onTick(cb.checked); };
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      d.append(cb, nm, n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
-    SEC.append(row('Slide photos', nPhotos + ' photos', 'Overview, gallery, viewer and side-by-side compare of the slide photos', sel.includes(ID), v => setLabSel([ID], v)));
+      d.append(cb, nm); if (pid) d.append(onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], label), soloLab && soloLab.key === 'id:' + pid)); d.append(n); d.onclick = onName || (() => { cb.checked = !cb.checked; onTick(cb.checked); }); return d; };
+    SEC.append(row('Slide photos', nPhotos + ' photos', 'Overview, gallery, viewer and side-by-side compare of the slide photos', sel.includes(ID), v => setLabSel([ID], v), null, ID));
     P.cases.forEach(c => {
       const G = section(SEC, 'path:' + c.key, c.title + ' · ' + c.date.slice(0, 7), c.slides.length + ' slides', false, 'grp', q);
       G.append(row('Line on the timeline', c.date.slice(0, 7), 'A line on every chart on ' + fd(c.date) + '; click the line to open these photos',

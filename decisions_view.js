@@ -105,7 +105,7 @@
     cb.onclick = e => { e.stopPropagation(); setLabSel([ID], cb.checked); };
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = 'Decision tree'; nm.title = D.intro || '';
     const n = document.createElement('span'); n.className = 'n'; n.textContent = nb + ' options';
-    d.append(cb, nm, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
+    d.append(cb, nm, onlyBtn('Show only ' + D.title + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], D.title), soloLab && soloLab.key === 'id:' + ID), n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
     SEC.append(d);
     /* one sub-section per year: each step on the path, then its options (indented); click = open that box in the panel */
     const yr = x => (String(x.date).match(/(\d{4})\s*$/) || [, '?'])[1];

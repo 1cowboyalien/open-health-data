@@ -1430,6 +1430,13 @@ procjs = ""
 if os.path.exists(proc_json):
     procjs = ("const PROC_DATA=" + open(proc_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "procedures_view.js")).read())
+# All imaging (Library → Imaging → All imaging; all_imaging_view.js): every imaging study of every kind on the time axis, only
+# if local/imaging/studies.json exists (made outside this repo by ../imaging/all_studies_export.py). Added to the imaging
+# scripts after the brain MRI, PET and nuclear medicine files, so its Library group goes under their Imaging heading.
+studies_json = os.path.join(os.path.dirname(out), "imaging", "studies.json")
+if imgjs and os.path.exists(studies_json):
+    imgjs += ("\nconst STUDY_DATA=" + open(studies_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "all_imaging_view.js")).read())
 # Photo story (Library → photo story section): only if local/photos/photos_view.json exists. It is made outside this repo by the
 # private local/photos/build_web.py (dates, chapters, people, notes; no location or camera data); the viewer server serves
 # the website copies from local/photos/{thumb,web}/ and the stories from local/photos/stories/; drawn by photos_view.js.

@@ -17,10 +17,10 @@
   const by = a => (a || []).slice().sort((x, y) => x.date < y.date ? -1 : 1);
   const SC = by(NM_DATA.scans), BN = by(NM_DATA.bone), MG = by(NM_DATA.muga), EC = by(NM_DATA.echo);
   const ID = 'nm:dates', IDB = 'nm:bone', IDH = 'nm:muga', IDE = 'nm:ef';
-  const PANELS = {[ID]: {title: 'Nuclear medicine · Scans and doses', unit: SC.length + ' scans · tracer dose (mCi)', h0: 230},
-                  [IDB]: {title: 'Bone scans · Whole-body pictures', unit: BN.length + ' scans · front and back', h0: 470},
-                  [IDH]: {title: 'Heart (MUGA) · One heartbeat', unit: MG.length + ' scans · beating in step', h0: 330},
-                  [IDE]: {title: 'Heart pumping (EF) · over time', unit: 'echo and MUGA · %', h0: 260}};
+  const PANELS = {[ID]: {title: 'Nuclear scans · Tracer doses', unit: SC.length + ' scans · PET, bone, MUGA · mCi', h0: 230},
+                  [IDB]: {title: 'Bone scan · Whole-body pictures', unit: BN.length + ' scans · front and back', h0: 470},
+                  [IDH]: {title: 'MUGA (heart) · One heartbeat', unit: MG.length + ' scans · beating in step', h0: 330},
+                  [IDE]: {title: 'MUGA (heart) · Pumping (EF) over time', unit: 'echo and MUGA · %', h0: 260}};
   const SITE = Object.fromEntries(((typeof IMG_DATA !== 'undefined' && IMG_DATA.sites) || []).map(s => [s.key, s]));
   const LONG = k => (SITE[k] && SITE[k].long) || k, SHORT = k => (SITE[k] && SITE[k].short) || k;
   const fd = d => new Date(ms(d)).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
@@ -223,35 +223,45 @@
   MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); DRAW[id](id, body); };
   MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) DRAW[id](id, b); };
 
-  /* Library: Imaging → Nuclear medicine (a group under the Imaging heading) */
+  /* Library: Imaging → one group per kind of scan (after Brain MRI and PET): Bone scan, MUGA (heart), and Tracer doses
+     (every nuclear scan, so it gets its own group last) */
   MRD.section = (el, q) => {
     o.section(el, q);
     if (q && !'imaging nuclear medicine bone scan muga heart cardiac ejection fraction ef echo tracer dose mci technetium pet fdg'.includes(q)) return;
     let S0 = [...el.children].find(d => d.tagName === 'DETAILS' && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === 'Imaging');
-    if (!S0) S0 = section(el, 'img', 'Imaging', '1 group', true, 'sec', q);
-    else { const n = S0.querySelector(':scope>summary .n'); if (n && /group/.test(n.textContent)) n.textContent = (parseInt(n.textContent) + 1) + ' groups'; }
-    const ids = [ID, IDB, IDH, IDE], k = ids.filter(i => sel.includes(i)).length;
+    const groups = [
+      BN.length && {key: 'bone', title: 'Bone scan', count: BN.length + ' scans', what: 'bone scan panel', rows: [
+        [IDB, 'Whole-body pictures', BN.length + ' scans', 'Front and back whole-body bone scan pictures, every scan side by side on one scale; click one to see it large']]},
+      MG.length && {key: 'muga', title: 'MUGA (heart)', count: MG.length + ' scans', what: 'heart panel', rows: [
+        [IDH, 'One heartbeat', MG.length + ' scans', 'One averaged heartbeat from each MUGA, beating in step, with the left ventricle outline and our EF check'],
+        [IDE, 'Heart pumping (EF)', 'echo + MUGA', 'Ejection fraction over time: echo (lab tables) and MUGA (report and ours)']]},
+      {key: 'nmdose', title: 'Tracer doses', count: 'all ' + SC.length + ' nuclear scans', what: 'tracer dose panel', rows: [
+        [ID, 'Scans and doses', SC.length + ' scans', 'Every nuclear scan (PET, bone scan, MUGA) on the timeline at its tracer dose; tracer and report summary on hover']]}].filter(Boolean);
+    if (!S0) S0 = section(el, 'img', 'Imaging', groups.length + ' groups', true, 'sec', q);
+    else { const n = S0.querySelector(':scope>summary .n'); if (n && /group/.test(n.textContent)) n.textContent = (parseInt(n.textContent) + groups.length) + ' groups'; }
+    const all = groups.flatMap(g => g.rows.map(r => r[0]));
     S0.querySelectorAll(':scope>summary button.mini').forEach(b => { const t = b.textContent; if ((t === 'All' || t === 'None') && !b._nm) { const f = b.onclick; b._nm = true;
-      b.onclick = e => { f(e); setLabSel(ids, t === 'All'); }; } });
-    const G = section(S0, 'img:nm', 'Nuclear medicine', k ? k + '/' + ids.length : SC.length + ' scans', true, 'grp', q);
-    const s = G.firstChild;
-    s.insertBefore(miniBtn('All', 'Show every nuclear medicine panel', () => setLabSel(ids, true)), s.lastChild);
-    s.insertBefore(miniBtn('None', 'Hide every nuclear medicine panel', () => setLabSel(ids, false)), s.lastChild);
-    s.insertBefore(groupOnlyBtn('nuclear medicine panel', 'grp:nm', ids, soloLab && soloLab.key === 'grp:nm', !!(soloLab && soloLab.key.startsWith('id:nm:')), () => onlyLab('grp:nm', ids, 'Nuclear medicine')), s.lastChild);
-    const row = (id, label, count, tip) => {
-      const d = document.createElement('div'); d.className = 't';
-      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(id); cb.setAttribute('aria-label', 'Compare ' + PANELS[id].title);
-      cb.onclick = e => { e.stopPropagation(); setLabSel([id], cb.checked); };
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
-      const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
-      const only = onlyBtn('Show only ' + PANELS[id].title + ' (deselect the others)', () => onlyLab('id:' + id, [id], PANELS[id].title), soloLab && soloLab.key === 'id:' + id);
-      d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); };
-      G.appendChild(d);
-    };
-    row(ID, 'Scans and doses', SC.length + ' scans', 'Every nuclear scan (PET, bone scan, MUGA) on the timeline at its tracer dose; tracer and report summary on hover');
-    if (BN.length) row(IDB, 'Bone scans', BN.length + ' scans', 'Whole-body bone scan pictures, front and back, every scan side by side');
-    if (MG.length) row(IDH, 'MUGA heartbeat', MG.length + ' scans', 'One averaged heartbeat from each MUGA, beating in step, with the left ventricle outline and our EF check');
-    row(IDE, 'Heart pumping (EF)', (EC.length + MG.length) + ' results', 'Ejection fraction over time: echo (lab tables) and MUGA (report and ours)');
+      b.onclick = e => { f(e); setLabSel(all, t === 'All'); }; } });
+    groups.forEach(g => {
+      const ids = g.rows.map(r => r[0]), k = ids.filter(i => sel.includes(i)).length, gk = 'grp:' + g.key;
+      const G = section(S0, 'img:' + g.key, g.title, k ? k + '/' + ids.length : g.count, true, 'grp', q);
+      const s = G.firstChild;
+      if (ids.length > 1) {
+        s.insertBefore(miniBtn('All', 'Show every ' + g.what, () => setLabSel(ids, true)), s.lastChild);
+        s.insertBefore(miniBtn('None', 'Hide every ' + g.what, () => setLabSel(ids, false)), s.lastChild);
+      }
+      s.insertBefore(groupOnlyBtn(g.what, gk, ids, soloLab && soloLab.key === gk, !!(soloLab && ids.some(i => soloLab.key === 'id:' + i)), () => onlyLab(gk, ids, g.title)), s.lastChild);
+      g.rows.forEach(([id, label, count, tip]) => {
+        const d = document.createElement('div'); d.className = 't';
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(id); cb.setAttribute('aria-label', 'Compare ' + PANELS[id].title);
+        cb.onclick = e => { e.stopPropagation(); setLabSel([id], cb.checked); };
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
+        const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
+        const only = onlyBtn('Show only ' + PANELS[id].title + ' (deselect the others)', () => onlyLab('id:' + id, [id], PANELS[id].title), soloLab && soloLab.key === 'id:' + id);
+        d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); };
+        G.appendChild(d);
+      });
+    });
   };
 
   const saved = store.get('selected', []);

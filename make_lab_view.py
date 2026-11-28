@@ -1454,6 +1454,12 @@ ctv_json = os.path.join(os.path.dirname(out), "imaging", "ct", "viewer", "ctv.js
 if imgjs and os.path.exists(ctv_json):
     imgjs += ("\nconst CTV_DATA=" + open(ctv_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_viewer_view.js")).read())
+# PET slice viewer (Library → Imaging → PET → Slice viewer; pet_viewer_view.js, after pet_view.js): only if
+# local/imaging/pet/viewer/ptv.json exists (made outside this repo by ../imaging/pet/build_pet_viewer.py; PET and CT strips in the same folder)
+ptv_json = os.path.join(os.path.dirname(out), "imaging", "pet", "viewer", "ptv.json")
+if imgjs and os.path.exists(ptv_json):
+    imgjs += ("\nconst PTV_DATA=" + open(ptv_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet_viewer_view.js")).read())
 # X-ray and Ultrasound (Library → Imaging → X-ray / Ultrasound; xr_us_view.js): only if local/imaging/xr_us/xr_us.json exists (made
 # outside this repo by ../imaging/xr_us/build_xr_us.py: every X-ray and ultrasound with our pictures, served from local/imaging/xr_us/*.jpg)
 xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")

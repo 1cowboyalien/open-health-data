@@ -826,8 +826,13 @@
     }
     V.R('status').textContent = 'loading scan…'; delete V.R('status').dataset.err; V.R('status').style.color = '';
     V.doseTok = (V.doseTok || 0) + 1;   // cancel any dose still loading for the previous scan
-    await V.nv.loadVolumes([{url: scan.t1c, name: 't1c_' + scan.date + (scan.ser ? '_' + scan.ser.key : '') + '.nii.gz'}, {url: scan.labels, name: 'lesions_' + scan.date + (scan.ser && scan.ser.labels ? '_' + scan.ser.key : '') + '.nii.gz', opacity: V.R('op').value / 100}]);   // NiiVue reads the file type from the name
+    /* the new scan is hidden until its brightness matching and contrast are applied: NiiVue draws it ~15 times while it loads
+       (outlines, 3D models, layers), and before this those draws showed the matched image under the scan's own black/white points,
+       so the brain looked washed out (over-exposed) for a few seconds (seen 2026-11-28) */
+    const cv = V.R('cv'); cv.style.visibility = 'hidden';
+    try { await V.nv.loadVolumes([{url: scan.t1c, name: 't1c_' + scan.date + (scan.ser ? '_' + scan.ser.key : '') + '.nii.gz'}, {url: scan.labels, name: 'lesions_' + scan.date + (scan.ser && scan.ser.labels ? '_' + scan.ser.key : '') + '.nii.gz', opacity: V.R('op').value / 100}]);   // NiiVue reads the file type from the name
     V.raw = null; V.toned = false; applyTone();   // a fresh image: match its brightness (if on) before anything is drawn from it
+    applyContrast(); } finally { cv.style.visibility = ''; }   // its black/white points on the matched range, then show it
     const L = scan.lesions, max = Math.max(0, ...L.map(l => l.n));
     const cm = {R: [0], G: [0], B: [0], A: [0], I: [0], labels: ['']};
     for (let n = 1; n <= max; n++) { const l = L.find(x => x.n === n);

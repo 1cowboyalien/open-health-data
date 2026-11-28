@@ -423,6 +423,8 @@
     else { procOnly = {key, prev: procOnly ? procOnly.prev : [...ticked]}; ticked = new Set(ids); }
     store.set('proc.only', procOnly); store.set('proc.moments', [...ticked]); syncMoments(); list(); render();
   }
+  /* "only" on one procedure, course or stay: keep just its keyframe line on every chart; pressed again, the earlier ticks come back */
+  const evOnly = (id, label) => { const k = 'ev:' + id; return onlyBtn(procOnly && procOnly.key === k ? 'Turn off "only" and bring back the earlier keyframe lines' : 'Keep only this keyframe line on every chart (' + label + ')', () => onlyTicked(k, [id]), !!(procOnly && procOnly.key === k)); };
   const laneOnly = (s, key, ids, what) => s.insertBefore(groupOnlyBtn(what, key, ids, !!(procOnly && procOnly.key === key), false, () => onlyTicked(key, ids)), s.lastChild);
   function setTicked(ids, on) { ids.forEach(i => on ? ticked.add(i) : ticked.delete(i)); store.set('proc.moments', [...ticked]); syncMoments(); list(); render(); }
   window.PROC_SHOW = id => show(id);   // used by pathology_view.js ("Show in Procedures")
@@ -542,7 +544,7 @@
           cb.onclick = ev => { ev.stopPropagation(); setTicked([c.id], cb.checked); };
           const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = c.label + ' · ' + c.n + ' fx'; nm.title = c.dose + ' · ' + c.where + '\nClick: show it on the Procedures timeline';
           const nn = document.createElement('span'); nn.className = 'n'; nn.textContent = c.from.slice(0, 7);
-          d.append(cb, nm, nn); d.onclick = () => show(c.id); L.append(d); });
+          d.append(cb, nm, evOnly(c.id, c.label), nn); d.onclick = () => show(c.id); L.append(d); });
         return; }
       if (l.key === 'stay' && STAYS.length) {   // each stay / ER visit: tick = moment line (shaded for the length of the stay) on every chart
         const n = STAYS.filter(s => ticked.has(s.id)).length;
@@ -556,7 +558,7 @@
           const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = (SK[s.kind] || s.kind) + ' · ' + (SNAME[s.site] || s.site) + (s.kind === 'er' ? '' : ' · ' + days(s.from, s.to) + ' d');
           nm.title = s.location + '\nClick: show it on the Procedures timeline';
           const nn = document.createElement('span'); nn.className = 'n'; nn.textContent = s.from.slice(0, 7);
-          d.append(cb, nm, nn); d.onclick = () => show(s.id); L.append(d); });
+          d.append(cb, nm, evOnly(s.id, nm.textContent), nn); d.onclick = () => show(s.id); L.append(d); });
         return; }
       if (l.key === 'visit' && VISITS.length) {   // one row per visit type: tick = show those visits on the timeline
         const L = section(SEC, 'proc:lane:visit', l.label + (hidden.has('visit') ? ' (lane hidden)' : ''), VISITS.filter(v => !vtOff.has(v.sub)).length + '/' + VISITS.length, false, 'grp', q), s0 = L.firstChild;
@@ -576,7 +578,11 @@
           cb.onclick = ev => { ev.stopPropagation(); setVT([v.key], cb.checked); };
           const nm = document.createElement('span'); nm.className = 'nm'; nm.innerHTML = `<svg width="8" height="8" style="margin-right:4px"><rect width="8" height="8" fill="${v.color}"/></svg>`; nm.append(v.label);
           const nn = document.createElement('span'); nn.className = 'n'; nn.textContent = cnt;
-          d.append(cb, nm, nn); d.onclick = () => { cb.checked = !cb.checked; setVT([v.key], cb.checked); }; L.append(d); });
+          const vo = store.get('proc.vtOnly', null), von = !!(vo && vo.key === v.key);
+          const only = onlyBtn(von ? 'Turn off "only" and bring back the other kinds of visit' : 'Show only this kind of visit on the timeline', () => {
+            if (von) { vtOff = new Set(vo.prev); store.set('proc.vtOnly', null); } else { store.set('proc.vtOnly', {key: v.key, prev: vo ? vo.prev : [...vtOff]}); vtOff = new Set(VT.map(x => x.key).filter(x => x !== v.key)); }
+            store.set('proc.vtOff', [...vtOff]); redrawAll(); list(); }, von);
+          d.append(cb, nm, only, nn); d.onclick = () => { cb.checked = !cb.checked; setVT([v.key], cb.checked); }; L.append(d); });
         return; }
       const evs = P.events.filter(e => e.lane === l.key && e.date), pls = P.planned.filter(p => p.lane === l.key), early = P.events.filter(e => e.lane === l.key && !e.date);
       if (!evs.length && !pls.length && !early.length) return;
@@ -595,7 +601,7 @@
           cb.title = 'Keyframe line on every chart'; cb.setAttribute('aria-label', 'Keyframe line for ' + e.short);
           cb.onclick = ev => { ev.stopPropagation(); setTicked([e.id], cb.checked); }; d.append(cb); }
         else { const sp = document.createElement('span'); sp.style.cssText = 'display:inline-block;width:13px'; d.append(sp); }
-        d.append(nm, n); if (!e.date && !dated) nm.style.fontStyle = 'italic';
+        d.append(nm); if (dated) d.append(evOnly(e.id, e.short)); d.append(n); if (!e.date && !dated) nm.style.fontStyle = 'italic';
         d.onclick = () => show(e.id); L.append(d);
       };
       evs.forEach(e => item(e, true)); early.forEach(e => item(e, false)); pls.forEach(p => item(p, false));

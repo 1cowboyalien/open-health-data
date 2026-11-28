@@ -133,7 +133,9 @@
           const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = (sub ? '↳ ' : '') + o.t + (KS[kind] || '');
           if (sub) nm.style.paddingLeft = '12px';
           const c = document.createElement('span'); c.className = 'n'; c.textContent = String(o.date).replace(/\/\d{4}$/, '');
-          e.append(cb, nm, c); e.onclick = () => focus(k, kind === 'supp'); S.append(e); };
+          const ok = 'item:dec:' + k, only = onlyBtn('Show only the ' + D.title + ' panel, with just this box open', () => {
+            if (!(soloLab && soloLab.key === ok)) { if (kind === 'supp') V.supp = true; V.open = [k]; save(); } onlyLab(ok, [ID], D.title + ' · ' + o.t); }, soloLab && soloLab.key === ok);
+          e.append(cb, nm, only, c); e.onclick = () => focus(k, kind === 'supp'); S.append(e); };
         add(r, key(i), r.k === 'open' ? 'open' : 'taken', false);
         r.br.forEach((b, j) => add(b, key(i, j), b.k, true));
       });

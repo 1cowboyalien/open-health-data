@@ -120,7 +120,7 @@
     });
     body.appendChild(row); cells.forEach(paint);
     note(body, (head ? 'Axial slices from the skull base to the top of the head, seen from her feet (her right on your left).'
-      : 'Coronal slices from the front of the body to the back, head at the top (her right on your left). Same mm scale for every scan.') +
+      : 'Coronal slices from the front of the body to the back, head at the top (her right on your left). Same mm scale for every scan, lined up at the top of the liver (the dome of the right diaphragm), so the organs sit at the same height whatever part of the body each scan starts at; breathing can still move them by 1 to 3 cm.') +
       ' Our pictures from the image files, not the hospital\'s. ' + (head ? 'The slider puts every scan at the same distance below the top of the head.' : 'The slider moves every scan to the same relative depth, so the same organ may sit a little differently between scans.') +
       (st.mode === 'all' ? ' Click one to see it large.' : ''));
     if (st.play) timer = setTimeout(tick, 260);

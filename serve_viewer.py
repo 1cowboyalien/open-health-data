@@ -847,7 +847,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/story/api/photos":
                 return self.send(200, story.photo_data())
             if path == "/story/api/sessions":
-                return self.send(200, {"sessions": story.sessions(), "settings": story.settings(), "voice": story.voice_name()})
+                return self.send(200, {"sessions": story.sessions(), "settings": story.settings(), "voice": story.voice_name(),
+                                       "memories": story.memories.available()})
             if path == "/story/api/voice":   # a fixed line in Claude's voice, to try the speakers
                 line = story.LINES.get(q.get("line", ["hello"])[0], story.LINES["hello"])
                 who = q.get("name", [""])[0]
@@ -866,6 +867,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, story.story_get(q.get("photo", [""])[0], q.get("index", [None])[0], q.get("session", [None])[0]))
             if path == "/story/api/session":
                 return self.send(200, {"session": story.load(q.get("id", [""])[0])})
+            if path == "/story/api/memories":   # 'Beyond the gallery': library photos and videos from the photo's day
+                return self.send(200, story.memories_get(q.get("id", [""])[0], q.get("photo", [""])[0]))
+            if path.startswith("/story/memimg/"):   # a screen copy of one library photo, made on this Mac
+                size, _, name = path[len("/story/memimg/"):].partition("/")
+                f = story.memories.image(name[:-4] if name.endswith(".jpg") else "", "web" if size == "web" else "thumb")
+                return self.send(200, open(f, "rb").read(), "image/jpeg", cache=True)
             if path == "/story/api/markers.csv":
                 sid = q.get("id", [""])[0]
                 return self.send(200, story.markers_csv(sid), "text/csv; charset=utf-8",
@@ -905,7 +912,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, story.open_setting(json.loads(data or b"{}")))
             fn = {"context": story.context, "take-delete": story.take_delete, "tellers": story.teller_save, "story-save": story.story_save, "story-delete": story.story_delete,
                   "sessions": story.create, "session": story.act, "log": story.client_log, "ask": story.ask,
-                  "drafts": story.drafts, "approve": story.approve}.get(sub)
+                  "drafts": story.drafts, "approve": story.approve, "memory-never": story.memories.never_add,
+                  "memory-suggest": story.memory_suggest}.get(sub)
             if not fn:
                 return self.send(404, {"error": "not found"})
             return self.send(200, fn(b))

@@ -21,6 +21,10 @@ textarea{width:100%;min-height:90px;font-family:var(--voice);font-size:calc(var(
 #photo{display:flex;justify-content:center;align-items:center;background:#0000000d;border-radius:12px;min-height:200px}
 #photo img,#photo video{max-width:100%;max-height:56vh;border-radius:8px;display:block}
 .strip{display:flex;gap:6px;overflow-x:auto;padding:8px 0}.strip .t{position:relative;flex:0 0 auto;cursor:pointer;border-radius:6px;border:2px solid transparent}
+.mstrip{display:flex;gap:6px;overflow-x:auto;padding:6px 0}.mstrip .m{position:relative;flex:0 0 auto;cursor:pointer;border-radius:6px;border:2px solid transparent}
+.mstrip .m img,.mstrip .m .cov{height:64px;min-width:64px;display:block;border-radius:4px}.mstrip .m .cov{background:var(--line);display:flex;align-items:center;justify-content:center;font-size:calc(var(--t) * 0.75);padding:0 6px}
+.mstrip .m.cur{border-color:var(--acc)}.mstrip .m .vb{position:absolute;left:3px;bottom:2px;color:#fff;text-shadow:0 0 3px #000;font-size:calc(var(--t) * 0.75)}
+.why{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:8px;background:var(--accbg)}.why img{max-height:120px;border-radius:4px;display:block;margin-top:6px}
 .strip .t img{height:58px;display:block;border-radius:4px}.strip .t.cur{border-color:var(--acc)}.strip .t .ck{position:absolute;right:2px;top:0;color:#fff;text-shadow:0 0 3px #000;font-size:calc(var(--t) * 0.875)}
 .tl{position:relative;height:74px;margin:6px 4px 0}.tl .ax{position:absolute;top:24px;left:0;right:0;height:3px;background:var(--line);border-radius:2px}
 .tl .m{position:absolute;top:16px;height:19px;min-width:3px;border-radius:2px;background:var(--sub);opacity:.75}
@@ -73,7 +77,12 @@ const LS = {get: (k, d) => { try { const v = localStorage.getItem('story.' + k);
             set: (k, v) => { try { localStorage.setItem('story.' + k, JSON.stringify(v)); } catch (e) {} }};
 let DEVICE = LS.get('device', null); if (!DEVICE) { DEVICE = 'd-' + Math.random().toString(36).slice(2, 10); LS.set('device', DEVICE); }
 const DEVNAME = /iPad|iPhone/.test(navigator.userAgent) ? 'iPad/iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows PC' : 'this device';
+/* 'Beyond the gallery': this computer's choice of private memories for new sittings (off until turned on) */
+const MEM_SOURCES = [['texts', '💬', 'Texts around that date'], ['photos', '🖼', 'Other photos and videos from your library'], ['calls', '🎙', 'Recordings of visits and calls'], ['email', '✉️', 'Emails']];
+let MEM = LS.get('mem', {on: false, sources: ['texts', 'photos', 'calls', 'email']});
+const KIND_SRC = {text: 'texts', photo: 'photos', video: 'photos', recording: 'calls', email: 'email'};
 async function api(path, body, raw) {
+  if (path === 'sessions' && body && !raw && body.memories === undefined) body = Object.assign({}, body, {memories: MEM});
   const r = await fetch('/story/api/' + path, body === undefined ? {} : {method: 'POST', body: raw ? body : JSON.stringify(body), headers: raw ? {} : {'Content-Type': 'application/json'}});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || ('server said ' + r.status));
@@ -285,14 +294,14 @@ async function converse() {   // one photo: opener, then answer -> question -> a
       if (r.next && !r.question) return nextPhoto(my);
       if (r.error && !r.question) { setState({mode: 'error', text: 'Your recording is saved, but it couldn\'t be turned into words: ' + r.error + '.'}); return; }
       const recap = r.kind === 'correction' ? '' : (r.recap || '');
-      setState({mode: 'asking', question: r.question, recap, kind: r.kind, heard: state.heard});
+      setState({mode: 'asking', question: r.question, recap, kind: r.kind, heard: state.heard, why: r.why || null});
       if (r.audio && !muted) await play(r.audio);
       if (my !== run) return;
       if (state.wrongPending) {   // "That's not right" pressed while Claude was still speaking
         const w = await api('voice?line=wrong'); q = {question: w.text, audio: w.audio, kind: 'correction', n: r.n}; correcting = true; log('recap wrong', {photo}); continue; }
       if (r.next) return nextPhoto(my);
       await waitUnmute(); if (my !== run) return;
-      setState({mode: 'listening', question: r.question, recap, kind: r.kind, heard: state.heard});
+      setState({mode: 'listening', question: r.question, recap, kind: r.kind, heard: state.heard, why: r.why || null});
       const t = await listen(r.kind === 'followup' ? r.n : null);
       if (my !== run) return;
       if (t.why === 'mute' && !(t.spoke && t.chunks.length)) { q = Object.assign({}, r, {audio: null, session: null, show: null}); continue; }   // ask the same again after Unmute, without repeating it out loud
@@ -628,6 +637,12 @@ function drawHome() {
       <button id="addtell">+ Someone else</button></div>
     <div class="row" style="margin-top:8px"><span class="sub">How ${esc(TELL)} knows Erica:</span><input type="text" id="tellabout" value="${esc((TELLERS.find(t => t.name === TELL) || {}).about || '')}" placeholder="e.g. her husband, her friend from work" style="flex:1;min-width:200px"><button id="savetell">Save</button></div>
     <div id="newtell"></div></div>
+  ${(() => { const have = HOME.memories || {}; if (!Object.values(have).some(Boolean)) return '';
+     return `<div class="card" style="${MEM.on ? 'border-color:var(--acc)' : ''}"><div class="row" style="justify-content:space-between">
+       <div><b>Beyond the gallery</b><div class="sub">Let Claude use private memories (texts, your whole photo library, recordings, email) around each photo's date to ask questions. It shows you what it used each time.</div></div>
+       <label class="row"><input type="checkbox" id="memon" ${MEM.on ? 'checked' : ''}> ${MEM.on ? 'On' : 'Off'}</label></div>
+       ${MEM.on ? `<div class="row" style="margin-top:8px">${MEM_SOURCES.filter(([k]) => have[k]).map(([k, ic, l]) => `<label><input type="checkbox" data-msrc="${k}" ${MEM.sources.includes(k) ? 'checked' : ''}> ${ic} ${esc(l)}</label>`).join('')}</div>
+       <div class="sub" style="margin-top:6px">🔒 Home network and VPN only. Stories made with this on start as family-only. Only new sessions use this; in a session, the 🔓 button turns it off.</div>` : ''}</div>`; })()}
   ${(() => { const r = readySummary(); return `<div class="card" style="border-color:${r.ok && r.tested ? 'var(--ok)' : r.bad.length ? 'var(--red)' : 'var(--line)'}"><div class="row" style="justify-content:space-between">
      <div><b>${!HEALTH ? 'Checking the setup…' : r.bad.length ? '✗ Not ready yet: ' + esc(r.bad.join(', ')) : r.tested ? '✓ Ready: everything checked and the practice run worked' : '✓ The home Mac is ready. Do a practice run on this computer before starting.'}</b>
      <div class="sub">A quick check of the microphone, speakers, connection and the whole loop, so nothing technical gets in the way of the story.</div></div>
@@ -655,6 +670,8 @@ function drawHome() {
   $('#ready').onclick = () => { screen = 'check'; draw(); };
   $('#lib').onclick = () => { screen = 'library'; LIB = null; draw(); };
   app.querySelectorAll('[data-tell]').forEach(b => b.onclick = () => { TELL = b.dataset.tell; LS.set('teller', TELL); err = ''; drawHome(); });
+  if ($('#memon')) $('#memon').onchange = e => { MEM = Object.assign({}, MEM, {on: e.target.checked}); LS.set('mem', MEM); drawHome(); };
+  app.querySelectorAll('[data-msrc]').forEach(c => c.onchange = () => { MEM = Object.assign({}, MEM, {sources: [...app.querySelectorAll('[data-msrc]')].filter(x => x.checked).map(x => x.dataset.msrc)}); LS.set('mem', MEM); });
   $('#savetell').onclick = async () => { try { TELLERS = (await api('tellers', {name: TELL, about: $('#tellabout').value})).tellers; $('#savetell').textContent = 'Saved ✓'; } catch (e) { err = e.message; drawHome(); } };
   $('#addtell').onclick = () => { $('#newtell').innerHTML = `<div class="row" style="margin-top:8px"><input type="text" id="ntname" placeholder="Name" style="width:160px"><input type="text" id="ntabout" placeholder="How they know Erica (e.g. her friend from work)" style="flex:1;min-width:220px"><button class="pri" id="ntsave">Add</button></div>`;
     $('#ntsave').onclick = async () => { try { TELLERS = (await api('tellers', {name: $('#ntname').value, about: $('#ntabout').value})).tellers; TELL = TELLERS[TELLERS.length - 1].name;
@@ -688,6 +705,50 @@ function seriesOf(id) {
   const it = ITEM(id), same = S.photos.filter(p => it.session ? ITEM(p).session === it.session : day(ITEM(p).t) === day(it.t));
   return same.length > 1 ? same : [];
 }
+let MEMS = null, memPick = null;
+async function loadMem() {
+  const box = $('#membox'), id = cur(); MEMS = null; memPick = null;
+  if (!box || !id || !(S.memories && S.memories.on && S.memories.sources.includes('photos'))) { if (box) box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="sub" style="margin-top:6px">Looking for other photos and videos from that day…</div>';
+  try { const r = await api('memories?id=' + S.id + '&photo=' + encodeURIComponent(id)); if (cur() !== id) return; MEMS = r.photos; }
+  catch (e) { box.innerHTML = '<div class="sub">Library: ' + esc(e.message) + '</div>'; return; }
+  drawMem();
+}
+function drawMem() {
+  const box = $('#membox'); if (!box || !MEMS) return;
+  if (!MEMS.length) { box.innerHTML = '<div class="sub" style="margin-top:6px">🖼 No other photos or videos from that day in your library.</div>'; return; }
+  const med = LS.get('memMedical', false), p = MEMS.find(x => x.id === memPick), u = x => x.id.slice(2);
+  box.innerHTML = `<div class="card" style="margin-top:8px;padding:8px 10px"><div class="row" style="justify-content:space-between"><b>Also from that day, not in your gallery</b>
+    <label class="sub"><input type="checkbox" id="memmed" ${med ? 'checked' : ''}> Show hospital photos</label></div>
+    <div class="mstrip">${MEMS.map(x => `<div class="m ${x.id === memPick ? 'cur' : ''}" data-m="${esc(x.id)}" title="${esc(x.when + ' · ' + x.title)}">${x.medical && !med ? '<div class="cov">hospital photo</div>' : `<img src="/story/memimg/thumb/${esc(u(x))}.jpg" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cov',textContent:'not downloaded'}))">`}${x.kind === 'video' ? '<span class="vb">▶ video</span>' : ''}</div>`).join('')}</div>
+    ${p ? `<div style="margin-top:6px">${p.medical && !med ? '' : `<img src="/story/memimg/web/${esc(u(p))}.jpg" alt="" style="max-width:100%;max-height:420px;border-radius:6px;display:block">`}
+      <div class="sub" style="margin-top:4px">${esc(p.when)} · ${esc(p.title)}${p.people && p.people.length ? ' · ' + esc(p.people.join(', ')) : ''}</div>
+      ${p.text ? `<div class="sub" style="margin-top:2px">What the computer saw: ${esc(p.text)}</div>` : ''}
+      <div class="row" style="margin-top:6px"><button class="pri" id="mtalk">Talk about this one</button><button id="msug">Suggest it for the gallery</button><button id="mclose">Close</button><span class="sub" id="mnote"></span></div></div>` : ''}</div>`;
+  $('#memmed').onchange = e => { LS.set('memMedical', e.target.checked); drawMem(); };
+  box.querySelectorAll('[data-m]').forEach(t => t.onclick = () => { memPick = memPick === t.dataset.m ? null : t.dataset.m; drawMem(); });
+  if (p) {
+    $('#mclose').onclick = () => { memPick = null; drawMem(); };
+    $('#mtalk').onclick = async () => { try { S = (await api('session', {id: S.id, action: 'focus', photo: cur(), uuid: u(p), device: DEVICE})).session;
+      $('#mnote').textContent = 'Claude will ask about it next. Talk about it now if you like.'; log('memory focus', {photo: cur(), memory: p.id}); } catch (e) { $('#mnote').textContent = e.message; } };
+    $('#msug').onclick = async () => { try { await api('memory-suggest', {id: S.id, uuid: u(p), photo: cur()}); $('#mnote').textContent = '✓ Sent for the family to review.'; } catch (e) { $('#mnote').textContent = e.message; } };
+  }
+}
+function whyHtml(w) {
+  if (!w) return '';
+  const ic = {text: '💬', photo: '🖼', video: '🎞', recording: '🎙', email: '✉️'}[w.kind] || '•';
+  const img = (w.kind === 'photo' || w.kind === 'video') && !(w.medical && !LS.get('memMedical', false)) ? `<img src="/story/memimg/thumb/${esc(w.id.slice(2))}.jpg" alt="">` : '';
+  return `<div class="why"><div class="sub"><b>${ic} Why I asked:</b> ${esc(w.title)} · ${esc(w.when)}</div>
+    ${w.text ? `<div style="margin-top:4px">${esc(w.text)}</div>` : ''}${img}
+    <div class="row" style="margin-top:6px"><button id="wnever">Never use this one</button><button id="wnosrc">No ${esc({texts: 'texts', photos: 'library photos', calls: 'recordings', email: 'emails'}[KIND_SRC[w.kind]] || 'more')} in this sitting</button><span class="sub" id="wnote"></span></div></div>`;
+}
+function wireWhy(w) {
+  if (!w || !$('#wnever')) return;
+  $('#wnever').onclick = async () => { try { await api('memory-never', {cid: w.id}); $('#wnote').textContent = '✓ It won\'t be used again.'; log('memory never', {memory: w.id}); } catch (e) { $('#wnote').textContent = e.message; } };
+  $('#wnosrc').onclick = async () => { const m = S.memories || {on: true, sources: []}, src = KIND_SRC[w.kind];
+    try { S = (await api('session', {id: S.id, action: 'memories', memories: {on: true, sources: m.sources.filter(x => x !== src)}, device: DEVICE})).session;
+      $('#wnote').textContent = '✓ Not for the rest of this sitting.'; log('memory source off', {source: src}); if (src === 'photos') loadMem(); } catch (e) { $('#wnote').textContent = e.message; } };
+}
 function drawMain() {
   const id = cur(), it = ITEM(id), ser = id ? seriesOf(id) : [];
   if (it.t) { REC.from = day(it.t); REC.to = day(it.t); REC.why = REC.why === 'you chose' ? REC.why : ''; }
@@ -697,7 +758,7 @@ function drawMain() {
     <div class="row" style="justify-content:space-between"><span class="sub"><span class="pill" style="color:var(--ink)">🗣 ${esc(S.teller || 'Erica')} telling</span> ${esc(S.title)}${id ? ` · photo ${S.pos + 1} of ${S.photos.length}${ser.length ? ` · series of ${ser.length}` : ''} · <b style="color:var(--ink)">${esc(fmtDate(it.t))}</b>` : ' · you lead'}</span>
       <span class="row"><span class="pill" id="rec" style="color:var(--red)">● Recording</span><span class="pill" id="clk" style="font-variant-numeric:tabular-nums"></span></span></div>
     <div class="row" style="margin-top:6px;justify-content:space-between">
-      <span class="row"><button id="back" ${S.pos ? '' : 'disabled'}>← Back</button><button id="skipq">Skip question</button><button id="next" class="pri">Next photo →</button><button id="mute" class="${muted ? 'pri' : ''}" title="Stay on this page; Claude goes quiet and nothing is recorded until Unmute (key M)">${muted ? '🎤 Unmute' : '🔇 Mute'}</button><button id="pause">❚❚ Pause</button></span>
+      <span class="row"><button id="back" ${S.pos ? '' : 'disabled'}>← Back</button><button id="skipq">Skip question</button><button id="next" class="pri">Next photo →</button><button id="mute" class="${muted ? 'pri' : ''}" title="Stay on this page; Claude goes quiet and nothing is recorded until Unmute (key M)">${muted ? '🎤 Unmute' : '🔇 Mute'}</button><button id="pause">❚❚ Pause</button>${S.memories && S.memories.on ? '<button id="memoff" title="Claude is using private memories in this sitting; press to stop">🔓 Private memories on</button>' : ''}</span>
       <span class="row"><span class="pill" style="display:inline-flex;gap:6px;align-items:center">🎤 <select id="micsel" style="max-width:170px;padding:2px 6px;font-size:calc(var(--t) * 0.8125)"><option>${esc(A.label || 'Default')}</option></select><span class="meter" style="width:50px;height:6px"><i id="miclvl"></i></span></span>
         <span class="pill" style="display:inline-flex;gap:6px;align-items:center">🔊 <select id="spksel" class="spk" style="max-width:170px;padding:2px 6px;font-size:calc(var(--t) * 0.8125)"><option>…</option></select></span>
         <button id="rectop">${REC.open ? 'Hide records' : 'Show records'}</button>${sizeBtns()}</span></div></div>
@@ -706,6 +767,7 @@ function drawMain() {
   ${ser.length ? `<div class="row" style="justify-content:space-between"><span class="sub">${showSeries ? '✓ = already talked about' : ''}</span><label class="sub"><input type="checkbox" id="ser" ${showSeries ? 'checked' : ''}> Show the series</label></div>
     ${showSeries ? `<div class="strip">${ser.map(p => `<div class="t ${p === id ? 'cur' : ''}" data-p="${S.photos.indexOf(p)}"><img src="/photos/thumb/${encodeURIComponent(p)}.jpg" alt="">${S.done.includes(p) ? '<span class="ck">✓</span>' : ''}</div>`).join('')}</div>` : ''}` : ''}
   <div id="tlbox">${id ? timelineHtml(it.t) : ''}</div>
+  <div id="membox"></div>
   ${id ? `<div class="row" style="margin-top:6px;justify-content:center"><span class="sub">📋 What was happening, from her records:</span>${ctxRanges().map((g, i) => `<button data-ctx="${i}" title="${esc(fmtDate(g.from) + (g.to !== g.from ? ' to ' + fmtDate(g.to) : ''))}">${esc(g.label)}</button>`).join('')}</div>` : ''}</div>
   <div class="talk"><div id="prompt"></div></div></div>
   <div id="ctxbox"></div>
@@ -714,6 +776,9 @@ function drawMain() {
   $('#rectop').onclick = () => { REC.open = !REC.open; LS.set('recs', REC.open); recMount(true); $('#rectop').textContent = REC.open ? 'Hide records' : 'Show records'; };
   recMount(); recApply();
   if (!REC.from) { REC.from = '2023-05-01'; REC.to = new Date().toISOString().slice(0, 10); }
+  if ($('#memoff')) $('#memoff').onclick = async () => { if (!confirm('Stop using private memories for the rest of this sitting?')) return;
+    try { S = (await api('session', {id: S.id, action: 'memories', memories: {on: false}, device: DEVICE})).session; } catch (e) { return alert(e.message); } drawMain(); };
+  loadMem();
   $('#pause').onclick = pause; $('#mute').onclick = () => setMute(!muted); $('#next').onclick = () => nextPhoto(); $('#back').onclick = () => S.pos && goTo(S.pos - 1);
   $('#skipq').onclick = () => { if (voice) { voice.pause(); voice.onended && voice.onended(); } if (L) L.finish('skipq'); };
   if ($('#ser')) $('#ser').onchange = e => { showSeries = e.target.checked; LS.set('series', showSeries); drawMain(); };
@@ -832,7 +897,7 @@ function drawPrompt() {
   const heard = s.heard ? `<div class="heard"><span class="sub">You said</span><br>${esc(s.heard)}</div>` : '';
   const recap = s.recap ? `<div class="heard" style="background:var(--accbg)"><span class="sub">Claude heard</span><br><span style="font-family:var(--voice);font-size:calc(var(--t) * 1.062)">${esc(s.recap)}</span>
      <div style="margin-top:6px"><button id="wrong">That's not right</button></div></div>` : '';
-  if (s.mode === 'asking' || s.mode === 'listening') el.innerHTML = recap + `<div class="q"><div class="who">${s.mode === 'asking' ? '🔊 Claude, speaking' : 'Claude asked'}</div><div class="say">${esc(s.question)}</div></div>` +
+  if (s.mode === 'asking' || s.mode === 'listening') el.innerHTML = recap + `<div class="q"><div class="who">${s.mode === 'asking' ? '🔊 Claude, speaking' : 'Claude asked'}</div><div class="say">${esc(s.question)}</div>${whyHtml(s.why)}</div>` +
     (s.mode === 'listening' && !muted ? `<div class="ctr endbar" style="align-items:center;flex-direction:column"><div class="row"><div class="bars" id="bars">${'<span></span>'.repeat(11)}</div>
        <span class="sub">${auto ? 'Listening… press End thought when you\'re done (a long pause also ends it)' : 'Listening… talk as long as you like, then press End thought'}</span></div>
        <div class="row"><button class="big pri" id="done" style="font-size:calc(var(--t) * 1.25);padding:14px 34px">✓ End thought</button>${s.kind === 'closing' ? '<button class="big" id="cnext" style="font-size:calc(var(--t) * 1.25);padding:14px 26px">Next photo →</button>' : ''}</div></div>` : '');
@@ -850,6 +915,7 @@ function drawPrompt() {
   }
   else if (s.mode === 'idle') el.innerHTML = `<div class="q"><div class="sub">Nothing heard. Talk when you're ready, or go to the next photo.</div><div class="ctr"><button class="big" id="again">I'm ready</button></div></div>`;
   else el.innerHTML = '';
+  wireWhy(s.why);
   if ($('#done')) $('#done').onclick = () => L && L.finish('button');
   if ($('#cnext')) $('#cnext').onclick = () => nextPhoto();
   const tb = $('#takesbox'); if (tb) { tb.innerHTML = takesHtml(); wireTakes(tb); }

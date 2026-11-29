@@ -25,6 +25,8 @@ import threading
 import time
 import urllib.request
 
+import story_memories as memories
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL = os.path.join(HERE, "local")
 BASE = os.path.join(LOCAL, "story")
@@ -225,10 +227,57 @@ def create(b):
         raise ValueError("unknown storyteller: add them first")
     s = {"id": sid, "title": str(b.get("title") or "Story session")[:120], "created": now(), "updated": now(), "teller": teller,
          "status": "new", "photos": ids, "pos": 0, "done": [], "takes": [], "questions": [], "drafts": {},
-         "claude": None, "parts": 0, "live": None, "free": bool(b.get("free"))}
+         "claude": None, "parts": 0, "live": None, "free": bool(b.get("free")), "memories": mem_setting(b.get("memories"))}
     save(s)
     log(sid, {"ev": "created", "photos": len(ids)})
     return s
+
+
+def mem_setting(m):
+    """The 'Beyond the gallery' switch for a sitting: {on, sources}."""
+    m = m if isinstance(m, dict) else {}
+    have = memories.available()
+    return {"on": bool(m.get("on")) and any(have.values()),
+            "sources": [x for x in memories.SOURCES if x in (m.get("sources") or []) and have.get(x)]}
+
+
+MEMO = {}   # (session, photo, sources) -> clues, so a photo's clues are found once per sitting
+
+
+def mem_clues(s, photo):
+    m = s.get("memories") or {}
+    if not (m.get("on") and m.get("sources") and photo):
+        return []
+    it = next((i for i in photo_data()["items"] if i["id"] == photo), {})
+    if not it.get("t"):
+        return []
+    key = (s["id"], photo, tuple(m["sources"]))
+    if key not in MEMO:
+        d = datetime.date.fromisoformat(it["t"][:10])
+        MEMO[key] = memories.clues((d - datetime.timedelta(1)).isoformat(), d.isoformat(), m["sources"])
+    return MEMO[key]
+
+
+def mem_for_prompt(rows):
+    """At most ~40 clues in Claude's prompt: texts first (the closest to her own words), then the rest."""
+    by = {k: [r for r in rows if r["kind"] == k] for k in ("text", "photo", "video", "recording", "email")}
+    pick = by["text"][:20] + (by["photo"] + by["video"])[:10] + by["recording"][:5] + by["email"][:6]
+    return sorted(pick, key=lambda r: r["when"])
+
+
+def memories_get(sid, photo):
+    """The library photos and videos from that day, for the strip under the photo (only when the switch is on)."""
+    s = load(sid)
+    rows = mem_clues(s, str(photo or ""))
+    return {"on": bool((s.get("memories") or {}).get("on")), "sources": (s.get("memories") or {}).get("sources") or [],
+            "available": memories.available(),
+            "photos": [{k: r.get(k) for k in ("id", "kind", "when", "title", "people", "medical", "text")} for r in rows if r["kind"] in ("photo", "video")]}
+
+
+def memory_suggest(b):
+    """'Add to gallery' on a library photo: a suggestion for the family's normal review, nothing is added by itself."""
+    s = load(str(b.get("id")))
+    return memories.suggest(b, teller_of(s), s["id"])
 
 
 def act(b):
@@ -259,6 +308,11 @@ def act(b):
             if new:
                 s["photos"].extend(new)
                 s["pos"] = len(s["photos"]) - len(new)
+        elif a == "memories":   # the switch, or one source, changed during the sitting
+            s["memories"] = mem_setting(b.get("memories"))
+        elif a == "focus":   # she picked a library photo or video to talk about
+            u = str(b.get("uuid") or "")
+            s["focus"] = {"photo": str(b.get("photo") or ""), "uuid": u} if memories.UUID.match(u) else None
         elif a == "goto":
             s["pos"] = max(0, min(max(0, len(s["photos"]) - 1), int(b.get("pos", s["pos"]))))
         elif a == "done":
@@ -647,9 +701,20 @@ def ask(b):
              if len(asked) >= maxq else
              "This photo has had %d follow-up questions; at most %d, so if this is the last one, set next instead." % (len(asked), maxq)
              if photo else "No photo yet: help her find the moment.")
-    prompt = ("[Storyteller: %s]\n[%s]\n%s\n\n[%s]\n\n[The conversation so far]\n%s\n\n[%s]"
+    mem = mem_for_prompt(mem_clues(s, photo))
+    foc = s.get("focus") or {}
+    fx = next((r for r in mem_clues(s, photo) if foc.get("photo") == photo and r["id"] == "p:" + foc.get("uuid", "")), None)
+    if fx:
+        mem = [fx] + [r for r in mem if r is not fx]
+    mblock = ("\n\n" + memories.prompt_block(mem) + ("\n[The storyteller is now looking at M1, a %s from that day, beside the photo: "
+              "ask about it.]" % fx["kind"] if fx else "")) if mem else ""
+    # the clues come before the timeline, so the chat server's log (the prompt's last 3000 characters) doesn't keep them
+    prompt = ("[Storyteller: %s]\n[%s]\n%s%s\n\n[%s]\n\n[The conversation so far]\n%s\n\n[%s]"
               % (teller_line(who), "Photo %d of %d in this sitting" % (s["pos"] + 1, len(s["photos"])) if photo else "The storyteller leads",
-                 ctx, overview(), "\n".join(convo), limit))
+                 ctx, mblock, overview(), "\n".join(convo), limit))
+    if mem:
+        prompt += '\n[Reply JSON may also have "why": "M<n>", the clue your question is built on, or "" for none.]'
+
     image = None
     if photo:
         image = os.path.join(PHOTOS, "web", photo + ".jpg") if it.get("kind") == "photo" else os.path.join(PHOTOS, "thumb", photo + ".jpg")
@@ -658,6 +723,10 @@ def ask(b):
     text = str(j.get("say") or "").strip()
     recap = str(j.get("recap") or "").strip()
     show = j.get("show") if isinstance(j.get("show"), dict) else None
+    why = None
+    wm = re.fullmatch(r"M(\d{1,3})", str(j.get("why") or "").strip())
+    if wm and mem and 1 <= int(wm.group(1)) <= len(mem):
+        why = mem[int(wm.group(1)) - 1]
     if show and not (str(show.get("what", "")).split(":")[0] in TOPICS and date_ok(show.get("from")) and date_ok(show.get("to") or show.get("from"))):
         show = None
     out = {"kind": "followup"}
@@ -665,6 +734,8 @@ def ask(b):
         s = load(sid)
         if r.get("sessionId"):
             s["claude"] = r["sessionId"]
+        if fx:
+            s["focus"] = None   # asked about it once; she can pick it again
         if isinstance(j.get("photos"), dict):
             t = next((x for x in s["takes"] if x["n"] == last["n"]), None)
             n_added = jump(s, j["photos"], t if t is not None and not photo else None)
@@ -679,13 +750,14 @@ def ask(b):
         n = len(s["questions"]) + 1
         name = "%03d.m4a" % n
         s["questions"].append({"n": n, "photo": photo, "text": text, "recap": recap, "file": name, "at": now(), "kind": kind,
-                               "seconds": r.get("seconds"), "show": show})
+                               "seconds": r.get("seconds"), "show": show, "why": why["id"] if why else None})
         save(s)
         if "session" in out:
             out["session"] = s
     speak((recap + " ... " + text) if recap else text, path(sid, "questions", name))   # the recap is said first
     log(sid, {"ev": "question", "n": n, "photo": photo, "text": text, "recap": recap, "show": show})
-    return dict(out, question=text, recap=recap, audio="%s/questions/%s" % (sid, name), n=n, show=show, kind=kind)
+    return dict(out, question=text, recap=recap, audio="%s/questions/%s" % (sid, name), n=n, show=show, kind=kind,
+                why=why if kind == "followup" else None)
 
 
 def drafts(b):
@@ -722,8 +794,9 @@ def drafts(b):
                 s["claude"] = r["sessionId"]
             for p in todo:
                 g = got.get(p) or {}
+                used = bool((s.get("memories") or {}).get("on")) or any(q.get("why") for q in s["questions"] if q["photo"] == p)   # family-only to start
                 s["drafts"][p] = {"title": str(g.get("title") or "")[:120], "caption": str(g.get("caption") or "")[:3000],
-                                  "status": "draft", "audience": "everyone"}
+                                  "status": "draft", "audience": "family" if used else "everyone", "used_memories": used}
             save(s)
     return {"session": load(sid)}
 

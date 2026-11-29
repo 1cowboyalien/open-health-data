@@ -102,6 +102,16 @@ def log_ip(h):
     return ip
 
 
+def via(h):
+    """'views' when the private views site passed this request on (it adds X-Views-Client), else ''."""
+    return "views" if h.headers.get("X-Views-Client") and from_this_mac(h) else ""
+
+
+# Rows that came through the private views site. Before 2026-11-28 it passed on no header and no
+# user agent, so its visitors' rows were: this Mac, no user agent, with a visitor cookie.
+VIA_VIEWS_SQL = "(via = 'views' OR (ip IN ('127.0.0.1', '::1') AND ua = '' AND vid != ''))"
+
+
 def is_lan(ip):
     try:
         a = ipaddress.ip_address(ip)
@@ -173,6 +183,10 @@ class Usage:
                 ms INT, w INT, h INT);
             CREATE INDEX IF NOT EXISTS events_t ON events(t);
         """)
+        for t in ("hits", "events"):   # "views" = came through the private views site (X-Views-Client)
+            if "via" not in [c[1] for c in db.execute(f"PRAGMA table_info({t})")]:
+                db.execute(f"ALTER TABLE {t} ADD COLUMN via TEXT DEFAULT ''")
+        db.commit()
         db.close()
         self.prune()
         threading.Thread(target=self.writer, daemon=True).start()
@@ -194,7 +208,7 @@ class Usage:
         ip = log_ip(h)
         self.put("hits", (time.time(), ip, vid, h.command, norm_path(h.path), status, nbytes,
                           round(ms, 1), (h.headers.get("User-Agent") or "")[:300],
-                          (h.headers.get("Referer") or "")[:200]))
+                          (h.headers.get("Referer") or "")[:200], via(h)))
 
     def events(self, h, vid, body):
         ip = log_ip(h)
@@ -209,7 +223,7 @@ class Usage:
                 continue
             ms = e.get("ms")
             ms = int(ms) if isinstance(ms, (int, float)) and 0 <= ms < 7 * 86400_000 else None
-            self.put("events", (now, ip, vid, ev, d, ms, w, ht))
+            self.put("events", (now, ip, vid, ev, d, ms, w, ht, via(h)))
             n += 1
         return n
 
@@ -287,6 +301,8 @@ class Usage:
         pv = "path IN ('/', '/labs.html') AND method = 'GET' AND status = 200"
         names = self.names()
         real = {r[0] for r in db.execute("SELECT DISTINCT vid FROM events WHERE vid != ''")}
+        private = {r[0] for r in db.execute(f"SELECT DISTINCT vid FROM hits WHERE {VIA_VIEWS_SQL}")}
+        private |= {r[0] for r in db.execute("SELECT DISTINCT vid FROM events WHERE via = 'views' AND vid != ''")}
         # The Claude app's own browser pane (used when Claude checks the viewer) is listed, not counted.
         claude = {r[0] for r in db.execute("SELECT DISTINCT vid FROM hits WHERE ua LIKE '%Claude/%' AND vid != ''")}
         people_ids = real - claude
@@ -314,6 +330,7 @@ class Usage:
                     "errors5": r["err5"] or 0, "errors4": r["err4"] or 0, "ips": r["ips"],
                     "viewers": len(people), "newViewers": new, "returning": len(people) - new,
                     "cameBack": sum(1 for v in people if ever.get(v, (0, 0))[1] >= 2),
+                    "privateSite": sum(1 for v in people if v in private),
                     "viewerViews": pviews, "otherViews": (r["views"] or 0) - pviews,
                     "otherBrowsers": len(seen) - len(people), "secondsOnPage": round(tp / 1000)}
 
@@ -403,6 +420,7 @@ class Usage:
                     "viewsEver": ever.get(vid, (0, 0))[0], "daysEver": ever.get(vid, (0, 0))[1],
                     "bytes": w["bytes"], "secondsOnPage": round(secs.get(vid, 0)),
                     "newInRange": bool(fst and fst >= since), "pages": sorted(w["pages"]),
+                    "privateSite": vid in private,
                     "now": now - last < NOW_SECS, "claude": vid in claude})
             elif kind == "bot":
                 lan = all(is_lan(i) for i in w["ips"])

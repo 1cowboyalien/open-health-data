@@ -54,6 +54,7 @@ td.num,th.num{text-align:right}
 .scroll{overflow-x:auto}
 .tag.now{background:var(--green);border-color:var(--green);color:#fff}
 .tag.back{border-color:var(--accent);color:var(--accent)}
+.tag.priv{border-color:#8a5cd6;color:#8a5cd6}
 .nm{font-weight:600}
 .pen{border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;padding:0 3px}
 .pen:hover{color:var(--accent)}
@@ -82,12 +83,13 @@ details.card[open]>summary{margin-bottom:10px}
 
 <section class="card">
   <div class="row"><h2 style="margin:0">Viewers <span class="muted" id="vcount" style="text-transform:none;letter-spacing:0"></span></h2>
-    <div class="seg" id="vf"><button data-f="all" class="on">All</button><button data-f="back">Came back</button><button data-f="once">One day only</button><button data-f="new">New this period</button></div>
+    <div class="seg" id="vf"><button data-f="all" class="on">All</button><button data-f="back">Came back</button><button data-f="once">One day only</button><button data-f="new">New this period</button><button data-f="priv">Private site</button></div>
     <label class="muted" style="font-size:12px"><input type="checkbox" id="hideClaude" checked> Hide the Claude app's browser</label></div>
   <div class="scroll"><table id="visitors"></table></div>
   <p class="small" style="margin:8px 0 0">A viewer is one browser that really showed the page (the page's own script reported back), recognised by a random cookie the viewer gives it.
     The same person on a phone and a laptop is two viewers; a private window or cleared cookies looks new.
     <b>Came back</b> = this browser has come on 2 or more different days (<b>Days seen</b>, counted over the whole log). <b>New</b> = first seen in the chosen period; a browser can be both. In the cards and the chart, <b>returning</b> = seen before that period or slot started.
+    <b>Private site</b> = this browser has opened the viewer through the private views site (VPN, port 8881); before Nov 28 that site passed on no address or device, so those visits show as this Mac.
     Click ✎ to give a browser or an address a name (kept privately on this Mac). Addresses are a weak clue: a phone changes address as it moves, and Apple's Private Relay or a VPN gives one browser many.
     Device, browser and system version are read from what the browser says about itself and can be wrong. No location lookup is done (that would send addresses to an outside service).</p></section>
 
@@ -153,6 +155,7 @@ function renderCards(cards) {
       <div class="kv"><span>· new in this period</span><span>${fmtN(c.newViewers)}</span>
       <span>· returning (seen before it)</span><span>${fmtN(c.returning)}</span>
       <span>· have come on 2 or more days</span><span>${fmtN(c.cameBack)}</span>
+      <span>· used the private site</span><span>${fmtN(c.privateSite)}</span>
       <span>Page views by viewers</span><span>${fmtN(c.viewerViews)}</span>
       <span>Other page views (automatic, no report)</span><span>${fmtN(c.otherViews)}</span>
       <span>Time on page</span><span>${fmtDur(c.secondsOnPage)}</span>
@@ -212,11 +215,11 @@ const who = v => v.name ? `<span class="nm">${esc(v.name)}</span> <code class="s
 
 function renderVisitors(d) {
   const all = d.viewers.filter(v => !($('#hideClaude').checked && v.claude));
-  const list = all.filter(v => vfilter === 'all' || (vfilter === 'new' ? v.newInRange : (vfilter === 'back') === v.daysEver >= 2));
+  const list = all.filter(v => vfilter === 'all' || (vfilter === 'priv' ? v.privateSite : vfilter === 'new' ? v.newInRange : (vfilter === 'back') === v.daysEver >= 2));
   const nBack = all.filter(v => v.daysEver >= 2).length;
   $('#vcount').textContent = `(${all.length}: ${nBack} came back on another day, ${all.length - nBack} one day only)`;
   $('#visitors').innerHTML = `<tr><th>Browser</th><th>Device</th><th>Address <span class="muted" style="font-weight:400">newest first</span></th><th>First seen</th><th>Last seen</th><th class="num">Days seen<br><span class="muted" style="font-weight:400">ever</span></th><th class="num">Visits<br><span class="muted" style="font-weight:400">period / ever</span></th><th class="num">Time</th></tr>` +
-    list.map(v => `<tr><td>${who(v)}${pen(v.key, v.name, 'browser')}<br>${v.now ? '<span class="tag now">now</span> ' : ''}${v.daysEver >= 2 ? `<span class="tag back">came back · ${v.daysEver} days</span>` : '<span class="tag">one day</span>'}${v.newInRange ? ' <span class="tag new">new</span>' : ''}${v.pages.map(p => ` <span class="tag">${esc(p)}</span>`).join('')}</td>
+    list.map(v => `<tr><td>${who(v)}${pen(v.key, v.name, 'browser')}<br>${v.now ? '<span class="tag now">now</span> ' : ''}${v.daysEver >= 2 ? `<span class="tag back">came back · ${v.daysEver} days</span>` : '<span class="tag">one day</span>'}${v.newInRange ? ' <span class="tag new">new</span>' : ''}${v.privateSite ? ' <span class="tag priv" title="Has opened the viewer through the private views site (VPN, port 8881)">private site</span>' : ''}${v.pages.map(p => ` <span class="tag">${esc(p)}</span>`).join('')}</td>
       <td title="${esc(v.ua)}">${devCell(v)}</td>
       <td>${ipCell(v.ips, v.ipCount)} ${whereTag(v.where)}</td>
       <td>${when(v.first)}</td><td title="${when(v.last)}">${ago(v.last)}</td><td class="num">${v.daysEver}</td>
@@ -225,7 +228,7 @@ function renderVisitors(d) {
 
   const now = all.filter(v => v.now);
   $('#ncount').textContent = `(${now.length}; active in the last ${Math.round(d.nowSecs / 60)} minutes)`;
-  $('#nowlist').innerHTML = now.length ? now.map(v => `<div class="p">${who(v)} · ${v.claude ? 'Claude app browser' : esc(v.device) + ' · ' + esc(v.browser)}<br><span class="small">${esc(v.ips[0] ? (v.ips[0].name || v.ips[0].ip) : '')} · ${v.daysEver >= 2 ? 'came back, ' + v.daysEver + ' days' : 'first day'} · ${ago(v.last)}</span></div>`).join('')
+  $('#nowlist').innerHTML = now.length ? now.map(v => `<div class="p">${who(v)} · ${v.claude ? 'Claude app browser' : esc(v.device) + ' · ' + esc(v.browser)}<br><span class="small">${esc(v.ips[0] ? (v.ips[0].name || v.ips[0].ip) : '')} · ${v.daysEver >= 2 ? 'came back, ' + v.daysEver + ' days' : 'first day'}${v.privateSite ? ' · private site' : ''} · ${ago(v.last)}</span></div>`).join('')
     : '<span class="muted">Nobody has the page open right now.</span>';
 
   $('#acount').textContent = `(${d.addresses.length} that viewers came from)`;

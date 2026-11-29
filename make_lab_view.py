@@ -1460,6 +1460,12 @@ ptv_json = os.path.join(os.path.dirname(out), "imaging", "pet", "viewer", "ptv.j
 if imgjs and os.path.exists(ptv_json):
     imgjs += ("\nconst PTV_DATA=" + open(ptv_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pet_viewer_view.js")).read())
+# Nuclear medicine pictures (Library → Imaging → Bone scan / MUGA (heart) → All pictures; nm_pics_view.js, after nm_view.js): only if
+# local/imaging/nm/pics/nmp.json exists (made outside this repo by ../imaging/nm/build_nm_pics.py; pictures in the same folder)
+nmp_json = os.path.join(os.path.dirname(out), "imaging", "nm", "pics", "nmp.json")
+if imgjs and os.path.exists(nmp_json):
+    imgjs += ("\nconst NMP_DATA=" + open(nmp_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "nm_pics_view.js")).read())
 # X-ray and Ultrasound (Library → Imaging → X-ray / Ultrasound; xr_us_view.js): only if local/imaging/xr_us/xr_us.json exists (made
 # outside this repo by ../imaging/xr_us/build_xr_us.py: every X-ray and ultrasound with our pictures, served from local/imaging/xr_us/*.jpg)
 xrus_json = os.path.join(os.path.dirname(out), "imaging", "xr_us", "xr_us.json")

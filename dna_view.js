@@ -6,7 +6,7 @@
      All gained regions = every gained stretch with the genes in it
      Mitochondria view  = (when DNA_DATA.mito exists) variant table for the mitochondrial genome and a drawing of the
                           reads around one position (one row per read, letters only where a read differs)
-     Findings views     = one per entry of DNA_DATA.views: an intro, any number of plain tables (a cell may be a
+     Findings views     = one per entry of DNA_DATA.views: an intro, optional pictures (figures, drawn under the intro), any number of plain tables (a cell may be a
                           {chip,strong} tag) and notes; for further topics that need no drawing of their own
      Microbes view      = (when DNA_DATA.microbes exists) organisms named among reads that did not match the reference,
                           and a table of where every unmatched read went
@@ -18,7 +18,7 @@
      flags:[{date,by,title,text,source}],
      mito:{title,intro,sample_names:[a,b],variants:[{pos,change,a_alt,a_depth,a_pct,b_alt,b_depth,call,note,flag}],notes:[text],source,
            pileup:{pos,start,ref,caption,samples:[{label,summary,rows:[{s,e,d:{pos:letter}}]}]}|null}|null,
-     views:[{key,title,count,intro,tables:[{title,columns:[text],rows:[[text|{chip,strong}]]}],notes:[text],source}],
+     views:[{key,title,count,intro,figures:[{src (a data:image/ address),alt,caption}],tables:[{title,columns:[text],rows:[[text|{chip,strong}]]}],notes:[text],source}],
      microbes:{title,intro,sample_names:[a,b],organisms:[{name,tumor,normal,kind,note}],notes:[text],categories:[{label,tumor,normal,what}],source}|null}, made outside this repo (it holds health data).
    Drug status keys: approved-here (approved for this patient's kind of cancer), approved-other, investigational. */
 (() => {
@@ -112,6 +112,7 @@
       const X = D.views.find(v => 'x:' + v.key === V.view);
       const cellx = c => c && typeof c === 'object' ? (c.strong ? '<span class="dna-mut">' + esc(c.chip) + '</span>' : '<span class="dna-chip other">' + esc(c.chip) + '</span>') : esc(c);
       h += '<div class="dna-card"><div>' + esc(X.intro) + '</div></div>';
+      (X.figures || []).filter(F => /^data:image\/(png|jpeg|svg\+xml)[;,]/.test(F.src || '')).forEach(F => { h += '<figure style="margin:10px 0;display:block;width:100%"><img src="' + esc(F.src) + '" alt="' + esc(F.alt || '') + '" style="display:block;width:100%;max-width:960px;height:auto;border-radius:8px;border:1px solid var(--line)"><figcaption class="dna-sub" style="margin-top:4px">' + esc(F.caption || '') + '</figcaption></figure>'; });
       (X.tables || []).forEach(T => { h += '<div style="font-weight:600;font-size:12.5px;margin:10px 0 4px">' + esc(T.title) + '</div><div class="dna-wrap"><table class="dna-t"><thead><tr>' + T.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
         T.rows.map(r => '<tr>' + r.map((c, i) => '<td' + (i === 0 ? ' style="font-weight:600;white-space:nowrap"' : i === r.length - 1 ? ' class="dna-sub" style="color:var(--ink2);font-size:12px"' : ' style="white-space:nowrap"') + '>' + cellx(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'; });
       if ((X.notes || []).length) h += '<div class="dna-card"><b>What it may mean</b><ul>' + X.notes.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>';

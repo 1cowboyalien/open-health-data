@@ -264,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self._status = self._status or 499
         finally:
-            if USAGE and self.path.split("?")[0] not in NOLOG:
+            if USAGE and self.path.split("?")[0] not in NOLOG and not usage.is_refresher(self):
                 USAGE.hit(self, self._status, self._bytes, (time.perf_counter() - t0) * 1000, self._vid)
 
     def stats_allowed(self):

@@ -66,6 +66,42 @@ def client_ip(h):
     return peer, False
 
 
+REFRESH_UA = "ericarecords-views-refresher"
+
+
+def from_this_mac(h):
+    """True when the request was made on this Mac itself and not passed on by a tunnel or proxy."""
+    ip, proxied = client_ip(h)
+    try:
+        return not proxied and ipaddress.ip_address(ip).is_loopback
+    except ValueError:
+        return False
+
+
+def is_refresher(h):
+    """The private views site (another server on this Mac) fetches the page every 3 minutes to keep
+    its own copy fresh. That is not a visit, so it is not logged. Older copies of that server send
+    no name: a cookie-less GET / with no user agent from this Mac is the same thing."""
+    if not from_this_mac(h) or h.command != "GET" or h.path.split("?")[0] != "/":
+        return False
+    ua = h.headers.get("User-Agent") or ""
+    return ua == REFRESH_UA or (not ua and not h.headers.get("Cookie"))
+
+
+def log_ip(h):
+    """The address to write in the log. The private views site passes its visitor's address in
+    X-Views-Client; it is used for the log only (never for deciding who is at home), and only
+    when the request really comes from this Mac."""
+    ip, _ = client_ip(h)
+    v = (h.headers.get("X-Views-Client") or "").strip()
+    if v and from_this_mac(h):
+        try:
+            return str(ipaddress.ip_address(v))
+        except ValueError:
+            pass
+    return ip
+
+
 def is_lan(ip):
     try:
         a = ipaddress.ip_address(ip)
@@ -155,13 +191,13 @@ class Usage:
             self.dropped += 1
 
     def hit(self, h, status, nbytes, ms, vid):
-        ip, _ = client_ip(h)
+        ip = log_ip(h)
         self.put("hits", (time.time(), ip, vid, h.command, norm_path(h.path), status, nbytes,
                           round(ms, 1), (h.headers.get("User-Agent") or "")[:300],
                           (h.headers.get("Referer") or "")[:200]))
 
     def events(self, h, vid, body):
-        ip, _ = client_ip(h)
+        ip = log_ip(h)
         now = time.time()
         w, ht = body.get("w"), body.get("h")
         w = int(w) if isinstance(w, (int, float)) else None

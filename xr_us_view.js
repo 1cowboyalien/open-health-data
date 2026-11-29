@@ -7,7 +7,9 @@
                    abdomen, breast, arm veins, heart), coloured by hospital; filled = our pictures here, hollow = report only.
                    Click a study with pictures: show it in the Pictures panel.
      <key>:pics  = our pictures from the image files: one card per study (its first picture), click a card to see all its pictures
-                   large with ◀ ▶; a row filter; studies with no pictures here are listed under the cards.
+                   large: a date button for every study, ◀ ▶ / click / mouse wheel, ▶ Step through (every picture, then the next study),
+                   Bright and Contrast sliders (screen only, CSS filter), each picture sized as it is drawn; a row filter; studies with no
+                   pictures here are listed under the cards.
    Data: XRUS_DATA = {groups: [{key, title, rows: [{key, label}], studies: [{date, row, site, hospital, exam, short, reports, images,
            pics: [{f, w, h}], private?}]}], note}. private = an intimate exam listed without its pictures (the builder decides). Pictures are served by serve_viewer.py from local/imaging/<f> (.jpg).
    window.xrusOpen(kind, date) lets the All imaging panel open a study here. */
@@ -20,9 +22,9 @@
   const tidy = t => String(t || '').replace(/[-=_*]{4,}/g, ' ').replace(/\s{2,}/g, ' ').trim();   // report text keeps its divider lines
   const G = XRUS_DATA.groups.filter(g => g.studies && g.studies.length).map(g => {
     const S = g.studies.map(s => Object.assign({}, s, {short: tidy(s.short)})).sort((a, b) => a.date < b.date ? -1 : 1);
-    const st = Object.assign({row: '', mode: 'all', pick: '', i: 0}, store.get(g.key + '.view', {}));
+    const st = Object.assign({row: '', mode: 'all', pick: '', i: 0, b: 100, c: 100}, store.get(g.key + '.view', {}));
     return {g, S, st, ID: g.key + ':dates', IDP: g.key + ':pics', LABEL: Object.fromEntries(g.rows.map(r => [r.key, r.label])),
-      save() { store.set(g.key + '.view', {row: st.row, mode: st.mode, pick: st.pick, i: st.i}); }};
+      save() { store.set(g.key + '.view', {row: st.row, mode: st.mode, pick: st.pick, i: st.i, b: st.b, c: st.c}); }};
   });
   if (!G.length) return;
   const PANELS = {};
@@ -89,6 +91,16 @@
   }
 
   /* ================= Pictures ================= */
+  // ▶ Step through: every picture of the open study, then on to the next study with pictures (in the row filter), round again
+  const PLAY = {on: null, t: null};
+  const stopPlay = () => { clearTimeout(PLAY.t); PLAY.t = null; PLAY.on = null; };
+  function stepPlay(id, x, body) {
+    if (PLAY.on !== id || !body.isConnected || x.st.mode !== 'one') return stopPlay();
+    const st = x.st, order = x.S.filter(s => s.pics.length && (!st.row || s.row === st.row)), j = order.findIndex(s => s.date + '|' + s.row === st.pick);
+    const one = order[j] || x.S.find(s => s.date + '|' + s.row === st.pick);
+    if (one && st.i + 1 < one.pics.length) st.i++; else if (order.length) { const nx = order[(j + 1) % order.length]; st.pick = nx.date + '|' + nx.row; st.i = 0; }
+    x.save(); drawPics(id, body); PLAY.t = setTimeout(() => stepPlay(id, x, body), 1600);
+  }
   function drawPics(id, body) {
     const x = PANELS[id].x, st = x.st;
     body.innerHTML = '';
@@ -97,28 +109,49 @@
     const redraw = () => drawPics(id, body);
     const one = st.mode === 'one' ? withPics.find(s => s.date + '|' + s.row === st.pick) : null;
     if (one) {
-      bar.append(btn('◀ All studies', 'Back to every study with pictures', false, () => { st.mode = 'all'; x.save(); redraw(); }));
       const n = one.pics.length; st.i = Math.max(0, Math.min(n - 1, st.i || 0));
-      bar.append(btn('◀', 'Previous picture', false, () => { st.i = (st.i - 1 + n) % n; x.save(); redraw(); }),
-        Object.assign(document.createElement('span'), {textContent: (st.i + 1) + ' / ' + n, style: 'font-size:11px;color:var(--muted);min-width:42px;text-align:center'}),
-        btn('▶', 'Next picture', false, () => { st.i = (st.i + 1) % n; x.save(); redraw(); }));
+      const order = withPics.filter(s => !st.row || s.row === st.row || s === one);
+      const pick = s => { st.pick = s.date + '|' + s.row; st.i = 0; x.save(); redraw(); };
+      // every study with pictures as a date button, so any one is a click away
+      bar.append(btn('◀ All studies', 'Back to every study with pictures', false, () => { stopPlay(); st.mode = 'all'; x.save(); redraw(); }));
+      order.forEach(s => bar.append(btn(fd(s.date).replace(/^(\w+) (\d+), (\d+)$/, '$1 $3'), fd(s.date) + ' · ' + s.hospital + '\n' + x.LABEL[s.row] + ': ' + s.exam + ' · ' + s.pics.length + ' pictures',
+        s === one, () => { stopPlay(); pick(s); })));
       body.appendChild(bar);
+      const bar2 = document.createElement('div'); bar2.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:6px';
+      const go = d => { st.i = (st.i + d + n) % n; x.save(); redraw(); };
+      bar2.append(btn('◀', 'Previous picture', false, () => { stopPlay(); go(-1); }),
+        Object.assign(document.createElement('span'), {textContent: (st.i + 1) + ' / ' + n, style: 'font-size:11px;color:var(--muted);min-width:42px;text-align:center'}),
+        btn('▶', 'Next picture', false, () => { stopPlay(); go(1); }),
+        btn(PLAY.on === id ? '❚❚' : '▶ Step through', PLAY.on === id ? 'Stop' : 'Show every picture in turn, then the next study', false, () => {
+          if (PLAY.on === id) stopPlay(); else { stopPlay(); PLAY.on = id; PLAY.t = setTimeout(() => stepPlay(id, x, body), 1600); } redraw(); }));
+      // brightness and contrast change only how the picture is shown (CSS filter), never the file
+      const slider = (label, key, tip) => { const l = document.createElement('label'); l.title = tip;
+        l.style.cssText = 'font-size:11px;color:var(--muted);display:flex;align-items:center;gap:3px;margin-left:6px';
+        const r = document.createElement('input'); r.type = 'range'; r.min = 40; r.max = 220; r.step = 5; r.value = st[key]; r.style.width = '80px'; r.setAttribute('aria-label', label);
+        r.oninput = () => { st[key] = +r.value; x.save(); const im = body.querySelector('img.xrusbig'); if (im) im.style.filter = filt(); }; l.append(label, r); return l; };
+      bar2.append(slider('Bright', 'b', 'Brightness of the picture on screen'), slider('Contrast', 'c', 'Contrast of the picture on screen'),
+        btn('Reset', 'Normal brightness and contrast', false, () => { st.b = 100; st.c = 100; x.save(); redraw(); }));
+      body.appendChild(bar2);
       const cap = document.createElement('div'); cap.style.cssText = 'font-size:12px;margin-bottom:6px';
       const b = document.createElement('b'); b.textContent = fd(one.date) + ' · ' + one.hospital; cap.append(b, ' · ' + x.LABEL[one.row] + ': ' + one.exam);
       if (one.short) { const p = document.createElement('div'); p.className = 'sub'; p.textContent = one.short; cap.appendChild(p); }
       body.appendChild(cap);
-      const p = one.pics[st.i], H = Math.max(200, hOf(id, PANELS[id].h0) - 150), W = Math.max(200, (body.clientWidth || 600) - 4);
+      // sized for this picture each time it is drawn (tall and wide pictures both fit)
+      const p = one.pics[st.i], H = Math.max(420, hOf(id, PANELS[id].h0) - 180, p.h > 1.6 * p.w ? 560 : 0), W = Math.max(200, (body.clientWidth || 600) - 4);
       const k = Math.min(W / p.w, H / p.h, 2.5);
-      const im = document.createElement('img'); im.src = src(p); im.alt = x.g.title + ' picture ' + (st.i + 1) + ' of ' + n + ', ' + fd(one.date);
-      im.style.cssText = 'display:block;margin:0 auto;background:#000;border-radius:4px;width:' + Math.round(p.w * k) + 'px;height:' + Math.round(p.h * k) + 'px';
-      im.onclick = () => { st.i = (st.i + 1) % n; x.save(); redraw(); }; im.style.cursor = n > 1 ? 'pointer' : 'default';
+      const im = document.createElement('img'); im.className = 'xrusbig'; im.src = src(p); im.alt = x.g.title + ' picture ' + (st.i + 1) + ' of ' + n + ', ' + fd(one.date);
+      im.style.cssText = 'display:block;margin:0 auto;background:#000;border-radius:4px;width:' + Math.round(p.w * k) + 'px;height:' + Math.round(p.h * k) + 'px;filter:' + filt();
+      im.onclick = () => { stopPlay(); go(1); }; im.style.cursor = n > 1 ? 'pointer' : 'default';
+      im.addEventListener('wheel', e => { if (n < 2) return; e.preventDefault(); stopPlay(); go(e.deltaY > 0 ? 1 : -1); }, {passive: false});
       body.appendChild(im);
       const strip = document.createElement('div'); strip.style.cssText = 'display:flex;gap:4px;overflow-x:auto;margin-top:6px;padding-bottom:2px';
       one.pics.forEach((q, i) => { const t = document.createElement('img'); t.src = src(q); t.alt = 'picture ' + (i + 1);
         t.style.cssText = 'flex:none;height:54px;border-radius:3px;cursor:pointer;background:#000;' + (i === st.i ? 'outline:2px solid var(--accent)' : 'opacity:.75');
-        t.onclick = () => { st.i = i; x.save(); redraw(); }; strip.appendChild(t); });
+        t.onclick = () => { stopPlay(); st.i = i; x.save(); redraw(); }; strip.appendChild(t); });
       body.appendChild(strip);
-      note(body, (XRUS_DATA.note || '') + ' Click the picture (or ▶) for the next one.');
+      note(body, (XRUS_DATA.note || '') + ' Click the picture, ▶ or the mouse wheel over it for the next one; Bright and Contrast change only the screen.');
+      if (!body._xrusRO) { let w0 = body.clientWidth; body._xrusRO = new ResizeObserver(() => { const w = body.clientWidth; if (w && Math.abs(w - w0) > 8 && body.isConnected) { w0 = w; drawPics(id, body); } }); body._xrusRO.observe(body); }
+      function filt() { return 'brightness(' + st.b + '%) contrast(' + st.c + '%)'; }
       return;
     }
     const rowsWith = x.g.rows.filter(r => withPics.some(s => s.row === r.key));

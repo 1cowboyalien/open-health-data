@@ -83,7 +83,7 @@
   function paintBone(cv, b, view) {
     const g = cv.getContext('2d'), W = cv.width, H = cv.height, p = b.pic;
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
-    const im = img(p.file, () => { if (cv.isConnected) paintBone(cv, b, view); });
+    const im = img(p.file, () => bcells.forEach(c => { if (c.cv.isConnected) paintBone(c.cv, c.b, st.bview); }));   // the cells shown when it arrives (the panel may have redrawn while it loaded)
     if (!im.complete || !im.naturalWidth) return;
     const vs = view === 'both' ? [0, 1] : [view === 'back' ? 1 : 0], w = W / vs.length;
     vs.forEach((v, k) => g.drawImage(im, v * p.w, 0, p.w, p.h, k * w, 0, w, H));
@@ -92,6 +92,7 @@
     if (view === 'both') { g.fillStyle = 'rgba(0,0,0,.45)'; g.font = Math.max(9, Math.round(W / 22)) + 'px sans-serif'; g.textAlign = 'center';
       g.fillText('front', w / 2, H - 6); g.fillText('back', w * 1.5, H - 6); }
   }
+  let bcells = [];
   function drawBone(id, body) {
     body.innerHTML = '';
     const H = hOf(id, PANELS[id].h0), bar = barEl(), redraw = () => drawBone(id, body);
@@ -127,7 +128,7 @@
       c.title = fd(b.date) + ' · ' + LONG(b.site) + '\n' + b.short + '\n' + b.tracer + ' · ' + doseTxt(b) + (b.dose_note ? ' (' + b.dose_note + ')' : '');
       c.append(cv, cap); row.appendChild(c); return {cv, b};
     });
-    body.appendChild(row); cells.forEach(c => paintBone(c.cv, c.b, st.bview));
+    bcells = cells; body.appendChild(row); cells.forEach(c => paintBone(c.cv, c.b, st.bview));
     note(body, 'Dark = more tracer = bone that is rebuilding faster. Normally darker: spine, pelvis, shoulders, knees, and the bladder and kidneys (the tracer leaves in urine). ' +
       'Bone scans are not in fixed units, so each scan is scaled by its own brightest bone; compare shapes and spots, not overall darkness. Same mm scale for every scan, lined up at the top of the head. ' +
       'Our pictures from the image files' + (st.bmode === 'all' ? '; click one to see it large.' : '.'));

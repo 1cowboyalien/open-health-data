@@ -30,7 +30,7 @@
   const D = DNA_DATA, ID = 'dna:genes';
   const PANEL = {title: 'DNA · gene copies and matching drugs', unit: D.sample.label + ' · ' + D.genes.length + ' genes shown', h0: 620};
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-  const V = Object.assign({view: 'genes', sort: 'group', cur: null, onlyDrugs: false}, store.get('dna.view', {}));
+  const V = Object.assign({view: 'genes', sort: 'group', cur: null, onlyDrugs: false, vsame: true}, store.get('dna.view', {}));
   const save = () => store.set('dna.view', V);
   /* which genes the table shows: V.genes is 'all' or a list of gene names (ticked in the Library) */
   const ALLG = D.genes.map(g => g.gene);
@@ -88,7 +88,7 @@
   const VIS = D.visuals || null, VI = VIS ? VIS.items || {} : {}, VMAP = {};
   Object.keys(VI).forEach(k => { VMAP[k.toLowerCase()] = k; (VI[k].match || []).forEach(m => { VMAP[String(m).toLowerCase()] = k; }); });
   const visKey = t => { if (!VIS || t == null) return null; t = String(t).trim().toLowerCase(); if (VMAP[t]) return VMAP[t]; const m = /^[a-z0-9:.-]+/.exec(t); return (m && VMAP[m[0]]) || null; };
-  const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Across the gene', igv: 'Explore in IGV'};
+  const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Read depth across the gene', igv: 'Explore in IGV'};
   const VCAP = {
     copy: 'Each dot compares the tumor\'s read depth with its own normal sample, and then with the average for the whole genome: 1× is average, 2× is twice as many reads as average. Top: the whole chromosome. Bottom: the stretch around the gene, enlarged. Depth is not the same as copies per cell, which also depends on how much of the sample was tumor. The two colours are two laboratories\' reads.',
     site: 'How many reads cover each letter, one row per sample. Orange: reads that carry the change; the pale band marks its position. These are simple counts made for the picture; figures elsewhere in this section use stricter rules and can differ by a few reads.',

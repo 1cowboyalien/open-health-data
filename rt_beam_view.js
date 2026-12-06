@@ -1,23 +1,30 @@
 /* Radiation treatment (its own section in the Library, right after Imaging) of the lab viewer (labs.html). Loaded after ct_view.js by make_lab_view.py, only when
    local/imaging/rt/rt.json exists (made outside this repo from a radiation plan export, DICOM-RT). Everything about the patient
    comes from RT_DATA and the plan file, never from this code.
-   Panel:
+   Panels:
+     rt:beam2d = the same session as two flat pictures side by side: the room view (the planning CT cut in the plane the machine head
+                 swings in, the beam passing through the target, the plan dose as a colour wash with its scale in cGy) and the
+                 beam's-eye view (leaves, jaws, opening, outlines), plus a strip of dose units per step
      rt:beam3d = one treatment session played back in 3D: see-through skin and skull, the outlined target and organs, every arc of
                  the machine head, the beam shaped by the leaves (multileaf collimator) at each control point, the dose shells, and a
                  small beam's-eye picture of the leaves that can be minimized
    Data: RT_DATA = {plans: [{key, file, mb, title, where, dates, sub, labels: {gtv, ptv, boost}, src, arcs, mu, doses: [Gy]}], note}
          plan file (fetched once from imaging/<file>, .rtplan.json) = {mesh: {name: {v: base64 int16 0.1 mm, f: base64 uint32}},
-           beams: [{mu, coll, couch, bounds: [mm], cps: [{g, w, jx, jy, a: [mm], b: [mm], o: {gtv, ptv, boost: [[x, y, …]]}}]}], total_mu, doses}
+           beams: [{mu, coll, couch, bounds: [mm], cps: [{g, w, jx, jy, a: [mm], b: [mm], o: {gtv, ptv, boost: [[x, y, …]]}}],
+             room: {gtv, ptv, boost}, ct: base64 JPEG, dose: base64 PNG}], total_mu, doses, fov: mm, dose_scale: {max_gy, min_gy, stops: [[r, g, b]]}}
          Coordinates: mm from the isocentre, patient axes (x left, y back, z up the body); beams in IEC 61217 angles.
    Real = everything in the plan file. Illustration = the machine's drawn distance, the playback speed, the glide between control
    points and the "beams so far" glow (not a dose calculation). */
 (() => {
   if (typeof RT_DATA === 'undefined' || !RT_DATA.plans || !RT_DATA.plans.length) return;
-  const ID = 'rt:beam3d', P = RT_DATA.plans[0];
-  const PANELS = {[ID]: {title: 'Radiation treatment · 3D beam playback', unit: [P.where, P.dates].filter(Boolean).join(' · '), h0: 560}};
+  const ID = 'rt:beam3d', ID2 = 'rt:beam2d', P = RT_DATA.plans[0];
+  const PANELS = {[ID]: {title: 'Radiation treatment · 3D beam playback', unit: [P.where, P.dates].filter(Boolean).join(' · '), h0: 560},
+                  [ID2]: {title: 'Radiation treatment · Room and beam\'s-eye view', unit: [P.where, P.dates].filter(Boolean).join(' · '), h0: 470}};
   const BODIES = new Map();
   const st = Object.assign({skin: true, skull: true, org: true, trail: true, dose: false, spin: true, bev: true, speed: 1}, store.get('rt.view', {}));
   const save = () => store.set('rt.view', st);
+  const st2 = Object.assign({trail: true, dose: false, speed: 1}, store.get('rt.view2', {}));
+  const save2 = () => store.set('rt.view2', st2);
   const LAB = Object.assign({gtv: 'Tumour as outlined', ptv: 'Treated margin', boost: 'Boost'}, P.labels || {});
   const touch = matchMedia('(hover: none)').matches;
 
@@ -42,10 +49,16 @@
 .rtb .bar label{display:flex;gap:4px;align-items:center;cursor:pointer}
 .rtb .bar button{font-size:11px;padding:1px 8px;line-height:17px}
 .rtb .rtbkey{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;margin-top:8px;color:var(--muted)}
+
+.rtb .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.rtb .two figure{margin:0;background:#000;border-radius:8px;overflow:hidden;position:relative}
+.rtb .two canvas{display:block;width:100%;height:auto}
+.rtb .two figcaption{padding:5px 9px;background:#131a23;color:#b8c4d0;font-size:11px}
+.rtb canvas.strip{display:block;width:100%;height:auto;border-radius:6px;background:#0a0e14;margin-top:8px}
 .rtb .rtbkey i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}`; document.head.appendChild(s); }
 
   /* ---- the plan file: fetched once, shared by every mount; a failed load can be tried again ---- */
-  let loading = null, keepT = 0;   // keepT: where the playback was, so a redraw of the panel (resize, refresh) carries on from there
+  let loading = null, keepT = 0, keepT2 = 0;   // keepT: where the playback was, so a redraw of the panel (resize, refresh) carries on from there
   const load = () => loading || (loading = fetch('imaging/' + P.file).then(r => { if (!r.ok) throw 0; return r.json(); }).catch(e => { loading = null; throw e; }));
 
   const RAD = Math.PI / 180, SAD = 1000, RD = 300, S0 = 1 - RD / SAD, S1 = 1.2, ARC_SEC = 12;
@@ -77,15 +90,14 @@
     const vLeaf = el('button', '', 'Close-up of the leaves'), vBack = el('button', '', 'From behind'), vTop = el('button', '', 'From above'), vSide = el('button', '', 'From the right side');
     bar2.append(vLeaf, vBack, vTop, vSide);
     const key = el('div', 'rtbkey');
-    const doses = (P.doses || []).join(', ');
     [['#ff5d5d', LAB.gtv], ['#ffc34d', LAB.ptv], ['#fff', LAB.boost], ['#73b3ff', 'Eyes'], ['#66e680', 'Optic nerves and chiasm'], ['#bf80f2', 'Brainstem'],
-      ['#8fe3ff', 'Beam now'], ['#3c78d8', 'Beams so far'], ['#ff7a3c', 'Dose shells' + (doses ? ': ' + doses + ' Gy' : '')]].forEach(([c, t]) => {
+      ['#8fe3ff', 'Beam now'], ['#3c78d8', 'Beams so far (a glow, not dose)']].concat((P.doses || []).map((g, i) => [['#ff5926', '#ff9933', '#8066ff'][i] || '#ff7a3c', 'Dose shell ' + Math.round(g * 100).toLocaleString('en-US') + ' cGy'])).forEach(([c, t]) => {
       const s = el('span'), i = el('i'); i.style.background = c; if (c === '#fff') i.style.border = '1px solid var(--muted)'; s.append(i, t); key.appendChild(s); });
     const note = el('div', 'sub'); note.style.marginTop = '6px';
     note.textContent = (P.title ? P.title + '. ' : '') + (P.sub ? P.sub + '. ' : '') + (RT_DATA.note ? RT_DATA.note + ' ' : '') +
       'From the plan file (real): the skin and skull surfaces from the planning CT, the outlines, the arcs with their couch and machine-head angles, every leaf position, the dose units per step and the dose shells' +
       (P.src ? ' (' + P.src + ')' : '') + '. Illustration: the machine is drawn 30 cm from the target (really 1 m), the playback speed, the straight glide between steps, and the blue "beams so far" glow, ' +
-      'which is not a dose calculation. The leaves on the machine are drawn at the size of the beam where it leaves the drawn head.';
+      'which is not a dose calculation. Dose shells: each is the surface where the plan dose equals that many centigray (cGy; 100 cGy = 1 Gy), total for all sessions. The leaves on the machine are drawn at the size of the beam where it leaves the drawn head.';
     root.append(bar1, bar2, key, note); body.appendChild(root);
 
     let stopped = false, glRef = null;
@@ -238,6 +250,122 @@ void main(){float d=abs(normalize(vn).z);
     }
   }
 
+
+  /* ================= the flat layout: room view + beam's-eye view ================= */
+  function mount2d(body, h) {
+    if (body._rtbStop) body._rtbStop();
+    body.innerHTML = '';
+    const S = 720, root = el('div', 'rtb'), two = el('div', 'two'); two.style.maxWidth = (2 * h + 10) + 'px';
+    const mk = (cap, lab) => { const f = el('figure'), c = el('canvas'); c.width = c.height = S; c.setAttribute('role', 'img'); c.setAttribute('aria-label', lab); const fc = el('figcaption', '', cap); f.append(c, fc); two.appendChild(f); return [c, fc]; };
+    const [room, roomCap] = mk('', 'Room view of the beam through the head'), [bev] = mk('Beam\'s-eye view: looking down the beam from the machine. Grey bars = leaves; bright gap = where radiation passes.', 'Beam\'s-eye view of the leaves');
+    const strip = el('canvas', 'strip'); strip.width = 1440; strip.height = 100; strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', 'Dose units given at each step of each arc');
+    const msg = el('div', 'sub', 'Loading the plan' + (P.mb ? ' (' + P.mb + ' MB)…' : '…'));
+    const bar = el('div', 'bar'), play = el('button', '', 'Pause'), arcs = el('span'), pos = el('input'), speed = el('select');
+    arcs.style.cssText = 'display:flex;gap:4px'; pos.type = 'range'; pos.min = 0; pos.max = 3000; pos.value = 0; pos.setAttribute('aria-label', 'Position in the session');
+    [['0.5', 'Half speed'], ['1', 'Normal speed'], ['2', 'Double speed']].forEach(([v, t]) => { const o = el('option', '', t); o.value = v; speed.appendChild(o); }); speed.value = String(st2.speed); speed.style.fontSize = '12px';
+    const tick = (key, label) => { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st2[key]; c.onchange = () => { st2[key] = c.checked; save2(); }; l.append(c, label); return [l, c]; };
+    const [lT] = tick('trail', 'Beam paths so far'), [lD, cDose] = tick('dose', 'Final dose (colour scale in cGy)');
+    const stat = el('span'); stat.style.cssText = 'color:var(--muted)';
+    bar.append(play, arcs, pos, speed, lT, lD);
+    const key = el('div', 'rtbkey');
+    [['#ff5d5d', LAB.gtv], ['#ffc34d', LAB.ptv], ['#fff', LAB.boost], ['#7f8b99', 'Leaves'], ['#6cb6ff', 'Jaws (outer frame, dashed)'], ['#8fe3ff', 'Beam'], ['#3c78d8', 'Beam paths so far (a glow, not dose)']].forEach(([c, t]) => {
+      const s = el('span'), i = el('i'); i.style.background = c; if (c === '#fff') i.style.border = '1px solid var(--muted)'; s.append(i, t); key.appendChild(s); });
+    const note = el('div', 'sub'); note.style.marginTop = '6px';
+    note.textContent = (P.title ? P.title + '. ' : '') + (RT_DATA.note ? RT_DATA.note + ' ' : '') +
+      'Room view: the planning CT cut in the plane the machine head swings in, seen from the foot of the couch when the couch is straight; when the couch is turned the cut through the head is tilted. ' +
+      'From the plan file (real): the angles, every leaf and jaw position, the dose units per step (the strip), the outlines, the CT and the final dose. ' +
+      'Final dose is the plan\'s total for every arc and every session, in centigray (cGy; 100 cGy = 1 Gy); the file does not hold dose arc by arc, so it cannot be shown building up. ' +
+      'Illustration: the machine drawing and its distance, the playback speed, the straight glide between steps and the blue "beam paths so far" glow.';
+    const st1 = el('div', 'bar'); st1.appendChild(stat);
+    const doseKey = el('div', 'dosekey nfKeep'); doseKey.style.cssText = 'max-width:420px;margin-top:8px;display:none';
+    root.append(msg, two, doseKey, strip, bar, st1, key, note); body.appendChild(root);
+    let stopped = false; body._rtbStop = () => { stopped = true; body._rtbStop = null; };
+    load().then(D => { if (!stopped && root.isConnected) run(D); }, () => { msg.textContent = 'The plan file could not be loaded. Click to try again.'; msg.style.cursor = 'pointer'; msg.onclick = () => mount2d(body, h); });
+
+    function run(D) {
+      if (!D.fov || !D.beams[0].ct) { msg.textContent = 'This plan file has no room-view pictures yet (rebuild it).'; return; }
+      msg.remove();
+      const rc = room.getContext('2d'), bc = bev.getContext('2d'), sc = strip.getContext('2d'), RS = S / D.fov, BS = S / 52, NA = D.beams.length;
+      const trailCv = document.createElement('canvas'); trailCv.width = trailCv.height = S; const tc = trailCv.getContext('2d'); let trailArc = -1, trailSeg = -1;
+      const imgs = D.beams.map(b => { const c = new Image(); c.src = 'data:image/jpeg;base64,' + b.ct; const d = new Image(); d.src = 'data:image/png;base64,' + b.dose; return {c, d}; });
+      let maxRate = 0, nTot = 0; D.beams.forEach(b => { b.ns = b.cps.length - 1; b.off2 = nTot; nTot += b.ns; b.rate2 = []; for (let i = 0; i < b.ns; i++) { const r = (b.cps[i + 1].w - b.cps[i].w) * b.mu / Math.max(1e-6, Math.abs(b.cps[i + 1].g - b.cps[i].g)); b.rate2.push(r); maxRate = Math.max(maxRate, r); } });
+      const at = (k, p) => { const b = D.beams[k]; p = Math.max(0, Math.min(b.ns, p)); const i = Math.min(b.ns - 1, Math.floor(p)), f = p - i, c0 = b.cps[i], c1 = b.cps[i + 1];
+        return {g: lerp(c0.g, c1.g, f), w: lerp(c0.w, c1.w, f), a: c0.a.map((v, j) => lerp(v, c1.a[j], f)), b: c0.b.map((v, j) => lerp(v, c1.b[j], f)), jx: [lerp(c0.jx[0], c1.jx[0], f), lerp(c0.jx[1], c1.jx[1], f)],
+          jy: [lerp(c0.jy[0], c1.jy[0], f), lerp(c0.jy[1], c1.jy[1], f)], rate: b.rate2[i], o: (f < .5 ? c0 : c1).o}; };
+      const openings = (b, s) => { const r = []; for (let j = 0; j < s.a.length; j++) { const y0 = Math.max(b.bounds[j], s.jy[0]), y1 = Math.min(b.bounds[j + 1], s.jy[1]), x0 = Math.max(s.a[j], s.jx[0]), x1 = Math.min(s.b[j], s.jx[1]); if (y1 > y0 && x1 - x0 > 0.05) r.push([x0, x1, y0, y1]); } return r; };
+      const extent = (b, ops) => { const c = Math.cos(b.coll * RAD), n = Math.sin(b.coll * RAD); let lo = 1e9, hi = -1e9; for (const [x0, x1, y0, y1] of ops) for (const x of [x0, x1]) for (const y of [y0, y1]) { const e = x * c - y * n; lo = Math.min(lo, e); hi = Math.max(hi, e); } return hi > lo ? [lo, hi] : null; };
+      const beamPath = (ctx, g, ext) => { const a = g * RAD, ux = Math.cos(a), uy = Math.sin(a), dx = -Math.sin(a), dy = Math.cos(a), c = S / 2, R = S * .43, far = S;
+        ctx.beginPath(); ctx.moveTo(c - dx * R + ux * ext[0] * RS * .55, c - dy * R + uy * ext[0] * RS * .55); ctx.lineTo(c - dx * R + ux * ext[1] * RS * .55, c - dy * R + uy * ext[1] * RS * .55);
+        ctx.lineTo(c + dx * far + ux * ext[1] * RS * 1.6, c + dy * far + uy * ext[1] * RS * 1.6); ctx.lineTo(c + dx * far + ux * ext[0] * RS * 1.6, c + dy * far + uy * ext[0] * RS * 1.6); ctx.closePath(); };
+      const poly = (ctx, arr, fx, fy) => { ctx.beginPath(); for (let i = 0; i < arr.length; i += 2) { const x = fx(arr[i]), y = fy(arr[i + 1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); };
+      const outl = (ctx, o, fx, fy, lw) => { o = o || {};
+        ctx.fillStyle = 'rgba(255,93,93,.55)'; for (const p of o.gtv || []) { poly(ctx, p, fx, fy); ctx.fill(); }
+        ctx.strokeStyle = '#ffc34d'; ctx.lineWidth = lw; for (const p of o.ptv || []) { poly(ctx, p, fx, fy); ctx.stroke(); }
+        ctx.fillStyle = 'rgba(255,255,255,.9)'; for (const p of o.boost || []) { poly(ctx, p, fx, fy); ctx.fill(); } };
+      function updateTrail(k, p) { const b = D.beams[k]; if (trailArc !== k || p < trailSeg) { tc.clearRect(0, 0, S, S); trailArc = k; trailSeg = 0; }
+        tc.globalCompositeOperation = 'lighter';
+        while (trailSeg + 1 <= p && trailSeg < b.ns) { const s = at(k, trailSeg + .5), e = extent(b, openings(b, s)); if (e && s.rate > 0) { tc.fillStyle = 'rgba(60,170,255,' + (0.05 * s.rate / maxRate).toFixed(4) + ')'; beamPath(tc, s.g, e); tc.fill(); } trailSeg++; } }
+      /* colour scale for the dose wash: the builder's own colour stops, labelled in cGy (page text, so it stays readable at any size) */
+      const ds = D.dose_scale;
+      if (ds && ds.stops) { const max = ds.max_gy * 100, n = ds.stops.length - 1;
+        const grad = el('div'); grad.style.cssText = 'height:12px;border-radius:3px;background:linear-gradient(to right,' + ds.stops.map((c, i) => 'rgb(' + c.join(',') + ') ' + Math.round(i / n * 100) + '%').join(',') + ')';
+        const tk = el('div'); tk.style.cssText = 'display:flex;justify-content:space-between;font-size:11px;margin-top:2px';
+        [0, .25, .5, .75, 1].forEach(f => tk.appendChild(el('span', '', Math.round(max * f).toLocaleString('en-US') + (f === 1 ? '+' : ''))));
+        const ttl = el('div', '', 'Plan dose, all sessions, in centigray (cGy). Colour = dose; under ' + Math.round(ds.min_gy * 100) + ' cGy is not coloured.'); ttl.style.cssText = 'font-size:11px;margin-bottom:3px';
+        doseKey.append(ttl, grad, tk); }
+      function drawRoom(k, p, s, ops, on) { const b = D.beams[k], c = S / 2; rc.fillStyle = '#000'; rc.fillRect(0, 0, S, S);
+        if (imgs[k].c.complete && imgs[k].c.naturalWidth) rc.drawImage(imgs[k].c, 0, 0, S, S);
+        if (st2.dose && imgs[k].d.complete && imgs[k].d.naturalWidth) rc.drawImage(imgs[k].d, 0, 0, S, S);
+        if (st2.trail) { updateTrail(k, p); rc.drawImage(trailCv, 0, 0); }
+        const e = extent(b, ops); if (on && e) { rc.fillStyle = 'rgba(143,227,255,' + (0.2 + 0.5 * s.rate / maxRate).toFixed(3) + ')'; beamPath(rc, s.g, e); rc.fill(); }
+        outl(rc, b.room, x => c + x * RS, y => c + y * RS, 1.5);
+        rc.strokeStyle = 'rgba(120,140,165,.5)'; rc.lineWidth = 2; rc.setLineDash([4, 6]); rc.beginPath(); rc.arc(c, c, S * .43, 0, 7); rc.stroke(); rc.setLineDash([]);
+        const a = s.g * RAD; rc.save(); rc.translate(c + Math.sin(a) * S * .43, c - Math.cos(a) * S * .43); rc.rotate(a);
+        rc.fillStyle = '#c9d4e0'; rc.strokeStyle = '#5d6b7c'; rc.lineWidth = 2; rc.beginPath(); rc.moveTo(-46, -30); rc.lineTo(46, -30); rc.lineTo(46, 2); rc.lineTo(22, 26); rc.lineTo(-22, 26); rc.lineTo(-46, 2); rc.closePath(); rc.fill(); rc.stroke();
+        rc.fillStyle = on ? '#8fe3ff' : '#44505e'; rc.fillRect(-14, 20, 28, 7); rc.restore();
+        rc.fillStyle = '#e6edf3'; rc.font = '600 22px system-ui'; rc.fillText('Arc ' + (k + 1) + ' · head at ' + Math.round(s.g) + '°', 16, 32);
+        rc.font = '14px system-ui'; rc.fillStyle = '#b8c4d0'; rc.fillText('back of the head, resting on the couch', c - 120, S - 12);
+        const ix = S - 92, iy = 92; rc.save(); rc.translate(ix, iy); rc.fillStyle = 'rgba(13,17,23,.85)'; rc.strokeStyle = '#33415a'; rc.lineWidth = 1; rc.beginPath(); rc.rect(-78, -78, 156, 156); rc.fill(); rc.stroke();
+        rc.fillStyle = '#5d6b7c'; rc.fillRect(-26, -70, 52, 16); rc.strokeStyle = '#8fe3ff'; rc.setLineDash([3, 4]); rc.beginPath(); rc.moveTo(-70, 0); rc.lineTo(70, 0); rc.stroke(); rc.setLineDash([]);
+        rc.rotate(-b.couch * RAD); rc.fillStyle = '#2b3848'; rc.fillRect(-17, -22, 34, 88); rc.fillStyle = '#e9c9a8'; rc.beginPath(); rc.ellipse(0, -6, 11, 14, 0, 0, 7); rc.fill(); rc.restore();
+        rc.fillStyle = '#b8c4d0'; rc.font = '13px system-ui'; rc.fillText('From above: couch ' + Math.round(b.couch) + '°', ix - 74, iy + 96); }
+      function drawBev(k, s, ops, on) { const b = D.beams[k], c = S / 2, fx = x => c + x * BS, fy = y => c - y * BS; bc.fillStyle = '#05070a'; bc.fillRect(0, 0, S, S);
+        bc.fillStyle = on ? 'rgba(143,227,255,' + (0.25 + 0.6 * s.rate / maxRate).toFixed(3) + ')' : 'rgba(143,227,255,.06)';
+        for (const [x0, x1, y0, y1] of ops) bc.fillRect(fx(x0), fy(y1), (x1 - x0) * BS, (y1 - y0) * BS);
+        outl(bc, s.o, fx, fy, 2.5);
+        for (let j = 0; j < s.a.length; j++) { const y0 = fy(b.bounds[j + 1]), hh = (b.bounds[j + 1] - b.bounds[j]) * BS, xa = fx(s.a[j]), xb = Math.max(fx(s.b[j]), xa);
+          bc.fillStyle = 'rgba(127,139,153,.86)'; bc.strokeStyle = '#2a323d'; bc.lineWidth = 1;
+          if (xa > 0) { bc.fillRect(0, y0, xa, hh); bc.strokeRect(0, y0 + .5, xa, hh - 1); } if (xb < S) { bc.fillRect(xb, y0, S - xb, hh); bc.strokeRect(xb, y0 + .5, S - xb, hh - 1); } }
+        bc.strokeStyle = '#ffc34d'; bc.lineWidth = 2; for (const p of (s.o && s.o.ptv) || []) { poly(bc, p, fx, fy); bc.stroke(); }
+        bc.strokeStyle = '#6cb6ff'; bc.lineWidth = 1.5; bc.setLineDash([7, 6]); bc.strokeRect(fx(s.jx[0]), fy(s.jy[1]), (s.jx[1] - s.jx[0]) * BS, (s.jy[1] - s.jy[0]) * BS); bc.setLineDash([]);
+        bc.strokeStyle = '#e6edf3'; bc.lineWidth = 2; bc.beginPath(); bc.moveTo(20, S - 22); bc.lineTo(20 + 10 * BS, S - 22); bc.stroke(); bc.fillStyle = '#e6edf3'; bc.font = '15px system-ui'; bc.fillText('1 cm', 24, S - 30);
+        bc.font = '600 22px system-ui'; bc.fillText(on ? 'Beam on' : 'Beam off', 16, 32); }
+      function drawStrip(k, p) { const W = strip.width, H = strip.height, bw = W / nTot; sc.clearRect(0, 0, W, H);
+        D.beams.forEach((b, m) => { b.rate2.forEach((r, i) => { sc.fillStyle = (m < k || (m === k && i < p)) ? '#58a6ff' : '#2b3848'; const hh = r / maxRate * (H - 30); sc.fillRect((b.off2 + i) * bw + 1, H - 6 - hh, bw - 2, hh); });
+          sc.fillStyle = '#9aa7b4'; sc.font = '20px system-ui'; sc.fillText('Arc ' + (m + 1) + ' · ' + Math.round(b.mu) + ' MU', b.off2 * bw + 8, 22);
+          if (m) { sc.strokeStyle = '#33415a'; sc.beginPath(); sc.moveTo(b.off2 * bw, 0); sc.lineTo(b.off2 * bw, H); sc.stroke(); } });
+        sc.strokeStyle = '#fff'; sc.lineWidth = 2; sc.beginPath(); sc.moveTo((D.beams[k].off2 + p) * bw, 0); sc.lineTo((D.beams[k].off2 + p) * bw, H); sc.stroke(); }
+      let t = keepT2 < NA ? keepT2 : 0, playing = true, lastT = null, vis = true;
+      const arcBtns = D.beams.map((b, i) => { const x = el('button', '', 'Arc ' + (i + 1)); x.onclick = () => { t = i; }; arcs.appendChild(x); return x; });
+      function render() { const tt = Math.min(t, NA - 1e-5), k = Math.floor(tt), b = D.beams[k], p = (tt - k) * b.ns, s = at(k, p), ops = openings(b, s), on = t < NA && s.rate > 0 && ops.length > 0;
+        drawRoom(k, p, s, ops, on); drawBev(k, s, ops, on); drawStrip(k, p); doseKey.style.display = st2.dose ? '' : 'none';
+        let mu = 0; for (let m = 0; m < k; m++) mu += D.beams[m].mu; mu += s.w * b.mu;
+        const area = ops.reduce((a, r) => a + (r[1] - r[0]) * (r[3] - r[2]), 0) / 100;
+        stat.textContent = 'Arc ' + (k + 1) + ' of ' + NA + ' · machine head ' + Math.round(s.g) + '° · couch ' + Math.round(b.couch) + '° · beam ' + (on ? 'on' : 'off') + ' · opening ' + area.toFixed(1) + ' cm² · ' + Math.round(mu) + ' of ' + Math.round(D.total_mu) + ' dose units (MU)';
+        roomCap.textContent = 'Room view: the machine head swings around the head. ' + (b.couch ? 'Couch turned ' + Math.round(b.couch) + '°, so the cut through the head is tilted.' : 'Couch straight: a level slice, seen from the feet.');
+        pos.value = Math.round(t * 1000); arcBtns.forEach((x, i) => { x.style.outline = i === k ? '1px solid var(--accent)' : ''; }); }
+      const setPlay = v => { playing = v; play.textContent = v ? 'Pause' : 'Play'; };
+      pos.max = NA * 1000; play.onclick = () => { if (!playing && t >= NA) { t = 0; cDose.checked = st2.dose = false; } setPlay(!playing); };
+      pos.oninput = () => { t = +pos.value / 1000; }; speed.onchange = () => { st2.speed = +speed.value; save2(); };
+      if (window.IntersectionObserver) new IntersectionObserver(es => { vis = es[es.length - 1].isIntersecting; }).observe(two);
+      body._rtbState = () => ({t, playing, vis}); body._rtbSeek = v => { t = v; };
+      function frame(ts) { if (stopped || !root.isConnected) { if (!stopped && body._rtbStop) body._rtbStop(); return; }
+        if (lastT !== null && vis && playing) { t += Math.min(.1, (ts - lastT) / 1000) / 18 * st2.speed; if (t >= NA) { t = NA; cDose.checked = st2.dose = true; save2(); setPlay(false); } }
+        keepT2 = t; lastT = ts; if (vis) render(); requestAnimationFrame(frame); }
+      requestAnimationFrame(frame);
+    }
+  }
+
   /* ================= plug into the viewer's hooks (after ct_view.js) ================= */
   const o = {isId: MRD.isId, title: MRD.title, unit: MRD.unit, h0: MRD.h0, panel: MRD.panel, refresh: MRD.refresh, section: MRD.section};
   const mine = id => typeof id === 'string' && id.startsWith('rt:');
@@ -245,27 +373,32 @@ void main(){float d=abs(normalize(vn).z);
   MRD.title = id => mine(id) ? PANELS[id].title : o.title(id);
   MRD.unit = id => mine(id) ? PANELS[id].unit : o.unit(id);
   MRD.h0 = id => mine(id) ? PANELS[id].h0 : o.h0(id);
-  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); mount(body, hOf(id, PANELS[id].h0)); };
-  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) mount(b, hOf(id, PANELS[id].h0)); };
+  const MOUNT = {[ID]: mount, [ID2]: mount2d};
+  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); MOUNT[id](body, hOf(id, PANELS[id].h0)); };
+  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) MOUNT[id](b, hOf(id, PANELS[id].h0)); };
 
   /* Library: its own section, "Radiation treatment", right after Imaging */
   MRD.section = (elx, q) => {
     o.section(elx, q);
     if (q && !'radiation treatment plan radiotherapy radiosurgery srs beam leaves leaf collimator mlc linac arc dose 3d gantry couch'.includes(q)) return;
-    const ids = [ID];
+    const ids = [ID, ID2];
     const SEC = section(elx, 'rt', 'Radiation treatment', RT_DATA.plans.length + (RT_DATA.plans.length > 1 ? ' plans' : ' plan'), false, 'sec', q);
     const img = [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === 'Imaging');
     if (img && img.nextSibling !== SEC) elx.insertBefore(SEC, img.nextSibling);
     panelBtns(SEC, 'Radiation treatment panel', 'grp:rt', ids, 'Radiation treatment');
-    const d = document.createElement('div'); d.className = 't';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID); cb.setAttribute('aria-label', 'Show ' + PANELS[ID].title);
-    cb.onclick = e => { e.stopPropagation(); setLabSel([ID], cb.checked); };
-    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = '3D beam playback';
-    nm.title = 'One session played back in 3D: the machine head on its arcs, the leaves shaping the beam, the target, nearby organs and the dose shells';
-    const n = document.createElement('span'); n.className = 'n'; n.textContent = (P.arcs || '') + (P.arcs ? ' arcs' : '');
-    const only = onlyBtn('Show only ' + PANELS[ID].title + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], PANELS[ID].title), soloLab && soloLab.key === 'id:' + ID);   // shows on hover, like the imaging rows
-    d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
-    SEC.appendChild(d);
+    const row = (id, label, count, tip) => {
+      const d = document.createElement('div'); d.className = 't';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(id); cb.setAttribute('aria-label', 'Show ' + PANELS[id].title);
+      cb.onclick = e => { e.stopPropagation(); setLabSel([id], cb.checked); };
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
+      const only = onlyBtn('Show only ' + PANELS[id].title + ' (deselect the others)', () => onlyLab('id:' + id, [id], PANELS[id].title), soloLab && soloLab.key === 'id:' + id);   // shows on hover, like the imaging rows
+      d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); };
+      SEC.appendChild(d);
+    };
+    const na = (P.arcs || '') + (P.arcs ? ' arcs' : '');
+    row(ID, '3D beam playback', na, 'One session played back in 3D: the machine head on its arcs, the leaves shaping the beam, the target, nearby organs and the dose shells');
+    row(ID2, 'Room and beam\'s-eye view', na, 'The same session as two flat pictures: the beam crossing the planning CT, and the leaves seen from the machine; dose colour scale in cGy');
   };
 
   const saved = store.get('selected', []);

@@ -1450,6 +1450,12 @@ procjs = ""
 if os.path.exists(proc_json):
     procjs = ("const PROC_DATA=" + open(proc_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "procedures_view.js")).read())
+# Cell sim (its own Library section, first in the list; cell_view.js, after procedures_view.js): only if local/cellsim/cellsim.json exists
+# (made outside this repo by ../genomics/cellsim/build_cellsim.py: the gene copy numbers, findings and wording for the 3D cell energy map)
+cell_json = os.path.join(os.path.dirname(out), "cellsim", "cellsim.json")
+if os.path.exists(cell_json):
+    procjs += ("\nconst CELL_DATA=" + open(cell_json).read().strip().replace("</", "<\\/") + ";\n"
+               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cell_view.js")).read())
 # Body CT slice viewer (Library → Imaging → CT → Body slice viewer; ct_viewer_view.js, after ct_view.js): only if
 # local/imaging/ct/viewer/ctv.json exists (made outside this repo by ../imaging/ct/build_ct_viewer.py; slice strips in the same folder)
 ctv_json = os.path.join(os.path.dirname(out), "imaging", "ct", "viewer", "ctv.json")

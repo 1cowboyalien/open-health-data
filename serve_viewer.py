@@ -9,6 +9,7 @@ Usage:
 - Serves only local/labs.html (no folder listing, no other files), plus the imaging viewer's files:
   GET /imaging/<path> from local/imaging/ only, only .nii.gz (scans, outlines, dose maps), .obj (3D lesion models)
   and .jpg (PET whole-body pictures in local/imaging/pet/, bone scan and MUGA pictures in local/imaging/nm/, CT slices in local/imaging/ct/).
+  Also .rtplan.json (a radiation plan for the 3D beam playback panel, local/imaging/rt/).
 - Phone start screen: GET /phone/model.json = local/phone/model.json (make_phone_model.py), nothing else from local/phone/.
 - Pathology slide photos: GET /pathology/<path> from local/pathology/ only, only .jpg (plus <case>/spots/*.json, the automatic
   nucleus spots, and <case>/masks/*.json, the automatic tissue maps).
@@ -95,7 +96,7 @@ LOCAL = os.path.join(HERE, "local")
 PAGE = os.path.join(LOCAL, "labs.html")
 EDITS = os.path.join(LOCAL, "med_edits.json")
 HIST = os.path.join(LOCAL, "edits_history")
-IMG_TYPES = (".nii.gz", ".obj", ".jpg")   # .jpg: PET, bone scan, MUGA and CT pictures (local/imaging/pet/, nm/, ct/)
+IMG_TYPES = (".nii.gz", ".obj", ".jpg", ".rtplan.json")   # .jpg: PET, bone scan, MUGA and CT pictures (local/imaging/pet/, nm/, ct/); .rtplan.json: radiation plan surfaces and leaf positions (local/imaging/rt/)
 KEEP = 300
 PHOTO_EDITS = os.path.join(LOCAL, "photos", "photo_edits.json")
 

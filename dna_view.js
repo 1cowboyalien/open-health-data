@@ -10,6 +10,9 @@
                           {chip,strong} tag) and notes; for further topics that need no drawing of their own
      Microbes view      = (when DNA_DATA.microbes exists) organisms named among reads that did not match the reference,
                           and a table of where every unmatched read went
+   Words are folded: each view opens on one sentence and its pictures; the rest of the intro, "What it may mean", picture captions, flag
+                          texts, sources and long table cells open from drop-downs. A findings view starts with a row of small pictures, one per
+                          gene or mutation it names, and the first one drawn large.
    What it looks like = (when DNA_DATA.visuals exists) a gene name, a position or a flag in any view opens a card with pictures of the
                           sequencing reads (copy number, depth at the change, the reads letter by letter, depth across the gene; made
                           outside this repo, served at /dna/img/) and, where the server allows it (/dna/access: this Mac and the home
@@ -68,9 +71,24 @@
       '.dna-none{color:var(--muted);font-size:11.5px}' +
       '.dna-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0;background:var(--card);font-size:12.5px}.dna-card h4{margin:0 0 4px;font-size:14px}.dna-card ul{margin:4px 0 0 18px;padding:0}.dna-card li{margin:2px 0}' +
       '.dna-pile{font:12px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;margin:2px 0 0;letter-spacing:.28em;white-space:pre}.dna-pile .r{font-weight:700;color:var(--ink)}.dna-pile .m{color:var(--muted)}.dna-pile .o{font-weight:700;color:var(--ink)}.dna-pile .x{font-weight:700;color:#c2410c}.dna-pile .hl{background:rgba(194,65,12,.16)}' +
+      'details.dna-more{margin:6px 0;font-size:12.5px}details.dna-more>summary{cursor:pointer;color:var(--accent);font-size:12px;width:fit-content;padding:2px 0}details.dna-more>div{border-left:3px solid var(--line);padding:4px 0 4px 12px;margin:2px 0 6px;line-height:1.45;max-width:900px}details.dna-more ul{margin:2px 0 0 18px;padding:0}details.dna-more li{margin:3px 0}' +
+      '.dna-lead{font-size:13.5px;line-height:1.4;margin:6px 0 2px;max-width:900px}' +
+      '.dna-flag{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-left:4px solid var(--hi);padding:3px 10px;margin:4px 0;font-size:12.5px}.dna-flag details.dna-more{margin:0}.dna-flag details.dna-more[open]{flex-basis:100%}' +
+      'details.dna-cell>summary{cursor:pointer;list-style:none}details.dna-cell>summary::-webkit-details-marker{display:none}details.dna-cell>summary::after{content:" more";color:var(--accent);white-space:nowrap}details.dna-cell[open]>summary>span{display:none}details.dna-cell[open]>summary::after{content:"less"}' +
+      'select.dna-pick{font-size:11.5px;padding:2px 6px;max-width:260px}select.dna-pick option{color:#000;background:#fff}' +
+      '.dna-h{font-weight:600;font-size:12.5px;margin:12px 0 4px}' +
       '.dna-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--ink2);margin:6px 0}.dna-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4}';
     document.head.append(st); }
 
+  /* Words stay folded until asked for: lead() splits a paragraph into its first sentence and the rest, more() is a drop-down (which ones
+     are open is remembered while the page is open), cellText() folds a long table cell to its first words. */
+  const OPEN = {};
+  const lead = t => { t = String(t == null ? '' : t); const m = /^([\s\S]{30,240}?[.!?])\s+(?=[A-Z0-9"'(])/.exec(t); return m ? [m[1], t.slice(m[0].length)] : [t, '']; };
+  const more = (key, label, html) => html ? '<details class="dna-more" data-more="' + esc(key) + '"' + (OPEN[key] ? ' open' : '') + '><summary>' + label + '</summary><div>' + html + '</div></details>' : '';
+  const introBlock = (key, text) => { const [a, b] = lead(text); return '<div class="dna-lead">' + esc(a) + '</div>' + more(key + ':intro', 'More about this', esc(b)); };
+  const notesBlock = (key, notes) => (notes || []).length ? more(key + ':notes', 'What it may mean (' + notes.length + (notes.length === 1 ? ' point)' : ' points)'), '<ul>' + notes.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>') : '';
+  const cellText = t => { t = String(t == null ? '' : t); if (t.length <= 90) return esc(t); let c = t.slice(0, 64); c = c.slice(0, Math.max(c.lastIndexOf(' '), 30));
+    return '<details class="dna-cell"><summary><span>' + esc(c) + ' …</span></summary>' + esc(t) + '</details>'; };
   const chip = d => { const c = d.given ? 'given' : d.status === 'approved-here' ? '' : d.status === 'approved-other' ? 'other' : 'inv';
     const tip = d.cls + ' · ' + STAT[d.status] + (d.given ? '\nIn the medication records: ' + fd(d.given.first) + ' to ' + fd(d.given.last) : '\nNot in the medication records') + (d.note ? '\n' + d.note : '');
     return '<span class="dna-chip ' + c + '" title="' + esc(tip) + '">' + (d.given ? '✓ ' : '') + esc(d.drug) + '</span>'; };
@@ -83,7 +101,7 @@
 
   /* ---- "What it looks like": pictures of the sequencing reads for a gene, mutation or flagged site (DNA_DATA.visuals, pictures at
      /dna/img/), and the IGV genome browser on the reads themselves (/dna/igv/, offered only where the server allows it: /dna/access).
-     DNA_DATA.visuals = {items:{key:{title,name,label,kind,pics:[copy|site|letters|gene],locus,wide,match:[text]}},
+     DNA_DATA.visuals = {items:{key:{title,name,label,kind,pics:[copy|site|letters|gene],thumb (true: a small preview is at <key>_thumb.png),locus,wide,match:[text]}},
        tracks:[{key,name,type:'alignment'|'wig'|'annotation',file,color,on,height}]}. Sample and laboratory names come from the data. ---- */
   const VIS = D.visuals || null, VI = VIS ? VIS.items || {} : {}, VMAP = {};
   Object.keys(VI).forEach(k => { VMAP[k.toLowerCase()] = k; (VI[k].match || []).forEach(m => { VMAP[String(m).toLowerCase()] = k; }); });
@@ -102,6 +120,10 @@
       '.dna-see{color:var(--accent);cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}' +
       '.dna-vis h4 button{float:right}.dna-vis img{display:block;width:100%;max-width:1000px;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}' +
       '.dna-vtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}' +
+      '.dna-strip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;margin:6px 0 0;scrollbar-width:thin}' +
+      '.dna-tile{flex:0 0 150px;display:flex;flex-direction:column;gap:2px;align-items:stretch;text-align:left;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer;font-size:11px}' +
+      '.dna-tile img{width:100%;height:90px;object-fit:contain;object-position:center top;border-radius:5px;background:#fff;border:0}.dna-tile b{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dna-tile span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:13px}' +
+      '.dna-tile:hover{border-color:var(--ink2)}.dna-tile.on{background:var(--card);color:var(--ink);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}' +
       '.dna-igv{background:#fff;color:#000;border:1px solid var(--line);border-radius:8px;min-height:420px;overflow:hidden;position:relative;z-index:0;isolation:isolate}' +
       '.dna-sw{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:6px 0}.dna-sw label{display:flex;gap:5px;align-items:center;cursor:pointer}' +
       'details.dna-lgd{margin-top:10px;border:1px solid var(--line);border-radius:8px}details.dna-lgd summary{cursor:pointer;padding:6px 10px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}' +
@@ -129,7 +151,7 @@
   const lgRow = (cls, text, inner) => '<div><span class="dnl ' + cls + '"' + (inner && inner.style ? ' style="' + inner.style + '"' : '') + '>' + (inner && inner.html || '') + '</span><span>' + text + '</span></div>';
   function igvLegend() {
     const wig = ((VIS && VIS.tracks) || []).filter(t => t.type === 'wig');
-    return '<details class="dna-lgd" ' + (V.vlegend === false ? '' : 'open') + '><summary>What the colours, symbols and lines mean in IGV<span class="dna-b"></span></summary><div class="dna-lg">' +
+    return '<details class="dna-lgd" ' + (V.vlegend === true ? 'open' : '') + '><summary>What the colours, symbols and lines mean in IGV<span class="dna-b"></span></summary><div class="dna-lg">' +
       '<h5>Reads (each grey row is one read: one short stretch of DNA read by the machine)</h5>' +
       lgRow('read', 'Grey bar: a read whose letters match the reference. The pointed end shows which direction it was read.') +
       lgRow('del', '<b>Two grey pieces joined by a thin black line: a deletion.</b> The letters under the line are missing from that read.') +
@@ -166,21 +188,25 @@
       lgRow('txt', 'Boxed name at the top left of a row: which sample or data set it shows. Gear at the right: that row\'s settings. Grey bar at the right: drag to move the row.', {html: 'Name'}) +
       lgRow('txt', 'Top bar: chromosome menu, a box to type a gene name or position, and − + to zoom. The other buttons switch on a centre line, a line that follows the mouse, the row names, and save a picture.', {html: '− +'}) +
       '</div></details>'; }
-  function visCard(key) {
+  const tilePic = it => it.pics.includes('letters') ? 'letters' : it.pics[0];
+  /* a row of small pictures, one per gene or mutation of the view; the chosen one is drawn large beneath */
+  const strip = (ks, cur) => '<div class="dna-strip">' + ks.map(k => { const it = VI[k];
+    return '<button class="dna-tile' + (k === cur ? ' on' : '') + '" data-vis="' + esc(k) + '" title="' + esc(it.title + (it.name ? ' ' + it.name : '') + (it.label ? '\n' + it.label : '')) + '"><img loading="lazy" src="/dna/img/' + encodeURIComponent(k) + '_' + (it.thumb ? 'thumb' : tilePic(it)) + '.png" alt=""><b>' + esc(it.title) + '</b><span>' + esc(it.name || it.label || '') + '</span></button>'; }).join('') + '</div>';
+  function visCard(key, auto) {   // auto: shown without being asked for (the first of a view), so it never starts the genome browser by itself
     const it = VI[key], modes = it.pics.concat(ACCESS.igv && VIS.tracks ? ['igv'] : []);
-    if (!modes.includes(V.vmode)) V.vmode = modes[0];
-    const m = V.vmode, scaled = m === 'site' || m === 'gene' || m === 'igv';
-    let h = '<div class="dna-card dna-vis"><h4><button class="dna-b" data-visx title="Close">×</button>What it looks like: ' + esc(it.title) + (it.name ? ' ' + esc(it.name) : '') + (it.label ? ' <span class="dna-sub">' + esc(it.label) + '</span>' : '') + '</h4>' +
+    let m = V.vmode || 'letters'; if (!modes.includes(m) || (auto && m === 'igv')) m = modes.includes('letters') ? 'letters' : modes[0];
+    const scaled = m === 'site' || m === 'gene' || m === 'igv';
+    let h = '<div class="dna-card dna-vis" data-viskey="' + esc(key) + '"><h4><button class="dna-b" data-visx title="Close">×</button>What it looks like: ' + esc(it.title) + (it.name ? ' ' + esc(it.name) : '') + (it.label ? ' <span class="dna-sub">' + esc(it.label) + '</span>' : '') + '</h4>' +
       '<div class="dna-vtabs">' + modes.map(k => '<button class="dna-b' + (k === m ? ' on' : '') + '" data-vmode="' + k + '">' + VMODES[k] + '</button>').join('') +
       (scaled ? '<span style="color:var(--muted)">|</span><span style="font-size:11px;color:var(--ink2)">Read-depth scale:</span><button class="dna-b' + (V.vsame ? '' : ' on') + '" data-vsame="0" title="Each row is stretched to fill its own height, so shapes are easy to see">Auto scale</button><button class="dna-b' + (V.vsame ? ' on' : '') + '" data-vsame="1" title="All rows share one scale, so the height difference is the difference in read count. ' + esc(SCALE_NOTE) + '">Same scale</button>' : '') + '</div>';
     if (m === 'igv') {
       h += '<div class="dna-vtabs">' + (it.kind !== 'gene' ? '<button class="dna-b" data-vgo="locus">Go to the change</button>' : '<button class="dna-b" data-vgo="locus">Go to the gene</button>') + (it.wide ? '<button class="dna-b" data-vgo="wide">Wider stretch (copy number)</button>' : '') + '</div>' +
         '<div class="dna-sw">' + VIS.tracks.map(t => '<label><input type="checkbox" data-vtrack="' + esc(t.key) + '"' + (trackOn(t) ? ' checked' : '') + '>' + esc(t.name) + '</label>').join('') + '</div>' +
-        '<div class="dna-sub" style="margin:0 0 4px">IGV (Integrative Genomics Viewer) on the reads themselves; shown only on the home network. Drag to move, + and − to zoom, click a read for its details. The row of coloured letters under the ruler is the reference genome. Read rows appear once you zoom in, and only the neighbourhoods of the genes and sites in this section hold reads.</div>' +
-        '<div data-igvslot></div>' + igvLegend();
+        '<div data-igvslot></div>' +
+        more('vis:igv', 'How to use the genome browser', 'IGV (Integrative Genomics Viewer) on the reads themselves; shown only on the home network. Drag to move, + and − to zoom, click a read for its details. The row of coloured letters under the ruler is the reference genome. Read rows appear once you zoom in, and only the neighbourhoods of the genes and sites in this section hold reads.') + igvLegend();
     } else {
       h += '<img src="/dna/img/' + encodeURIComponent(key) + '_' + m + (V.vsame && (m === 'site' || m === 'gene') ? '_same' : '') + '.png" alt="' + esc(it.title + ': ' + VMODES[m]) + '" loading="lazy">' +
-        '<div class="dna-sub" style="margin-top:4px">' + esc(VCAP[m]) + (V.vsame && scaled ? ' ' + esc(SCALE_NOTE) : '') + '</div>';
+        more('vis:' + m, 'How to read this picture', esc(VCAP[m]) + (V.vsame && scaled ? ' ' + esc(SCALE_NOTE) : ''));
     }
     return h + '</div>'; }
   const trackOn = t => (V.vtracks && t.key in V.vtracks) ? V.vtracks[t.key] : !!t.on;
@@ -209,16 +235,17 @@
           if (!IGVT) IGVT = setInterval(() => { if (IGVB && IGVEL.isConnected && V.vsame) igvScale(false); }, 1500); });
     }).then(() => igvScale(true)).catch(e => { IGVEL.textContent = 'The genome browser could not start: ' + (e && e.message || e); }); }
   function visWire(body) {
-    const showVis = k => { V.vis = k; save(); redraw(); const c = body.querySelector('.dna-vis'); if (c) c.scrollIntoView({block: 'nearest'}); };
+    const showVis = k => { V.vis = k; V.visOff = false; save(); redraw(); const c = body.querySelector('.dna-vis'); if (c) c.scrollIntoView({block: 'nearest'}); };
     body.querySelectorAll('.dna-t').forEach(T => { const cols = [0]; T.querySelectorAll('thead th').forEach((th, i) => { if (i && th.textContent.trim() === 'Gene') cols.push(i); });
       T.querySelectorAll('tbody tr').forEach(tr => { if (tr.classList.contains('g') || tr.classList.contains('r')) return;
         cols.forEach(i => { const td = tr.children[i], k = td && visKey(td.textContent); if (!k) return;
           const el = td.querySelector('.dna-gene') || td; el.classList.add('dna-see'); el.title = 'See what this looks like in the reads'; el.onclick = () => showVis(k); }); }); });
     body.querySelectorAll('[data-vis]').forEach(b => b.onclick = e => { e.stopPropagation(); showVis(b.dataset.vis); });
-    const x = body.querySelector('[data-visx]'); if (x) x.onclick = () => { V.vis = null; save(); redraw(); };
-    body.querySelectorAll('[data-vmode]').forEach(b => b.onclick = () => { V.vmode = b.dataset.vmode; save(); redraw(); });
+    const x = body.querySelector('[data-visx]'); if (x) x.onclick = () => { V.vis = null; V.visOff = true; save(); redraw(); };
+    const on = body.querySelector('.dna-tile.on'); if (on) { const S = on.parentNode; S.scrollLeft = Math.max(0, on.getBoundingClientRect().left - S.getBoundingClientRect().left + S.scrollLeft - (S.clientWidth - on.offsetWidth) / 2); }
+    body.querySelectorAll('[data-vmode]').forEach(b => b.onclick = () => { V.vmode = b.dataset.vmode; const c = b.closest('[data-viskey]'); if (c) { V.vis = c.dataset.viskey; V.visOff = false; } save(); redraw(); });
     body.querySelectorAll('[data-vsame]').forEach(b => b.onclick = () => { V.vsame = b.dataset.vsame === '1'; save();
-      if (V.vmode === 'igv') { body.querySelectorAll('[data-vsame]').forEach(o => o.classList.toggle('on', (o.dataset.vsame === '1') === V.vsame)); igvScale(true); } else redraw(); });
+      if (body.querySelector('[data-igvslot]')) { body.querySelectorAll('[data-vsame]').forEach(o => o.classList.toggle('on', (o.dataset.vsame === '1') === V.vsame)); igvScale(true); } else redraw(); });
     const slot = body.querySelector('[data-igvslot]');
     if (slot && V.vis && VI[V.vis]) { igvOpen(slot, V.vis, V.vwhere);
       body.querySelectorAll('[data-vgo]').forEach(b => b.onclick = () => { V.vwhere = b.dataset.vgo; igvOpen(slot, V.vis, V.vwhere); });
@@ -237,17 +264,23 @@
       '<div class="dna-sub" style="margin-top:6px">Source: ' + esc(D.sample.source) + ' · ' + esc(D.sample.analysis) + '</div></div>'; }
 
   const flagSee = f => { if (!VIS) return ''; const ks = []; String(f.title).split(/[^A-Za-z0-9:-]+/).forEach(w => { const k = visKey(w); if (k && !ks.includes(k)) ks.push(k); });
-    return ks.length ? '<div style="margin-top:4px">' + ks.map(k => '<button class="dna-b" data-vis="' + esc(k) + '">See what it looks like: ' + esc(VI[k].title) + '</button>').join(' ') + '</div>' : ''; };
+    return ks.map(k => '<button class="dna-b" data-vis="' + esc(k) + '" title="See what it looks like in the reads">See ' + esc(VI[k].title) + '</button>').join(''); };
+  const viewKeys = X => { const ks = []; if (!VIS) return ks; (X.tables || []).forEach(T => { const cols = [0]; T.columns.forEach((c, i) => { if (i && String(c).trim() === 'Gene') cols.push(i); });
+    T.rows.forEach(r => cols.forEach(i => { const c = r[i], k = visKey(c && typeof c === 'object' ? c.chip : c); if (k && !ks.includes(k)) ks.push(k); })); }); return ks; };
   function draw(id, body) {
     BODY = body;
     let h = '<div class="dna-bar">' +
-      [['genes', 'Genes and drugs'], ['regions', 'All gained regions']].concat(D.mito ? [['mito', D.mito.title]] : []).concat(D.microbes ? [['microbes', D.microbes.title]] : []).concat((D.views || []).map(v => ['x:' + v.key, v.title])).map(([k, t]) => '<button class="dna-b' + (V.view === k ? ' on' : '') + '" data-view="' + k + '">' + t + '</button>').join('') +
+      [['genes', 'Genes and drugs'], ['regions', 'All gained regions']].concat(D.mito ? [['mito', D.mito.title]] : []).concat(D.microbes ? [['microbes', D.microbes.title]] : []).map(([k, t]) => '<button class="dna-b' + (V.view === k ? ' on' : '') + '" data-view="' + k + '">' + t + '</button>').join('') +
+      ((D.views || []).length ? '<select class="dna-b dna-pick' + (V.view.startsWith('x:') ? ' on' : '') + '" data-viewpick aria-label="More findings"><option value="">More findings (' + D.views.length + ') ▾</option>' + D.views.map(v => '<option value="x:' + esc(v.key) + '"' + (V.view === 'x:' + v.key ? ' selected' : '') + '>' + esc(v.title) + '</option>').join('') + '</select>' : '') +
       (V.view === 'genes' ? '<span style="color:var(--muted)">|</span>' +
         [['group', 'Grouped'], ['ratio', 'By copy number'], ['chrom', 'By chromosome']].map(([k, t]) => '<button class="dna-b' + (V.sort === k ? ' on' : '') + '" data-sort="' + k + '">' + t + '</button>').join('') +
         '<label style="font-size:11px;margin-left:6px"><input type="checkbox" data-od ' + (V.onlyDrugs ? 'checked' : '') + '> only genes with a drug</label>' : '') +
       '<span style="margin-left:auto;color:var(--ink2)">' + esc(D.sample.label) + ' · ' + D.n_genes_measured.toLocaleString() + ' genes measured</span></div>';
-    (D.flags || []).forEach(f => { h += '<div class="dna-card" style="border-left:4px solid var(--hi)"><b>⚑ Flagged: ' + esc(f.title) + '</b> <span class="dna-sub">' + esc(f.date) + ' · flagged by ' + esc(f.by) + '</span><div>' + esc(f.text) + '</div>' + flagSee(f) + '<div class="dna-sub">' + esc(f.source) + '</div></div>'; });
-    if (VIS && V.vis && VI[V.vis] && V.view !== 'genes') h += visCard(V.vis);
+    (D.flags || []).forEach((f, i) => { h += '<div class="dna-flag"><b>⚑ ' + esc(f.title) + '</b>' + flagSee(f) +
+      more('flag:' + i, 'Why it is flagged', esc(f.text) + '<div class="dna-sub" style="margin-top:4px">' + esc(f.date) + ' · flagged by ' + esc(f.by) + ' · ' + esc(f.source) + '</div>') + '</div>'; });
+    /* pictures first: the genes and mutations a view names as a row of small pictures, the chosen (or first) one large beneath */
+    const visBlock = ks => { if (!VIS) return ''; const picked = V.vis && VI[V.vis] ? V.vis : null, cur = picked || (V.visOff ? null : ks[0]) || null;
+      return (ks.length > 1 ? strip(ks, cur) : '') + (cur ? visCard(cur, !picked) : ''); };
     if (V.view === 'genes') {
       h += '<div class="dna-leg"><span><span class="dna-chip given">✓ drug</span>given (medication records)</span><span><span class="dna-chip">drug</span>' + esc(STAT['approved-here'] || 'approved for this cancer') + ', not in records</span>' +
         '<span><span class="dna-chip other">drug</span>' + esc(STAT['approved-other'] || 'approved elsewhere') + '</span><span><span class="dna-chip inv">drug</span>' + esc(STAT.investigational || 'trials only') + '</span><span><span class="dna-mut">mutation</span>tumor-only mutation found</span></div>';
@@ -265,22 +298,22 @@
     } else if (V.view.startsWith('x:') && (D.views || []).some(v => 'x:' + v.key === V.view)) {
       const X = D.views.find(v => 'x:' + v.key === V.view);
       const cellx = c => c && typeof c === 'object' ? (c.strong ? '<span class="dna-mut">' + esc(c.chip) + '</span>' : '<span class="dna-chip other">' + esc(c.chip) + '</span>') : esc(c);
-      h += '<div class="dna-card"><div>' + esc(X.intro) + '</div></div>';
-      (X.figures || []).filter(F => /^data:image\/(png|jpeg|svg\+xml)[;,]/.test(F.src || '')).forEach(F => { h += '<figure style="margin:10px 0;display:block;width:100%"><img src="' + esc(F.src) + '" alt="' + esc(F.alt || '') + '" style="display:block;width:100%;max-width:960px;height:auto;border-radius:8px;border:1px solid var(--line)"><figcaption class="dna-sub" style="margin-top:4px">' + esc(F.caption || '') + '</figcaption></figure>'; });
-      (X.tables || []).forEach(T => { h += '<div style="font-weight:600;font-size:12.5px;margin:10px 0 4px">' + esc(T.title) + '</div><div class="dna-wrap"><table class="dna-t"><thead><tr>' + T.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
-        T.rows.map(r => '<tr>' + r.map((c, i) => '<td' + (i === 0 ? ' style="font-weight:600;white-space:nowrap"' : i === r.length - 1 ? ' class="dna-sub" style="color:var(--ink2);font-size:12px"' : ' style="white-space:nowrap"') + '>' + cellx(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'; });
-      if ((X.notes || []).length) h += '<div class="dna-card"><b>What it may mean</b><ul>' + X.notes.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>';
-      h += '<div class="dna-sub" style="margin-top:6px">Source: ' + esc(X.source || '') + '</div>';
+      h += introBlock(V.view, X.intro);
+      (X.figures || []).filter(F => /^data:image\/(png|jpeg|svg\+xml)[;,]/.test(F.src || '')).forEach(F => { h += '<figure style="margin:10px 0;display:block;width:100%"><img src="' + esc(F.src) + '" alt="' + esc(F.alt || '') + '" style="display:block;width:100%;max-width:960px;height:auto;border-radius:8px;border:1px solid var(--line)"></figure>' + more(V.view + ':fig', 'How to read this picture', esc(F.caption || '')); });
+      h += visBlock(viewKeys(X));
+      (X.tables || []).forEach(T => { h += '<div class="dna-h">' + esc(T.title) + '</div><div class="dna-wrap"><table class="dna-t"><thead><tr>' + T.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+        T.rows.map(r => '<tr>' + r.map((c, i) => '<td' + (i === 0 ? ' style="font-weight:600;white-space:nowrap"' : i === r.length - 1 ? ' class="dna-sub" style="color:var(--ink2);font-size:12px"' : ' style="white-space:nowrap"') + '>' + (c && typeof c === 'object' ? cellx(c) : cellText(c)) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'; });
+      h += notesBlock(V.view, X.notes) + more(V.view + ':src', 'Where this comes from', esc(X.source || ''));
     } else if (V.view === 'mito' && D.mito) {
       const M = D.mito, sn = M.sample_names || ['Sample', 'Comparison'];
-      h += '<div class="dna-card"><div>' + esc(M.intro) + '</div></div>' +
+      h += introBlock('mito', M.intro) + (V.vis && VI[V.vis] ? visCard(V.vis) : '') +
         '<div class="dna-wrap"><table class="dna-t"><thead><tr><th>Position</th><th>Change</th><th style="width:26%">' + esc(sn[0]) + ': share of reads with the change</th><th>' + esc(sn[1]) + '</th><th>Call</th><th>Note</th></tr></thead><tbody>' +
         M.variants.map(v => '<tr' + (v.flag ? ' class="cur"' : '') + '><td><span class="dna-gene">' + v.pos + '</span></td><td>' + esc(v.change) + '</td><td><div class="dna-ax" style="min-width:120px"><div class="dna-fill ' + (v.flag ? 'up' : 'av') +
           '" style="left:0;width:' + Math.max(v.a_pct * .62, 1) + '%"></div><span class="dna-val" style="left:' + (v.a_pct * .62 + 1) + '%">' + v.a_pct.toFixed(v.a_pct < 10 ? 1 : 0) + '% (' + v.a_alt.toLocaleString() + ' of ' + v.a_depth.toLocaleString() + ')</span></div></td><td style="white-space:nowrap">' +
-          v.b_alt + ' of ' + v.b_depth + '</td><td>' + (v.flag ? '<span class="dna-mut">⚑ ' + esc(v.call) + '</span>' : '<span class="dna-chip other">' + esc(v.call) + '</span>') + '</td><td class="dna-sub" style="color:var(--ink2)">' + esc(v.note) + '</td></tr>').join('') +
+          v.b_alt + ' of ' + v.b_depth + '</td><td>' + (v.flag ? '<span class="dna-mut">⚑ ' + esc(v.call) + '</span>' : '<span class="dna-chip other">' + esc(v.call) + '</span>') + '</td><td class="dna-sub" style="color:var(--ink2)">' + cellText(v.note) + '</td></tr>').join('') +
         '</tbody></table></div>';
       if (M.pileup) { const P = M.pileup, L = P.ref.length;
-        h += '<div class="dna-card"><b>What the change looks like: position ' + P.pos + '</b><div class="dna-sub" style="margin:2px 0 6px">' + esc(P.caption || '') + '</div><div style="overflow:auto">';
+        h += '<div class="dna-card"><b>What the change looks like: position ' + P.pos + '</b>' + more('mito:pile', 'How to read this picture', esc(P.caption || '')) + '<div style="overflow:auto">';
         const cell = (ch, cls) => '<span class="' + cls + '">' + ch + '</span>';
         P.samples.forEach(S => {
           let t = '<div style="margin-top:8px"><b>' + esc(S.label) + '</b> <span class="dna-sub">' + esc(S.summary) + '</span></div><pre class="dna-pile">';
@@ -292,26 +325,29 @@
             t += line + '\n'; });
           h += t + '</pre>'; });
         h += '</div></div>'; }
-      h += '<div class="dna-card"><b>What it may mean</b><ul>' + M.notes.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div><div class="dna-sub" style="margin-top:6px">Source: ' + esc(M.source) + '</div>';
+      h += notesBlock('mito', M.notes) + more('mito:src', 'Where this comes from', esc(M.source));
     } else if (V.view === 'microbes' && D.microbes) {
       const M = D.microbes, sn = M.sample_names || ['Sample', 'Comparison'], n = x => x.toLocaleString();
       const mx = Math.max(1, ...M.organisms.map(o => Math.max(o.tumor, o.normal)));
-      h += '<div class="dna-card"><div>' + esc(M.intro) + '</div></div>' +
+      h += introBlock('microbes', M.intro) + (V.vis && VI[V.vis] ? visCard(V.vis) : '') +
         '<div class="dna-wrap"><table class="dna-t"><thead><tr><th>Organism named</th><th>Kind</th><th style="width:34%">' + esc(sn[0]) + '</th><th>' + esc(sn[1]) + '</th><th>Note</th></tr></thead><tbody>' +
         M.organisms.map(o => '<tr><td><span class="dna-gene">' + esc(o.name) + '</span></td><td><span class="dna-chip other">' + esc(o.kind) + '</span></td><td><div class="dna-ax" style="min-width:120px"><div class="dna-fill ' + (o.tumor ? 'up' : 'av') +
-          '" style="left:0;width:' + Math.max(o.tumor / mx * 80, o.tumor ? 1.5 : 0) + '%"></div><span class="dna-val" style="left:' + (o.tumor / mx * 80 + 1) + '%">' + o.tumor + '</span></div></td><td>' + o.normal + '</td><td class="dna-sub" style="color:var(--ink2)">' + esc(o.note) + '</td></tr>').join('') +
-        '</tbody></table></div><div class="dna-card"><b>What it may mean</b><ul>' + M.notes.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>' +
+          '" style="left:0;width:' + Math.max(o.tumor / mx * 80, o.tumor ? 1.5 : 0) + '%"></div><span class="dna-val" style="left:' + (o.tumor / mx * 80 + 1) + '%">' + o.tumor + '</span></div></td><td>' + o.normal + '</td><td class="dna-sub" style="color:var(--ink2)">' + cellText(o.note) + '</td></tr>').join('') +
+        '</tbody></table></div>' + notesBlock('microbes', M.notes) +
         '<div class="dna-wrap"><table class="dna-t"><thead><tr><th>Where every unmatched read went</th><th style="text-align:right">' + esc(sn[0]) + '</th><th style="text-align:right">' + esc(sn[1]) + '</th><th>What it is</th></tr></thead><tbody>' +
-        M.categories.map(c => '<tr><td>' + esc(c.label) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums">' + n(c.tumor) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums">' + n(c.normal) + '</td><td class="dna-sub" style="color:var(--ink2)">' + esc(c.what) + '</td></tr>').join('') +
-        '</tbody></table></div><div class="dna-sub" style="margin-top:6px">Source: ' + esc(M.source) + '</div>';
+        M.categories.map(c => '<tr><td>' + esc(c.label) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums">' + n(c.tumor) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums">' + n(c.normal) + '</td><td class="dna-sub" style="color:var(--ink2)">' + cellText(c.what) + '</td></tr>').join('') +
+        '</tbody></table></div>' + more('microbes:src', 'Where this comes from', esc(M.source));
     } else {
+      if (VIS && V.vis && VI[V.vis]) h += visCard(V.vis);
       h += '<div class="dna-wrap"><table class="dna-t"><thead><tr><th>Region (hg19)</th><th>Size</th><th style="width:30%">Copies vs genome average' + ticks + '</th><th>Genes</th></tr></thead><tbody>' +
         D.regions.map(r => '<tr><td>chr' + esc(r.chrom) + ':' + (r.start / 1e6).toFixed(2) + '–' + (r.end / 1e6).toFixed(2) + ' Mb</td><td>' + (r.kb >= 1000 ? (r.kb / 1000).toFixed(1) + ' Mb' : r.kb + ' kb') + '</td><td>' +
           bar({ratio: r.ratio, state: 'gained'}) + '</td><td class="dna-sub" style="font-size:11.5px;color:var(--ink2)">' + esc(r.genes) + '</td></tr>').join('') + '</tbody></table></div>';
     }
-    h += '<div class="dna-foot">' + esc(D.footnote || '') + '</div>';
+    h += more('foot', 'About this data and its limits', esc(D.footnote || ''));
     body.innerHTML = h;
-    body.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { V.view = b.dataset.view; save(); redraw(); });
+    body.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { V.view = b.dataset.view; V.vis = null; V.visOff = false; save(); redraw(); });
+    const vp = body.querySelector('[data-viewpick]'); if (vp) vp.onchange = () => { if (!vp.value) return; V.view = vp.value; V.vis = null; V.visOff = false; save(); redraw(); };
+    body.querySelectorAll('details[data-more]').forEach(d => d.ontoggle = () => { OPEN[d.dataset.more] = d.open; });
     body.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { V.sort = b.dataset.sort; save(); redraw(); });
     const od = body.querySelector('[data-od]'); if (od) od.onchange = () => { V.onlyDrugs = od.checked; save(); redraw(); };
     const ag = body.querySelector('[data-allg]'); if (ag) ag.onclick = () => { V.genes = 'all'; save(); redraw(); list(); };

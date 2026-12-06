@@ -1,4 +1,4 @@
-/* Imaging → Radiation plan in the Library of the lab viewer (labs.html). Loaded after ct_view.js by make_lab_view.py, only when
+/* Radiation treatment (its own section in the Library, right after Imaging) of the lab viewer (labs.html). Loaded after ct_view.js by make_lab_view.py, only when
    local/imaging/rt/rt.json exists (made outside this repo from a radiation plan export, DICOM-RT). Everything about the patient
    comes from RT_DATA and the plan file, never from this code.
    Panel:
@@ -14,7 +14,7 @@
 (() => {
   if (typeof RT_DATA === 'undefined' || !RT_DATA.plans || !RT_DATA.plans.length) return;
   const ID = 'rt:beam3d', P = RT_DATA.plans[0];
-  const PANELS = {[ID]: {title: 'Radiation plan · 3D beam playback', unit: [P.where, P.dates].filter(Boolean).join(' · '), h0: 560}};
+  const PANELS = {[ID]: {title: 'Radiation treatment · 3D beam playback', unit: [P.where, P.dates].filter(Boolean).join(' · '), h0: 560}};
   const BODIES = new Map();
   const st = Object.assign({skin: true, skull: true, org: true, trail: true, dose: false, spin: true, bev: true, speed: 1}, store.get('rt.view', {}));
   const save = () => store.set('rt.view', st);
@@ -248,29 +248,24 @@ void main(){float d=abs(normalize(vn).z);
   MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); mount(body, hOf(id, PANELS[id].h0)); };
   MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) mount(b, hOf(id, PANELS[id].h0)); };
 
-  /* Library: Imaging → Radiation plan (a group right after CT, before PET) */
+  /* Library: its own section, "Radiation treatment", right after Imaging */
   MRD.section = (elx, q) => {
     o.section(elx, q);
-    if (q && !'imaging radiation plan radiosurgery srs beam leaves leaf collimator mlc linac arc dose 3d gantry couch'.includes(q)) return;
-    let S0 = [...elx.children].find(d => d.tagName === 'DETAILS' && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === 'Imaging');
-    if (!S0) S0 = section(elx, 'img', 'Imaging', '1 group', true, 'sec', q);
-    else { const n = S0.querySelector(':scope>summary .n'); if (n && /group/.test(n.textContent)) n.textContent = (parseInt(n.textContent) + 1) + ' groups'; }
-    const ids = [ID], k = ids.filter(i => sel.includes(i)).length;
-    S0.querySelectorAll(':scope>summary button.mini').forEach(b => { const t = b.textContent; if ((t === 'All' || t === 'None') && !b._rt) { const f = b.onclick; b._rt = true;
-      b.onclick = e => { f(e); setLabSel(ids, t === 'All'); }; } });
-    const G = section(S0, 'img:rt', 'Radiation plan', k ? k + '/' + ids.length : RT_DATA.plans.length + (RT_DATA.plans.length > 1 ? ' plans' : ' plan'), true, 'grp', q);
-    const after = [...S0.children].find(d => d.tagName === 'DETAILS' && d !== G && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === 'PET');
-    if (after) S0.insertBefore(G, after);
-    panelBtns(G, 'Radiation plan panel', 'grp:rt', ids, 'Radiation plan');
+    if (q && !'radiation treatment plan radiotherapy radiosurgery srs beam leaves leaf collimator mlc linac arc dose 3d gantry couch'.includes(q)) return;
+    const ids = [ID];
+    const SEC = section(elx, 'rt', 'Radiation treatment', RT_DATA.plans.length + (RT_DATA.plans.length > 1 ? ' plans' : ' plan'), false, 'sec', q);
+    const img = [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === 'Imaging');
+    if (img && img.nextSibling !== SEC) elx.insertBefore(SEC, img.nextSibling);
+    panelBtns(SEC, 'Radiation treatment panel', 'grp:rt', ids, 'Radiation treatment');
     const d = document.createElement('div'); d.className = 't';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID); cb.setAttribute('aria-label', 'Compare ' + PANELS[ID].title);
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID); cb.setAttribute('aria-label', 'Show ' + PANELS[ID].title);
     cb.onclick = e => { e.stopPropagation(); setLabSel([ID], cb.checked); };
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = '3D beam playback';
     nm.title = 'One session played back in 3D: the machine head on its arcs, the leaves shaping the beam, the target, nearby organs and the dose shells';
     const n = document.createElement('span'); n.className = 'n'; n.textContent = (P.arcs || '') + (P.arcs ? ' arcs' : '');
-    const only = onlyBtn('Show only ' + PANELS[ID].title + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], PANELS[ID].title), soloLab && soloLab.key === 'id:' + ID);
+    const only = onlyBtn('Show only ' + PANELS[ID].title + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], PANELS[ID].title), soloLab && soloLab.key === 'id:' + ID);   // shows on hover, like the imaging rows
     d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
-    G.appendChild(d);
+    SEC.appendChild(d);
   };
 
   const saved = store.get('selected', []);

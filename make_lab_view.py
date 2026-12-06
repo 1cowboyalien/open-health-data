@@ -1443,7 +1443,7 @@ if os.path.exists(img_json):
     if os.path.exists(ct_json):
         imgjs += ("\nconst CT_DATA=" + open(ct_json).read().strip().replace("</", "<\\/") + ";\n"
                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_view.js")).read())
-    # Radiation plan (Library → Imaging → Radiation plan; rt_beam_view.js, after ct_view.js): only if local/imaging/rt/rt.json exists
+    # Radiation treatment (its own Library section after Imaging; rt_beam_view.js, after ct_view.js): only if local/imaging/rt/rt.json exists
     # (made outside this repo from a DICOM-RT export: the list of plans; each plan's surfaces and leaf positions are in
     # local/imaging/rt/<key>.rtplan.json, fetched by the panel when it opens)
     rt_json = os.path.join(os.path.dirname(out), "imaging", "rt", "rt.json")

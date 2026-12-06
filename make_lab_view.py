@@ -188,13 +188,13 @@ data = json.dumps({"tests": tests, "sources": sources, "span": span, "tx": tx, "
                    "brk": brk, "brkw": COMPRESS_WIDTH, "mrd": mrd, "siteZones": site_zones}, separators=(",", ":"))
 
 html = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>/* Sideways phone = the computer layout, scaled to fit: a phone in landscape (short side of its screen 500 px or less) lays the page
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><script>/* Sideways phone = the computer layout, scaled to fit: a phone in landscape (short side of its screen 500 px or less) lays the page
 out 1200 px wide and the browser shrinks it to the screen, like a desktop site (pinch zoom still works). Upright it is the phone layout.
 ?fit=wide forces the scaled computer layout, ?fit=phone the phone layout. Switches when the phone turns. */
 (function(){var v=document.querySelector('meta[name=viewport]'),q=new URLSearchParams(location.search).get('fit'),land=matchMedia('(orientation: landscape)');
 function set(){var phone=Math.min(screen.width,screen.height)<=500,wide=q==='wide'||(q!=='phone'&&phone&&land.matches);
  var across=land.matches?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),k=Math.min(1,across/1200).toFixed(3);
- var c=wide?'width=1200,initial-scale='+k+',minimum-scale='+k:'width=device-width,initial-scale=1';if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
+ var c=wide?'width=1200,initial-scale='+k+',minimum-scale='+k:'width=device-width,initial-scale=1'+(/iPhone|iPod/.test(navigator.userAgent)?',maximum-scale=1':'');if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
 set();land.addEventListener('change',set);})();</script>
 <title>Library</title>
 <style>
@@ -439,11 +439,15 @@ let mode=store.get('mode','single');
 /* Library (left bar): hide/show, remembered; Chart.js resizes the charts on its own */
 /* A sideways phone (html.fitwide, set by the viewport script) keeps its own choice and starts hidden, to give the charts the room */
 const sideLib=()=>document.documentElement.classList.contains('fitwide');
-const libPref=()=>sideLib()?localStorage.getItem('libhidden.side')!=='0':store.get('libhidden',false);
+/* an upright phone always starts with the Library hidden: there it is a full-screen sheet (phone_fit.js), opened and closed, not remembered */
+const phoneLib=()=>!sideLib()&&matchMedia('(max-width:760px)').matches;
+const libPref=()=>phoneLib()?true:sideLib()?localStorage.getItem('libhidden.side')!=='0':store.get('libhidden',false);
 let libHidden=libPref();
 function applyLib(){document.body.classList.toggle('nolib',libHidden);const b=$('libBtn');b.textContent=libHidden?'☰ Show Library':'◧ Hide Library';b.setAttribute('aria-pressed',String(libHidden))}
-$('libBtn').onclick=()=>{libHidden=!libHidden;if(sideLib())localStorage.setItem('libhidden.side',libHidden?'1':'0');else store.set('libhidden',libHidden);applyLib()};applyLib();
-new MutationObserver(()=>{const h=libPref();if(h!==libHidden){libHidden=h;applyLib()}}).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+$('libBtn').onclick=()=>{libHidden=!libHidden;if(phoneLib()){}else if(sideLib())localStorage.setItem('libhidden.side',libHidden?'1':'0');else store.set('libhidden',libHidden);applyLib()};applyLib();
+{const relib=()=>{const h=libPref();if(h!==libHidden){libHidden=h;applyLib()}};
+new MutationObserver(m=>{if(m.some(x=>(x.oldValue||'').includes('fitwide')!==sideLib()))relib()}).observe(document.documentElement,{attributes:true,attributeFilter:['class'],attributeOldValue:true});
+matchMedia('(max-width:760px)').addEventListener('change',relib)}
 let cur=store.get('current',D.tests[0].id);if(!BYID[cur])cur=D.tests[0].id;
 let sel=store.get('selected',[]).filter(id=>BYID[id]||(D.mrd&&/^mrd:(ot|var|ns)$/.test(id)));   // lab ids, or the MRD panels (mrd_view.js)
 let heights=store.get('heights',{});
@@ -672,8 +676,8 @@ function setMode(m){mode=m;store.set('mode',m);updateBar();list();render()}
 function updateBar(){$('mCompare').textContent='Compare selected ('+sel.length+')';$('mSingle').className=mode==='single'?'on':'';$('mCompare').className=mode==='compare'?'on':'';
  $('single').classList.toggle('hide',mode!=='single'||MRD.active());$('mrd').classList.toggle('hide',!MRD.active());$('compare').classList.toggle('hide',mode!=='compare');
  $('hint').textContent=mode==='compare'?'Hover any chart to line up a date across all of them.':''}
-/* sideways phone: a chart you haven't resized gets at most the screen height less its panel's title and buttons, so one panel fills the view */
-function hOf(id,def){return heights[id]||(document.documentElement.classList.contains('fitwide')?Math.max(200,Math.min(def,innerHeight-170)):def)}
+/* phone (sideways or upright): a chart you haven't resized gets at most the screen height less its panel's title and buttons, so one panel fills the view */
+function hOf(id,def){return heights[id]||(document.documentElement.classList.contains('fitwide')||matchMedia('(max-width:760px)').matches?Math.max(200,Math.min(def,innerHeight-170)):def)}
 function setH(id,h){heights[id]=Math.max(70,Math.min(600,h));store.set('heights',heights)}
 
 /* Stage order: every panel in the Stage has ↑↓. One list holds the order: in Compare it is the
@@ -772,6 +776,8 @@ function placeKf(){const k=$('kfCard'),pin=kfPos==null;k.classList.toggle('unpin
  const o=stageOrder(),i=o.indexOf('__kf');$('kfTop').disabled=$('kfUp').disabled=pin;$('kfBottom').disabled=$('kfDown').disabled=!pin&&i>=o.length-1}
 /* redraws keep the page where it is: hold main's height while the charts are rebuilt, then restore the scroll */
 function keepScroll(f){const se=document.scrollingElement,y=se.scrollTop,m=document.querySelector('main');m.style.minHeight=m.offsetHeight+'px';
+ /* phones (phone_fit.js: main scrolls and snaps panel by panel): snapping is held while the panels are rebuilt, or the page would jump to whichever panel stayed in place */
+ if(window.phHold)phHold();
  try{f()}finally{m.style.minHeight='';se.scrollTop=y}}
 function render(){axisMarksCheck();keepScroll(()=>{charts.forEach(c=>c.destroy());charts.clear();hoverX=null;
  $('single').before($('txCard'));$('findBar').after($('kfCard'));   // park them before the charts are rebuilt, then put them back in their places

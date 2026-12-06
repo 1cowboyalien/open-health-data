@@ -21,7 +21,10 @@
   const HEADS = '.cmph, .txh, #single > .dethead, #mrd > .dethead, section.det > .dethead';
   const panelOf = h => h.closest('.cmp, .dosebox, #txCard, #single, #mrd, section.det') || h.parentElement;
   const keyOf = (p, h) => p.id && p.id !== 'cmp' ? p.id : ((h.querySelector('b, h2') || h).textContent.trim().replace(/💬.*$/, '').slice(0, 60) || 'panel');
-  const hidden = k => k in st ? !!st[k] : !!st.all;
+  // Phones (760 px and under) start with the notes hidden until a choice is made; each panel then ends with a
+  // "ⓘ Show notes and key" button, so it is clear there is more to read.
+  const narrow = window.matchMedia('(max-width:760px)');
+  const hidden = k => k in st ? !!st[k] : 'all' in st ? !!st.all : narrow.matches;
   const KEYS = '.legend, .txlegend, [class*="-leg"]';   // colour keys: hidden whatever their length (e.g. .dna-leg, .cst-leg)
   const KEEP = '.nvread, .nvside, .nfKeep';   // live readouts (the slice viewer's pointer and scan line) are data, not notes
   const blocked = 'input,select,textarea,canvas,img,video,table';
@@ -48,7 +51,7 @@
     ns.forEach(el => el.classList.add('nfNote'));
     const off = hidden(k); p.classList.toggle('nfOff', off);
     let b = h.querySelector('.nfBtn');
-    if (!ns.length && !p.querySelector('.nfNote')) { if (b) b.remove(); return; }
+    if (!ns.length && !p.querySelector('.nfNote')) { if (b) b.remove(); const t0 = p.querySelector(':scope > .nfTagBtn'); if (t0) t0.remove(); return; }
     if (!b) {
       const min = [...h.querySelectorAll('button')].find(x => /Minimize|Open$/.test(x.textContent.trim()));
       b = document.createElement('button'); b.type = 'button'; b.className = 'nfBtn';
@@ -56,6 +59,11 @@
       if (min) min.before(b); else (h.querySelector('.ctl, .pbar') || h).appendChild(b);
     }
     if (b.dataset.off !== String(off)) { b.dataset.off = String(off); label(b, off); }
+    let t = p.querySelector(':scope > .nfTagBtn');
+    if (!t) { t = document.createElement('button'); t.type = 'button'; t.className = 'nfTagBtn'; t.onclick = e => { e.stopPropagation(); b.click(); }; }
+    if (p.lastElementChild !== t) p.appendChild(t);
+    const txt = off ? 'ⓘ Show notes and key ▾' : 'ⓘ Hide notes and key ▴';
+    if (t.textContent !== txt) t.textContent = txt;
   }
   function topBar() {
     const pall = document.querySelector('.pall'); if (!pall) return;
@@ -74,7 +82,7 @@
     }
   }
   function allOff() {   // "all hidden" when the default is hidden and no panel was opened on its own
-    return !!st.all && !Object.keys(st).some(k => k !== 'all' && !st[k]);
+    return ('all' in st ? !!st.all : narrow.matches) && !Object.keys(st).some(k => k !== 'all' && !st[k]);
   }
   let busy = false;
   function apply() {

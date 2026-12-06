@@ -255,7 +255,7 @@ function focusPanel(p) {
   for (const s of starters) { const b = document.createElement('button'); b.className = 'askGhost'; b.textContent = s; b.onclick = () => sideChat.ask(s); chips.appendChild(b); }
   window.dispatchEvent(new Event('resize'));
   setTimeout(() => { p.scrollIntoView({ block: 'start' }); window.scrollBy(0, -((navpin() || {}).offsetHeight || 0) - 10); }, 60);
-  side.querySelector('textarea').focus();
+  if (!matchMedia('(max-width:760px)').matches) side.querySelector('textarea').focus();   // phones: no keyboard until the box is tapped
 }
 function unfocus() {
   document.body.classList.remove('askFocus');

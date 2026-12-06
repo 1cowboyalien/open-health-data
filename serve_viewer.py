@@ -10,6 +10,9 @@ Usage:
   GET /imaging/<path> from local/imaging/ only, only .nii.gz (scans, outlines, dose maps), .obj (3D lesion models)
   and .jpg (PET whole-body pictures in local/imaging/pet/, bone scan and MUGA pictures in local/imaging/nm/, CT slices in local/imaging/ct/).
 - Phone start screen: GET /phone/model.json = local/phone/model.json (make_phone_model.py), nothing else from local/phone/.
+- DNA section pictures and IGV data: GET /dna/img/<name>.png from local/dna/visuals/img/ for everyone; GET /dna/igv/<path>
+  (read slices, tracks, the IGV library, the reference genome) only for this Mac and the home network, with byte ranges;
+  GET /dna/access -> {"igv": true|false}.
 - Pathology slide photos: GET /pathology/<path> from local/pathology/ only, only .jpg (plus <case>/spots/*.json, the automatic
   nucleus spots, and <case>/masks/*.json, the automatic tissue maps).
 - Photos (photo story panels, photos_view.js): GET /photos/thumb/<id>.jpg and /photos/web/<id>.(jpg|mov|mp4) from local/photos/ only
@@ -445,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         if path.startswith("/pathology/"):   # pathology slide photos: inside local/pathology/, .jpg only
             return self.pathology_file(urllib.parse.unquote(path[len("/pathology/"):]))
+        if path.startswith("/dna/"):   # DNA section pictures (everyone) and IGV read data (this Mac and the home network only)
+            return self.dna_file(urllib.parse.unquote(path[len("/dna/"):]))
         if path == REVIEW_AT or path.startswith(REVIEW_AT + "/"):
             return self.review_get(path[len(REVIEW_AT):])
         if path == consent.AT or path.startswith(consent.AT + "/"):
@@ -528,6 +533,60 @@ class Handler(BaseHTTPRequestHandler):
             return s["publicBase"].rstrip("/")
         host = re.sub(r"[^A-Za-z0-9.:\[\]-]", "", self.headers.get("Host") or "") or "127.0.0.1"
         return ("https://" if isinstance(self.connection, ssl.SSLSocket) else "http://") + host
+
+    def dna_file(self, rel):
+        """local/dna/visuals/ (made outside this repo): img/<name>.png for everyone; igv/ (slices of sequencing reads, gene and
+        copy-ratio tracks, the IGV library, and the reference genome named in igv/server.json) only for this Mac and the home
+        network, with byte ranges, because IGV reads small parts of large files. /dna/access says which of the two a visitor gets."""
+        base = os.path.realpath(os.path.join(LOCAL, "dna", "visuals"))
+        home = usage.is_local_request(self) and os.path.isdir(os.path.join(base, "igv"))
+        if rel == "access":
+            return self.send(200, {"igv": bool(home)})
+        f = os.path.realpath(os.path.join(base, rel))
+        inside = f.startswith(base + os.sep)
+        if inside and rel.startswith("img/") and f.endswith(".png") and os.path.isfile(f):
+            return self.send(200, open(f, "rb").read(), "image/png", cache=True)
+        if not home or not rel.startswith("igv/"):
+            return self.send(404, {"error": "not found"})
+        types = {".bam": "application/octet-stream", ".bai": "application/octet-stream", ".bed": "text/plain", ".bedgraph": "text/plain",
+                 ".js": "text/javascript", ".fa": "text/plain", ".fai": "text/plain"}
+        if rel in ("igv/ref/genome.fa", "igv/ref/genome.fa.fai"):   # the reference genome lives outside the site folder; its path is in igv/server.json
+            try:
+                cfg = json.load(open(os.path.join(base, "igv", "server.json")))
+                f = os.path.realpath(cfg["fai" if rel.endswith(".fai") else "fasta"]); inside = True
+            except (OSError, ValueError, KeyError):
+                return self.send(404, {"error": "not found"})
+        ext = os.path.splitext(f)[1].lower()
+        if not inside or ext not in types or not os.path.isfile(f):
+            return self.send(404, {"error": "not found"})
+        size = os.path.getsize(f)
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        a, b = 0, size - 1
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a = int(m.group(1)); b = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                a = max(0, size - int(m.group(2)))
+            if a > b:
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+        else:
+            m = None
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", types[ext])
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(b - a + 1))
+        if m:
+            self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with open(f, "rb") as fh:
+            fh.seek(a); left = b - a + 1
+            while left > 0:
+                chunk = fh.read(min(262144, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk); left -= len(chunk)
+                self._bytes = getattr(self, "_bytes", 0) + len(chunk)
 
     def pathology_file(self, rel):
         base = os.path.realpath(os.path.join(LOCAL, "pathology"))

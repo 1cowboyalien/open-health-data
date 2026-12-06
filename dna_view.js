@@ -10,6 +10,11 @@
                           {chip,strong} tag) and notes; for further topics that need no drawing of their own
      Microbes view      = (when DNA_DATA.microbes exists) organisms named among reads that did not match the reference,
                           and a table of where every unmatched read went
+   What it looks like = (when DNA_DATA.visuals exists) a gene name, a position or a flag in any view opens a card with pictures of the
+                          sequencing reads (copy number, depth at the change, the reads letter by letter, depth across the gene; made
+                          outside this repo, served at /dna/img/) and, where the server allows it (/dna/access: this Mac and the home
+                          network), the IGV genome browser on the reads themselves (/dna/igv/), with track switches, one read-depth
+                          scale for all rows or one each, and a key to IGV's colours and symbols
    Flags (DNA_DATA.flags) show as boxes at the top of the panel and as rows in the Library.
    It plugs into the same hooks as the MRD, imaging, procedure and pathology panels (MRD.isId/title/unit/h0/panel/refresh/section).
    Data: DNA_DATA = {sample:{label,date,source,analysis}, groups:[{key,title}], n_genes_measured, status_labels:{status:text}, footnote,
@@ -76,6 +81,151 @@
       '<div class="dna-fill ' + cls + '" style="left:' + l + '%;width:' + w + '%"></div><span class="dna-val" style="' + lab + '">' + fx(g.ratio) + '</span></div>'; };
   const ticks = '<div class="dna-tick">' + [.25, .5, 1, 2, 4, 8, 16].map(t => '<span style="left:' + pos(t) + '%">' + t + '×</span>').join('') + '</div>';
 
+  /* ---- "What it looks like": pictures of the sequencing reads for a gene, mutation or flagged site (DNA_DATA.visuals, pictures at
+     /dna/img/), and the IGV genome browser on the reads themselves (/dna/igv/, offered only where the server allows it: /dna/access).
+     DNA_DATA.visuals = {items:{key:{title,name,label,kind,pics:[copy|site|letters|gene],locus,wide,match:[text]}},
+       tracks:[{key,name,type:'alignment'|'wig'|'annotation',file,color,on,height}]}. Sample and laboratory names come from the data. ---- */
+  const VIS = D.visuals || null, VI = VIS ? VIS.items || {} : {}, VMAP = {};
+  Object.keys(VI).forEach(k => { VMAP[k.toLowerCase()] = k; (VI[k].match || []).forEach(m => { VMAP[String(m).toLowerCase()] = k; }); });
+  const visKey = t => { if (!VIS || t == null) return null; t = String(t).trim().toLowerCase(); if (VMAP[t]) return VMAP[t]; const m = /^[a-z0-9:.-]+/.exec(t); return (m && VMAP[m[0]]) || null; };
+  const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Across the gene', igv: 'Explore in IGV'};
+  const VCAP = {
+    copy: 'Each dot compares the tumor\'s read depth with its own normal sample, and then with the average for the whole genome: 1× is average, 2× is twice as many reads as average. Top: the whole chromosome. Bottom: the stretch around the gene, enlarged. Depth is not the same as copies per cell, which also depends on how much of the sample was tumor. The two colours are two laboratories\' reads.',
+    site: 'How many reads cover each letter, one row per sample. Orange: reads that carry the change; the pale band marks its position. These are simple counts made for the picture; figures elsewhere in this section use stricter rules and can differ by a few reads.',
+    letters: 'Ten reads picked at random from each sample, written out letter by letter under the reference. Because they are picked at random, the share that carry the change is about the share in the whole sample.',
+    gene: 'Read depth across the gene, one row per sample. Peaks sit on exons because these tests read exons only. Peaks with no exon drawn beneath belong to a neighbouring gene.'};
+  const SCALE_NOTE = 'Samples were not sequenced to the same total depth, so part of a height difference on "Same scale" is simply how much each sample was sequenced. The copy number picture corrects for that.';
+  let ACCESS = {igv: false}, IGVEL = null, IGVB = null, IGVBUSY = Promise.resolve(), IGVLIB = null, IGVT = null, IGVMAX = null;
+  if (VIS) fetch('/dna/access').then(r => r.ok ? r.json() : {igv: false}).then(j => { ACCESS = j || {igv: false}; if (V.vis) redraw(); }).catch(() => {});
+  if (VIS && !document.getElementById('dnaVisCss')) { const st = document.createElement('style'); st.id = 'dnaVisCss';
+    st.textContent =
+      '.dna-see{color:var(--accent);cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}' +
+      '.dna-vis h4 button{float:right}.dna-vis img{display:block;width:100%;max-width:1000px;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff}' +
+      '.dna-vtabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}' +
+      '.dna-igv{background:#fff;color:#000;border:1px solid var(--line);border-radius:8px;min-height:420px;overflow:hidden;position:relative;z-index:0;isolation:isolate}' +
+      '.dna-sw{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:6px 0}.dna-sw label{display:flex;gap:5px;align-items:center;cursor:pointer}' +
+      'details.dna-lgd{margin-top:10px;border:1px solid var(--line);border-radius:8px}details.dna-lgd summary{cursor:pointer;padding:6px 10px;font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}' +
+      'details.dna-lgd summary::-webkit-details-marker{display:none}details.dna-lgd[open] summary .dna-b::after{content:"Minimize"}details.dna-lgd:not([open]) summary .dna-b::after{content:"Show"}' +
+      '.dna-lg{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:4px 22px;padding:2px 10px 10px;font-size:12px}' +
+      '.dna-lg h5{grid-column:1/-1;margin:8px 0 2px;font-size:11px;color:var(--ink2);font-weight:600}.dna-lg div{display:flex;gap:8px;align-items:flex-start}' +
+      '.dnl{flex:0 0 44px;height:13px;margin-top:2px;position:relative;display:flex;align-items:center;justify-content:center;font:700 10px/1 ui-monospace,monospace}' +
+      '.dnl.read{background:#b4b4b4;clip-path:polygon(0 0,86% 0,100% 50%,86% 100%,0 100%)}.dnl.faint{background:#e6e6e6;border:1px solid #cfcfcf}' +
+      '.dnl.del{background:linear-gradient(#b4b4b4,#b4b4b4) left/13px 100% no-repeat,linear-gradient(#b4b4b4,#b4b4b4) right/13px 100% no-repeat,linear-gradient(#000,#000) center/100% 2px no-repeat}' +
+      '.dnl.ins{background:#b4b4b4}.dnl.ins::after{content:"";width:4px;height:13px;background:#8a5ea1}' +
+      '.dnl.gap{background:linear-gradient(to right,#b4b4b4 0 42%,transparent 42% 58%,#b4b4b4 58%)}' +
+      '.dnl.cov{background:#b4b4b4}.dnl.dip{background:#b4b4b4;clip-path:polygon(0 0,35% 0,35% 45%,65% 45%,65% 0,100% 0,100% 100%,0 100%)}' +
+      '.dnl.covalt{background:linear-gradient(to right,#b4b4b4 0 44%,#0000c8 44% 56%,#b4b4b4 56%)}.dnl.black{background:linear-gradient(#000,#000) center/100% 4px no-repeat}' +
+      '.dnl.c1{background:#c80000}.dnl.c2{background:#000096}.dnl.c3{background:#009600}.dnl.c4{background:#1432c8}.dnl.c5{background:#009696}.dnl.c6{background:linear-gradient(to right,#b46a2a 0 33%,#7a3fa0 33% 66%,#c9a227 66%)}' +
+      '.dnl.ref{background:linear-gradient(to right,#00c800 0 25%,#0000c8 25% 50%,#d17105 50% 75%,#ff0000 75%)}' +
+      '.dnl.exon{background:linear-gradient(#00008b,#00008b) center/100% 2px no-repeat}.dnl.exon::after{content:"";width:15px;height:13px;background:#00008b}' +
+      '.dnl.utr{background:linear-gradient(#00008b,#00008b) center/100% 2px no-repeat}.dnl.utr::after{content:"";width:15px;height:6px;background:#00008b}' +
+      '.dnl.dash{background:repeating-linear-gradient(to right,#6b7280 0 4px,transparent 4px 8px) center/100% 2px no-repeat}' +
+      '.dnl.pos{background:linear-gradient(#d00,#d00) center/3px 100% no-repeat;border:1px solid #999;border-radius:7px}' +
+      '.dnl.fwd{background:rgba(230,150,150,.75);clip-path:polygon(0 0,86% 0,100% 50%,86% 100%,0 100%)}.dnl.rev{background:rgba(150,150,230,.75);clip-path:polygon(14% 0,100% 0,100% 100%,14% 100%,0 50%)}' +
+      '.dnl.conn{background:linear-gradient(#b4b4b4,#b4b4b4) left/14px 100% no-repeat,linear-gradient(#b4b4b4,#b4b4b4) right/14px 100% no-repeat,linear-gradient(#b4b4b4,#b4b4b4) center/100% 1.5px no-repeat}' +
+      '.dnl.clip{background:linear-gradient(to right,#ff0000 0 8%,#00c800 8% 16%,#0000c8 16% 24%,#b4b4b4 24%)}.dnl.sq{background:repeating-linear-gradient(#b4b4b4 0 2px,transparent 2px 3.5px)}' +
+      '.dnl.txt{font:600 10px/1 sans-serif;color:var(--ink);border:1px solid var(--line);border-radius:4px}';
+    document.head.append(st); }
+  const lgRow = (cls, text, inner) => '<div><span class="dnl ' + cls + '"' + (inner && inner.style ? ' style="' + inner.style + '"' : '') + '>' + (inner && inner.html || '') + '</span><span>' + text + '</span></div>';
+  function igvLegend() {
+    const wig = ((VIS && VIS.tracks) || []).filter(t => t.type === 'wig');
+    return '<details class="dna-lgd" ' + (V.vlegend === false ? '' : 'open') + '><summary>What the colours, symbols and lines mean in IGV<span class="dna-b"></span></summary><div class="dna-lg">' +
+      '<h5>Reads (each grey row is one read: one short stretch of DNA read by the machine)</h5>' +
+      lgRow('read', 'Grey bar: a read whose letters match the reference. The pointed end shows which direction it was read.') +
+      lgRow('del', '<b>Two grey pieces joined by a thin black line: a deletion.</b> The letters under the line are missing from that read.') +
+      lgRow('', 'Coloured letter or block inside a read: a letter that differs from the reference (A green, C blue, G orange-brown, T red). One alone is usually machine noise; the same letter in a column of reads is a real difference.', {style: 'background:#b4b4b4;color:#fff', html: '<span style="background:#00c800">A</span><span style="background:#0000c8">C</span><span style="background:#d17105">G</span><span style="background:#ff0000">T</span>'}) +
+      lgRow('ins', 'Purple mark: extra letters in that read (an insertion). Click it to see them.') +
+      lgRow('gap', 'White gap between two grey bars on one row: nothing missing. Two separate reads are drawn on the same row to save space.') +
+      lgRow('faint', 'Very pale read: it fits more than one place in the genome equally well, so its position is not trustworthy.') +
+      '<h5>Reads drawn in a colour instead of grey (the read\'s partner is not where expected; can hint at a rearrangement, single ones are common noise)</h5>' +
+      lgRow('c1', 'Red: the two ends of the DNA fragment lie farther apart than expected.') + lgRow('c2', 'Dark blue: the two ends lie closer together than expected.') +
+      lgRow('c3', 'Green: the two ends face away from each other.') + lgRow('c4', 'Blue: both ends face the same way, rightward.') +
+      lgRow('c5', 'Teal: both ends face the same way, leftward.') + lgRow('c6', 'Any other colour: the partner read lies on a different chromosome; each chromosome has its own colour.') +
+      '<h5>Depth graph (the grey histogram above each set of reads)</h5>' +
+      lgRow('cov', 'Grey: how many reads cover each letter. The small numbers at the left are the bottom (0) and top of its scale.') +
+      lgRow('dip', 'A dip in the grey: fewer reads cover those letters, as happens across a deletion carried by some reads.') +
+      lgRow('covalt', 'Coloured bar: a position where a notable share of reads differ from the reference; the colours show the mix of letters.') +
+      lgRow('black', 'Thick black strip just under the depth graph: not DNA. It marks that more reads exist here than are drawn (a sample is shown to keep the page fast). A break in the strip means every read there is drawn.') +
+      '<h5>Other rows</h5>' +
+      lgRow('ref', 'Row under the ruler: the reference genome. Letters when zoomed in to about 60 letters or fewer, a colour strip when zoomed out.') +
+      lgRow('exon', 'Genes row, thick box: a protein-coding part of an exon; the gene\'s name is printed beneath. The line with small arrows is an intron and shows the direction the gene is read.') +
+      lgRow('utr', 'Genes row, thin box: part of an exon that is not translated into protein.') +
+      wig.map(t => lgRow('', esc(t.name) + ': one dot per 1,000 letters, the tumor\'s depth compared with its normal sample and the genome average.', {style: 'background:radial-gradient(circle,' + esc(t.color || '#888') + ' 3px,transparent 3.5px)'})).join('') +
+      (wig.length ? lgRow('dash', 'Dotted line in those rows: 1, the genome average. Dots above it mean extra copies; the scale runs 0 to 10.') : '') +
+      '<h5>Only after you change a row\'s settings (the gear at its right)</h5>' +
+      lgRow('fwd', 'Colour by read strand, pink: the read came from the forward strand of the DNA.') +
+      lgRow('rev', 'Colour by read strand, lilac-blue: the reverse strand. A real change shows on both colours; one seen on only one colour is suspect.') +
+      lgRow('conn', 'View as pairs: the two reads from the two ends of one DNA fragment share a row, joined by a thin line the colour of the reads. The stretch under it was simply not read.') +
+      lgRow('ref', 'Show all bases: every letter of every read is coloured, not only the ones that differ.') +
+      lgRow('clip', 'Show soft clips: the ends of a read that did not match here, drawn as coloured letters. Many reads clipped at one position can mark a breakpoint.') +
+      lgRow('sq', 'Display mode squished: reads as very thin rows. Full: one read per row. Group by: reads sorted into labelled blocks.') +
+      lgRow('txt', 'Set data range / Autoscale: the scale of that row\'s depth graph. The Auto scale and Same scale buttons above set all read rows at once.', {html: '0–N'}) +
+      lgRow('txt', 'Reference row: Three-frame Translate shows the amino acids the letters would code for (green = start, red = stop); Reverse shows the opposite strand.', {html: 'aa'}) +
+      '<h5>Frame and controls</h5>' +
+      lgRow('pos', 'Rounded bar at the top with a red line: the whole chromosome, and where on it you are looking.') +
+      lgRow('txt', 'Boxed name at the top left of a row: which sample or data set it shows. Gear at the right: that row\'s settings. Grey bar at the right: drag to move the row.', {html: 'Name'}) +
+      lgRow('txt', 'Top bar: chromosome menu, a box to type a gene name or position, and − + to zoom. The other buttons switch on a centre line, a line that follows the mouse, the row names, and save a picture.', {html: '− +'}) +
+      '</div></details>'; }
+  function visCard(key) {
+    const it = VI[key], modes = it.pics.concat(ACCESS.igv && VIS.tracks ? ['igv'] : []);
+    if (!modes.includes(V.vmode)) V.vmode = modes[0];
+    const m = V.vmode, scaled = m === 'site' || m === 'gene' || m === 'igv';
+    let h = '<div class="dna-card dna-vis"><h4><button class="dna-b" data-visx title="Close">×</button>What it looks like: ' + esc(it.title) + (it.name ? ' ' + esc(it.name) : '') + (it.label ? ' <span class="dna-sub">' + esc(it.label) + '</span>' : '') + '</h4>' +
+      '<div class="dna-vtabs">' + modes.map(k => '<button class="dna-b' + (k === m ? ' on' : '') + '" data-vmode="' + k + '">' + VMODES[k] + '</button>').join('') +
+      (scaled ? '<span style="color:var(--muted)">|</span><span style="font-size:11px;color:var(--ink2)">Read-depth scale:</span><button class="dna-b' + (V.vsame ? '' : ' on') + '" data-vsame="0" title="Each row is stretched to fill its own height, so shapes are easy to see">Auto scale</button><button class="dna-b' + (V.vsame ? ' on' : '') + '" data-vsame="1" title="All rows share one scale, so the height difference is the difference in read count. ' + esc(SCALE_NOTE) + '">Same scale</button>' : '') + '</div>';
+    if (m === 'igv') {
+      h += '<div class="dna-vtabs">' + (it.kind !== 'gene' ? '<button class="dna-b" data-vgo="locus">Go to the change</button>' : '<button class="dna-b" data-vgo="locus">Go to the gene</button>') + (it.wide ? '<button class="dna-b" data-vgo="wide">Wider stretch (copy number)</button>' : '') + '</div>' +
+        '<div class="dna-sw">' + VIS.tracks.map(t => '<label><input type="checkbox" data-vtrack="' + esc(t.key) + '"' + (trackOn(t) ? ' checked' : '') + '>' + esc(t.name) + '</label>').join('') + '</div>' +
+        '<div class="dna-sub" style="margin:0 0 4px">IGV (Integrative Genomics Viewer) on the reads themselves; shown only on the home network. Drag to move, + and − to zoom, click a read for its details. The row of coloured letters under the ruler is the reference genome. Read rows appear once you zoom in, and only the neighbourhoods of the genes and sites in this section hold reads.</div>' +
+        '<div data-igvslot></div>' + igvLegend();
+    } else {
+      h += '<img src="/dna/img/' + encodeURIComponent(key) + '_' + m + (V.vsame && (m === 'site' || m === 'gene') ? '_same' : '') + '.png" alt="' + esc(it.title + ': ' + VMODES[m]) + '" loading="lazy">' +
+        '<div class="dna-sub" style="margin-top:4px">' + esc(VCAP[m]) + (V.vsame && scaled ? ' ' + esc(SCALE_NOTE) : '') + '</div>';
+    }
+    return h + '</div>'; }
+  const trackOn = t => (V.vtracks && t.key in V.vtracks) ? V.vtracks[t.key] : !!t.on;
+  const trackCfg = t => { const c = {name: t.name, type: t.type, url: '/dna/igv/' + t.file, height: t.height || 70};
+    if (t.type === 'alignment') Object.assign(c, {format: 'bam', indexURL: '/dna/igv/' + t.file + '.bai', samplingDepth: 150});
+    else if (t.type === 'wig') Object.assign(c, {format: 'bedgraph', min: 0, max: 10, color: t.color || '#888', graphType: 'points', windowFunction: 'mean', guideLines: [{color: '#6b7280', dotted: true, y: 1}]});
+    else Object.assign(c, {format: 'bed', displayMode: 'EXPANDED'});
+    return c; };
+  function covMax(v) { let m = 0; for (const vp of v.viewports) { const f = vp.cachedFeatures || (vp.featureCache && vp.featureCache.features); if (!f) continue;
+    const cm = f.coverageMap || (f.alignmentContainer && f.alignmentContainer.coverageMap); if (!cm || !cm.coverage) continue;
+    const rf = vp.referenceFrame, s = Math.floor(rf.start), e = Math.ceil(rf.start + rf.bpPerPixel * vp.getWidth());
+    for (let p = Math.max(s, cm.bpStart); p < e; p++) { const c = cm.coverage[p - cm.bpStart]; if (c && c.total > m) m = c.total; } } return m; }
+  function igvScale(force) { if (!IGVB) return; const al = IGVB.trackViews.filter(v => v.track.type === 'alignment' && v.track.coverageTrack);
+    const M = V.vsame ? Math.max(10, ...al.map(covMax)) : 0; if (!force && M === IGVMAX) return; IGVMAX = M;
+    for (const v of al) { const c = v.track.coverageTrack; c.autoscale = !V.vsame; if (V.vsame) c.dataRange = {min: 0, max: M}; v.repaintViews(); } }
+  function igvOpen(slot, key, where) {
+    const it = VI[key], locus = (where === 'wide' && it.wide) || it.locus;
+    if (!IGVLIB) IGVLIB = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = '/dna/igv/lib/igv.min.js'; s.onload = ok; s.onerror = bad; document.head.append(s); });
+    if (!IGVEL) { IGVEL = document.createElement('div'); IGVEL.className = 'dna-igv'; IGVEL.textContent = 'Loading the genome browser…'; }
+    if (IGVEL.parentNode !== slot) slot.append(IGVEL);
+    IGVBUSY = IGVBUSY.then(() => IGVLIB).then(() => {
+      if (IGVB) return IGVB.search(locus);
+      IGVEL.textContent = '';
+      return igv.createBrowser(IGVEL, {reference: {id: 'reference', name: 'reference', fastaURL: '/dna/igv/ref/genome.fa', indexURL: '/dna/igv/ref/genome.fa.fai', wholeGenomeView: false},
+        locus: locus, tracks: VIS.tracks.filter(trackOn).map(trackCfg)}).then(b => { IGVB = b;
+          if (!IGVT) IGVT = setInterval(() => { if (IGVB && IGVEL.isConnected && V.vsame) igvScale(false); }, 1500); });
+    }).then(() => igvScale(true)).catch(e => { IGVEL.textContent = 'The genome browser could not start: ' + (e && e.message || e); }); }
+  function visWire(body) {
+    const showVis = k => { V.vis = k; save(); redraw(); const c = body.querySelector('.dna-vis'); if (c) c.scrollIntoView({block: 'nearest'}); };
+    body.querySelectorAll('.dna-t').forEach(T => { const cols = [0]; T.querySelectorAll('thead th').forEach((th, i) => { if (i && th.textContent.trim() === 'Gene') cols.push(i); });
+      T.querySelectorAll('tbody tr').forEach(tr => { if (tr.classList.contains('g') || tr.classList.contains('r')) return;
+        cols.forEach(i => { const td = tr.children[i], k = td && visKey(td.textContent); if (!k) return;
+          const el = td.querySelector('.dna-gene') || td; el.classList.add('dna-see'); el.title = 'See what this looks like in the reads'; el.onclick = () => showVis(k); }); }); });
+    body.querySelectorAll('[data-vis]').forEach(b => b.onclick = e => { e.stopPropagation(); showVis(b.dataset.vis); });
+    const x = body.querySelector('[data-visx]'); if (x) x.onclick = () => { V.vis = null; save(); redraw(); };
+    body.querySelectorAll('[data-vmode]').forEach(b => b.onclick = () => { V.vmode = b.dataset.vmode; save(); redraw(); });
+    body.querySelectorAll('[data-vsame]').forEach(b => b.onclick = () => { V.vsame = b.dataset.vsame === '1'; save();
+      if (V.vmode === 'igv') { body.querySelectorAll('[data-vsame]').forEach(o => o.classList.toggle('on', (o.dataset.vsame === '1') === V.vsame)); igvScale(true); } else redraw(); });
+    const slot = body.querySelector('[data-igvslot]');
+    if (slot && V.vis && VI[V.vis]) { igvOpen(slot, V.vis, V.vwhere);
+      body.querySelectorAll('[data-vgo]').forEach(b => b.onclick = () => { V.vwhere = b.dataset.vgo; igvOpen(slot, V.vis, V.vwhere); });
+      body.querySelectorAll('[data-vtrack]').forEach(c => c.onchange = () => { const t = VIS.tracks.find(t => t.key === c.dataset.vtrack); V.vtracks = Object.assign({}, V.vtracks); V.vtracks[t.key] = c.checked; save();
+        IGVBUSY = IGVBUSY.then(() => IGVB && (c.checked ? IGVB.loadTrack(trackCfg(t)) : IGVB.removeTrackByName(t.name))).then(() => igvScale(true)).catch(() => {}); });
+      const lg = body.querySelector('details.dna-lgd'); if (lg) lg.ontoggle = () => { V.vlegend = lg.open; save(); }; } }
+
   function card(g) {
     return '<div class="dna-card"><h4>' + esc(g.gene) + ' <span class="dna-sub">chr' + esc(g.chrom) + ':' + (g.start / 1e6).toFixed(2) + ' Mb (hg19)' + (g.region ? ' · ' + esc(g.region) : '') + '</span></h4>' +
       '<div><b>' + fx(g.ratio) + ' the genome average</b> (' + STATE[g.state] + '): ' + g.tumor_reads.toLocaleString() + ' tumor reads vs ' + g.normal_reads.toLocaleString() + ' normal reads over ' + g.bins + ' captured 1 kb bins.</div>' +
@@ -86,6 +236,8 @@
         : '<div class="dna-none" style="margin-top:6px">No drug targets this gene.</div>') +
       '<div class="dna-sub" style="margin-top:6px">Source: ' + esc(D.sample.source) + ' · ' + esc(D.sample.analysis) + '</div></div>'; }
 
+  const flagSee = f => { if (!VIS) return ''; const ks = []; String(f.title).split(/[^A-Za-z0-9:-]+/).forEach(w => { const k = visKey(w); if (k && !ks.includes(k)) ks.push(k); });
+    return ks.length ? '<div style="margin-top:4px">' + ks.map(k => '<button class="dna-b" data-vis="' + esc(k) + '">See what it looks like: ' + esc(VI[k].title) + '</button>').join(' ') + '</div>' : ''; };
   function draw(id, body) {
     BODY = body;
     let h = '<div class="dna-bar">' +
@@ -94,11 +246,13 @@
         [['group', 'Grouped'], ['ratio', 'By copy number'], ['chrom', 'By chromosome']].map(([k, t]) => '<button class="dna-b' + (V.sort === k ? ' on' : '') + '" data-sort="' + k + '">' + t + '</button>').join('') +
         '<label style="font-size:11px;margin-left:6px"><input type="checkbox" data-od ' + (V.onlyDrugs ? 'checked' : '') + '> only genes with a drug</label>' : '') +
       '<span style="margin-left:auto;color:var(--ink2)">' + esc(D.sample.label) + ' · ' + D.n_genes_measured.toLocaleString() + ' genes measured</span></div>';
-    (D.flags || []).forEach(f => { h += '<div class="dna-card" style="border-left:4px solid var(--hi)"><b>⚑ Flagged: ' + esc(f.title) + '</b> <span class="dna-sub">' + esc(f.date) + ' · flagged by ' + esc(f.by) + '</span><div>' + esc(f.text) + '</div><div class="dna-sub">' + esc(f.source) + '</div></div>'; });
+    (D.flags || []).forEach(f => { h += '<div class="dna-card" style="border-left:4px solid var(--hi)"><b>⚑ Flagged: ' + esc(f.title) + '</b> <span class="dna-sub">' + esc(f.date) + ' · flagged by ' + esc(f.by) + '</span><div>' + esc(f.text) + '</div>' + flagSee(f) + '<div class="dna-sub">' + esc(f.source) + '</div></div>'; });
+    if (VIS && V.vis && VI[V.vis] && V.view !== 'genes') h += visCard(V.vis);
     if (V.view === 'genes') {
       h += '<div class="dna-leg"><span><span class="dna-chip given">✓ drug</span>given (medication records)</span><span><span class="dna-chip">drug</span>' + esc(STAT['approved-here'] || 'approved for this cancer') + ', not in records</span>' +
         '<span><span class="dna-chip other">drug</span>' + esc(STAT['approved-other'] || 'approved elsewhere') + '</span><span><span class="dna-chip inv">drug</span>' + esc(STAT.investigational || 'trials only') + '</span><span><span class="dna-mut">mutation</span>tumor-only mutation found</span></div>';
       const cur = D.genes.find(g => g.gene === V.cur); if (cur) h += card(cur);
+      if (VIS && V.vis && VI[V.vis]) h += visCard(V.vis);
       let gs = D.genes.filter(g => (!V.onlyDrugs || g.drugs.length) && inG(g.gene));
       if (V.genes !== 'all') h += '<div class="dna-sub" style="margin:4px 0">' + (V.genes.length ? 'Showing ' + V.genes.length + ' of ' + ALLG.length + ' genes (ticked in the Library). ' : 'No gene is ticked. Tick genes in the Library, or ') + '<button class="dna-b" data-allg>Show all genes</button></div>';
       const row = g => '<tr class="r' + (g.gene === V.cur ? ' cur' : '') + '" data-gene="' + esc(g.gene) + '"><td><span class="dna-gene">' + esc(g.gene) + '</span>' + (g.mutation ? '<span class="dna-mut" title="' + esc(g.mutation.name + '\n' + g.mutation.reads) + '">mutation</span>' : '') +
@@ -161,7 +315,8 @@
     body.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { V.sort = b.dataset.sort; save(); redraw(); });
     const od = body.querySelector('[data-od]'); if (od) od.onchange = () => { V.onlyDrugs = od.checked; save(); redraw(); };
     const ag = body.querySelector('[data-allg]'); if (ag) ag.onclick = () => { V.genes = 'all'; save(); redraw(); list(); };
-    body.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { V.cur = V.cur === tr.dataset.gene ? null : tr.dataset.gene; save(); redraw(); if (typeof list === 'function') list(); });
+    body.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { V.cur = V.cur === tr.dataset.gene ? null : tr.dataset.gene; if (VIS) V.vis = V.cur ? visKey(V.cur) : null; save(); redraw(); if (typeof list === 'function') list(); });
+    if (VIS) visWire(body);
   }
 
   /* ================= plug into the viewer's hooks ================= */

@@ -1,0 +1,355 @@
+/* Cell sim (its own section at the top of the Library) of the lab viewer (labs.html). Loaded after procedures_view.js by
+   make_lab_view.py, only when local/cellsim/cellsim.json exists (made outside this repo). Everything about the patient (gene
+   copy numbers, findings, drug dates, wording, sources) comes from CELL_DATA, never from this code.
+   Panel:
+     cell:sim = "Cell sim": one tumor cell drawn in 3D as an energy map (2D canvas, no library; brighter = more energy spent).
+                It follows one receptor gene from its copies in the nucleus to the membrane (reading, export, ribosomes, Golgi)
+                and the signal back in (relay chains, cell response). The panel opens with a short row of settings (play,
+                copy-number presets) and an "Expand settings" button; expanded, it adds direction, build-up, copies slider,
+                where the copies sit, drug overlays, show toggles, rough model cards, the seven steps and the gene-group layers,
+                each with what the data shows. The choice is kept in the `cell.view` setting.
+   Data: CELL_DATA = {unit, count, short, copies: {start, max, presets: [{n, label, tag}]}, where_note,
+           overview: {h, items: [text], s}, stages: [{e: [text], s}] (7, in step order), drugs: {ab, adc, tki: text},
+           labels: {key: text}, marks: {trunk: [name], branch: [{n, where}]},
+           layers: {partners|repair|division|stress|marks|other: {t, e: [text], s}}, note}
+   Real = the numbers and wording in CELL_DATA. General biology = the route and the chains (this file). Simulated = where each
+   dot sits, how many dots there are, the receptor count and every energy value. */
+(() => {
+  if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
+  const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', nb: true, oth: true, lb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const save = () => store.set('cell.view', st);
+  const BODIES = new Map();
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+
+  if (!document.getElementById('cellCss')) { const s = document.createElement('style'); s.id = 'cellCss'; s.textContent = `
+.cellsim .stage{position:relative;border-radius:8px;overflow:hidden;background:#04060a;color:#e6edf3}
+.cellsim canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
+.cellsim .hint{position:absolute;left:12px;top:8px;font-size:11px;color:#9aa7b4;pointer-events:none;text-shadow:0 0 3px #000}
+.cellsim .zoom{position:absolute;left:10px;bottom:10px;display:flex;gap:6px}
+.cellsim .stage button{background:rgba(27,36,48,.9);color:#e6edf3;border:1px solid #33415a;border-radius:7px;cursor:pointer;font:inherit}
+.cellsim .zoom button{width:36px;height:36px;font-size:20px;line-height:1;padding:0}
+.cellsim .zoom button.txt{font-size:11px;width:50px}
+.cellsim .bar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:12px;margin:8px 0 0}
+.cellsim .bar .lab{color:var(--muted);min-width:104px}
+.cellsim .bar input[type=range]{flex:1;min-width:140px}
+.cellsim .bar label{display:flex;gap:4px;align-items:center;cursor:pointer}
+.cellsim .bar button{font-size:12px;padding:2px 9px;line-height:19px}
+.cellsim .bar .sp{flex:1}
+.cellsim .full{display:none}.cellsim.open .full{display:block}
+.cellsim .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:10px 0 0}
+.cellsim .cards div{background:var(--bg);border-radius:8px;padding:8px 11px;font-size:12px;color:var(--muted)}
+.cellsim .cards b{display:block;font-size:17px;font-weight:600;color:var(--ink)}
+.cellsim .cols{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:14px;margin-top:12px}
+@media (max-width:760px){.cellsim .cols{grid-template-columns:minmax(0,1fr)}}
+.cellsim .lst{display:flex;flex-direction:column;gap:4px}
+.cellsim .lst button{text-align:left;font-size:12px;padding:4px 9px}
+.cellsim h4{font-size:12px;font-weight:600;margin:10px 0 4px;color:var(--muted)}
+.cellsim .det h3{font-size:15px;font-weight:600;margin:0 0 4px}
+.cellsim .det p,.cellsim .det li{font-size:13px;margin:0 0 5px}
+.cellsim .det ul{margin:0;padding-left:18px}
+.cellsim .src,.cellsim .cnote{font-size:11px;color:var(--muted);word-break:break-word}
+.cellsim .cnote{margin:8px 0 0}`; document.head.appendChild(s); }
+
+  /* ---- the cell's parts: made once, the same for every mount (fixed random seed) ---- */
+  let sd = 11; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  const onS = r => { const u = rnd() * 2 - 1, a = rnd() * 6.283, q = Math.sqrt(1 - u * u); return [r * q * Math.cos(a), r * u, r * q * Math.sin(a)]; };
+  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const sc = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+  const nrm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const MAXC = Math.max(60, C.copies.max || 60), NREC = 1000, NRIBO = 560;
+  const NC = [-0.22, 0, 0], RN = 0.4, G = [0.45, 0.02, 0.08], LYS = [0.18, -0.4, 0.12];
+  const memb = [], nuc = [], rings = [], ribo = [], golgi = [], mito = [], rec = [], genes = [], mrna = [], ves = [], sig = [], endo = [], grb = [], med = [], adc = [], rodA = [], rodB = [];
+  for (let i = 0; i < 1100; i++) memb.push(onS(1));
+  for (let i = 0; i < 240; i++) nuc.push(add(NC, onS(RN)));
+  const a0 = add(NC, [-0.2, -0.22, 0.05]), a1 = add(NC, [0.16, 0.24, 0.02]), b0 = add(NC, [-0.05, -0.25, -0.2]), b1 = add(NC, [-0.2, 0.2, -0.12]);
+  for (let i = 0; i < 16; i++) { rodA.push(mix(a0, a1, i / 15)); rodB.push(mix(b0, b1, i / 15)); }
+  const c0 = add(NC, [0.1, -0.2, -0.18]), c1 = add(NC, [0.26, 0.08, -0.1]), d0 = add(NC, [-0.28, 0.02, 0.2]), d1 = add(NC, [-0.08, 0.2, 0.24]);
+  const brRods = [[], []]; for (let i = 0; i < 9; i++) { brRods[0].push(mix(c0, c1, i / 8)); brRods[1].push(mix(d0, d1, i / 8)); }
+  const brPts = [mix(c0, c1, 0.8), mix(d0, d1, 0.7)];
+  const hsr = mix(a0, a1, 0.62), adir = nrm([a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]]);
+  for (let i = 0; i < MAXC; i++) {
+    let cp, ch;
+    if (i === 0) cp = ch = hsr;
+    else if (i === 1) cp = ch = mix(b0, b1, 0.62);
+    else { cp = add(NC, onS(RN * 0.8 * Math.cbrt(rnd()))); ch = add(hsr, add(sc(adir, (rnd() - 0.5) * 0.26), onS(0.045 * rnd()))); }
+    rings.push({cp, ch, u: onS(1), v: onS(1), ph: rnd() * 6.28});
+  }
+  for (let i = 0; i < NRIBO; i++) ribo.push({p: add(NC, onS(RN + 0.05 + rnd() * 0.2)), q: rnd()});
+  for (let l = 0; l < 5; l++) for (let j = 0; j < 18; j++) { const a = (j / 17 - 0.5); golgi.push([G[0] + l * 0.035 - 0.12 * a * a, G[1] + a * 0.36, G[2] + (rnd() - 0.5) * 0.18]); }
+  while (mito.length < 120) { const c = onS(0.6 + rnd() * 0.28); if (Math.hypot(c[0] - NC[0], c[1] - NC[1], c[2] - NC[2]) < 0.62) continue; const dir = onS(0.03); for (let k = -2; k <= 2; k++) mito.push(add(c, sc(dir, k))); }
+  for (let i = 0; i < NREC; i++) rec.push(onS(1));
+  for (let i = 0; i < 34; i++) genes.push(add(NC, onS(RN * 0.8 * Math.cbrt(rnd()))));
+  for (let i = 0; i < 360; i++) { const d = onS(1); mrna.push({r: i, b: add(NC, sc(d, RN)), c: add(NC, sc(d, RN + 0.08 + rnd() * 0.15)), ph: rnd(), sp: 0.10 + rnd() * 0.06}); }
+  for (let i = 0; i < 180; i++) ves.push({a: ribo[(i * 7) % NRIBO].p, b: golgi[(i * 3) % 90], c: rec[(i * 7) % NREC], ph: rnd(), sp: 0.07 + rnd() * 0.05});
+  for (let i = 0; i < 360; i++) { const a = sc(rec[(i * 5) % NREC], 0.97), c = i % 2 === 0 ? genes[i % 34] : ribo[(i * 11) % NRIBO].p; sig.push({a, b: mix(a, c, 0.55), c, ph: rnd(), sp: 0.12 + rnd() * 0.08}); }
+  for (let i = 0; i < 16; i++) endo.push(mix(G, rec[i * 31], 0.35 + rnd() * 0.4));
+  for (let i = 0; i < 80; i++) grb.push(sc(rec[(i * 5) % NREC], 0.93));
+  for (let i = 0; i < 18; i++) med.push(add(NC, onS(RN * 0.5 * Math.cbrt(rnd()))));
+  for (let i = 0; i < 70; i++) adc.push({a: rec[(i * 13) % NREC], b: add(LYS, onS(0.05)), c: genes[i % 34], ph: rnd(), sp: 0.06 + rnd() * 0.04});
+  const her3 = [], egfr = [], gab = [], spin = [], stress = [], repair = [], tmarks = [], tnf = [], ctcf = [];
+  for (let i = 0; i < NREC; i += 6) her3.push({i, p: sc(nrm(add(rec[i], onS(0.035))), 1.035)});
+  for (let i = 3; i < NREC; i += 40) egfr.push({i, p: sc(nrm(add(rec[i], onS(0.035))), 1.035)});
+  for (let i = 0; i < 70; i++) gab.push(sc(rec[(i * 9) % NREC], 0.895));
+  const P1 = add(NC, [0.04, 0.6, 0]), P2 = add(NC, [0.04, -0.6, 0]);
+  for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283, q = add(NC, [0.27 * Math.cos(a) * (0.4 + 0.6 * rnd()), 0, 0.27 * Math.sin(a) * (0.4 + 0.6 * rnd())]); for (let j = 1; j <= 7; j++) { spin.push(mix(P1, q, j / 7)); spin.push(mix(P2, q, j / 7)); } }
+  for (let i = 0; i < 44; i++) { const a = mito[(i % 24) * 5 + 2], c = add(NC, sc(nrm([a[0] - NC[0], a[1] - NC[1], a[2] - NC[2]]), RN * 0.7)); stress.push({a, b: mix(a, c, 0.5), c, ph: rnd(), sp: 0.09 + rnd() * 0.06}); }
+  const RP = [['atm', add(NC, [0.2, 0.1, 0.22])], ['chek2', add(NC, [0.02, -0.24, 0.2])], ['brca1', add(NC, [-0.26, -0.08, 0.16])], ['top1', add(NC, [0.0, 0.27, 0.12])]];
+  for (const r of RP) for (let k = 0; k < 7; k++) repair.push(add(r[1], onS(0.035 * rnd())));
+  const TR = (C.marks && C.marks.trunk) || [], BR = (C.marks && C.marks.branch) || [];
+  for (const n of TR) { const c = add(NC, onS(RN * 0.62)), d = onS(0.09), rod = []; for (let k = -3; k <= 3; k++) rod.push(add(c, sc(d, k / 3))); tmarks.push({n, p: add(c, sc(d, 0.33)), rod}); }
+  const TNF = [-0.62, -0.42, 0.32], CTC = add(NC, [0.24, -0.1, -0.2]);
+  for (let k = 0; k < 9; k++) { tnf.push(add(TNF, onS(0.05 * rnd()))); ctcf.push(add(CTC, onS(0.04 * rnd()))); }
+  const stops = [[30, 14, 80], [125, 24, 115], [222, 62, 52], [250, 160, 32], [255, 246, 205]];
+  const ramp = h => { h = Math.max(0, Math.min(1, h)) * 4; const i = Math.min(3, Math.floor(h)), t = h - i, a = stops[i], b = stops[i + 1]; return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; };
+  const TEAL = [60, 215, 200], GREEN = [120, 235, 130], BLUE = [130, 190, 255];
+
+  /* ---- general biology (no patient data): the seven steps, the drug mechanisms, the gene-group layers ---- */
+  const STAGES = [
+    ['Gene copies', 'A typical cell has 2 copies of ERBB2, the gene that holds the instructions for the HER2 receptor, one on each chromosome 17. A tumor can end up with many copies, either stacked inside a chromosome or on small loose DNA circles (ecDNA). Every copy is a template that can be read.'],
+    ['Reading and export', 'Each gene copy is read letter by letter into messenger RNA, which leaves the nucleus through pores. Building RNA costs fuel for every letter, and more templates can mean more messages.'],
+    ['Ribosomes build the protein', 'Ribosomes on the rough ER around the nucleus build HER2, 1,255 building blocks long, at roughly 4 units of fuel per block. Making protein is the largest single energy bill in most cells.'],
+    ['Golgi and transport', 'The new receptor is folded, has sugars attached in the Golgi, and rides in small bubbles to the cell surface. Old receptors are pulled back in and recycled or broken down, so the supply line never stops.'],
+    ['Receptors at the membrane', 'HER2 sits in the membrane with one end outside and an enzyme end inside. When receptors are this crowded they pair up and switch on without any outside signal.'],
+    ['Signal relay', 'A switched-on pair passes the message inward along two main chains: PI3K-AKT-mTOR (toward the protein factories) and RAS-MAPK (toward the nucleus). Every hand-off spends a unit of fuel.'],
+    ['Cell response', 'The signals reach the nucleus and the factories: growth genes switch on, the cell makes more of everything and takes in more sugar. This, not the receptor itself, is the large energy cost, and the mitochondria and sugar-burning pathways work harder to pay for it.']];
+  const DRUG = {
+    none: {fire: 1, name: 'None', g: ''},
+    ab: {fire: 0.25, name: 'Trastuzumab + pertuzumab', g: 'Trastuzumab + pertuzumab (teal dots outside the cell): antibodies that sit on the outer part of HER2 and keep receptors from pairing; they also flag the cell for the immune system (not drawn). The gene copies and the factory keep running; the signal dims. How the drugs work is general knowledge; the size of the dimming here is simulated.'},
+    adc: {fire: 0.3, name: 'Enhertu', g: 'Enhertu (trastuzumab deruxtecan): the antibody docks on HER2, the cell pulls it inside, and the attached chemotherapy is cut loose and travels to the DNA in the nucleus (teal dots moving inward). More receptors means more drug carried in. Mechanism is general knowledge; amounts here are simulated.'},
+    tki: {fire: 0.08, name: 'Neratinib', g: 'Neratinib (teal dots just inside the membrane): a pill that enters the cell and blocks the inner, enzyme part of HER2, so the signal is not passed on. Mechanism is general knowledge; the dimming here is simulated.'}};
+  const LAYG = {
+    partners: 'HER2 has no known signal molecule of its own; it works by pairing. Its strongest partner is HER3 (gene ERBB3), the main on-ramp to the PI3K chain. Pertuzumab sits on the spot HER2 uses to pair with HER3. EGFR is another family member HER2 can pair with. GAB1 is a docking protein just under the membrane that collects the signal and passes it to both chains. On the map: lavender dots are HER3, blue dots are EGFR, and the warm dots just under the membrane are GAB1.',
+    repair: 'DNA breaks all the time, and more so under chemotherapy. ATM is the alarm that senses a break, CHEK2 passes the alarm on, TP53 decides whether the cell pauses to repair or dies, and BRCA1 does one kind of accurate repair. TOP1 is the enzyme that unwinds DNA so it can be read and copied; the chemotherapy part of Enhertu traps TOP1 on the DNA, which causes breaks. Turn on Enhertu to see the drug arrive where this crew works.',
+    division: 'To divide, a cell copies all its DNA and then builds a spindle: two poles with fibres that pull the copies apart. AURKA (Aurora A) organizes the poles. Division is among the costliest things a cell does. It is drawn here over the resting cell; in a real division the wall of the nucleus dissolves first.',
+    stress: 'Cells have alarm chains as well as growth chains. MAP3K5 (also called ASK1) senses stress, such as the by-products of burning fuel in the mitochondria, and passes the alarm through MAP2K4 toward the nucleus. The outcome can be repair, a slowdown, or cell death. On the map: dots travelling from the mitochondria to the nucleus.',
+    marks: 'Tumor cells pick up small spelling changes as they divide. Most do nothing to the cell; they work like a family name, showing which cells descend from which. Nothing on hand shows that these changes alter how the cell works, so the map marks where they sit in the DNA and leaves the energy picture unchanged. Blue marks are in about every tumor cell (the trunk); green marks are in part of the tumor (a branch).',
+    other: 'TNFAIP3 (also called A20) is a brake on the NF-kB chain, which handles inflammation signals. CTCFL (also called BORIS) helps organize DNA and is normally active only in the testis; some tumors switch it on.'};
+  const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
+
+  function mount(body, h) {
+    if (body._cellStop) body._cellStop();
+    body.innerHTML = '';
+    const root = el('div', 'cellsim' + (st.open ? ' open' : '')), stage = el('div', 'stage'); stage.style.height = h + 'px';
+    const cv = el('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'A tumor cell in 3D; brighter areas use more energy. Simulated.');
+    const zoomBox = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−'), zre = el('button', 'txt', 'Reset');
+    zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out');
+    zoomBox.append(zin, zout, zre);
+    stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
+    root.appendChild(stage);
+    const ctx = cv.getContext('2d');
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false;
+    const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); };
+    const L = k => !!st.layers[k] && !!LY[k];
+
+    /* short row: always shown */
+    const bar0 = el('div', 'bar'), play = el('button', '', 'Pause');
+    bar0.appendChild(play);
+    const cpBtns = (C.copies.presets || []).map(p => { const b = el('button', '', p.label); b.onclick = () => setCopies(p.n); bar0.appendChild(b); return [p, b]; });
+    bar0.appendChild(el('span', 'sp'));
+    const exp = el('button', '', ''); bar0.appendChild(exp);
+    root.appendChild(bar0);
+    const setOpen = o => { st.open = o; save(); root.classList.toggle('open', o); exp.textContent = o ? 'Fewer settings ▴' : 'Expand settings ▾'; exp.setAttribute('aria-expanded', o); };
+    exp.onclick = () => setOpen(!st.open);
+
+    /* everything else: shown when expanded */
+    const full = el('div', 'full'); root.appendChild(full);
+    const group = (label, opts, get, set) => { const b = el('div', 'bar'); b.appendChild(el('span', 'lab', label)); const bs = opts.map(([v, t]) => { const x = el('button', '', t); x.onclick = () => { set(v); mark(); }; b.appendChild(x); return [v, x]; }); const mark = () => bs.forEach(([v, x]) => x.classList.toggle('on', v === get())); mark(); full.appendChild(b); return b; };
+    group('Direction', [['both', 'Both'], ['out', 'Making HER2 (inside out)'], ['in', 'HER2 signal (outside in)']], () => st.mode, v => { st.mode = v; save(); });
+    const bt = el('div', 'bar'), tls = el('input'); tls.type = 'range'; tls.min = 0; tls.max = 100; tls.step = 1; tls.value = 0; tls.setAttribute('aria-label', 'Build-up');
+    bt.append(el('span', 'lab', 'Build-up'), tls); full.appendChild(bt);
+    const bc = el('div', 'bar'), cpl = el('span', 'lab', ''), cps = el('input'); cps.type = 'range'; cps.min = 2; cps.max = C.copies.max || 60; cps.step = 1; cps.setAttribute('aria-label', 'Gene copies');
+    bc.append(cpl, cps); full.appendChild(bc);
+    const bw = group('Where the copies sit', [['circle', 'Loose DNA circles'], ['chrom', 'Inside chromosome 17']], () => st.where, v => { st.where = v; save(); });
+    if (C.where_note) bw.appendChild(el('span', 'src', C.where_note));
+    const drugcap = el('p', 'cnote');
+    const showDrug = () => { const d = DRUG[st.drug]; drugcap.textContent = st.drug === 'none' ? '' : d.g + (C.drugs && C.drugs[st.drug] ? ' ' + C.drugs[st.drug] : ''); };
+    group('Add a drug', Object.keys(DRUG).map(k => [k, DRUG[k].name]), () => st.drug, v => { st.drug = v; save(); showDrug(); });
+    const bs = el('div', 'bar'); bs.appendChild(el('span', 'lab', 'Show'));
+    for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
+    full.appendChild(bs);
+    const cards = el('div', 'cards'), k1 = el('b'), k2 = el('b'), k3 = el('b');
+    for (const [t, b] of [['Gene copies per tumor cell', k1], ['Receptors on surface (rough, model)', k2], ['Share of protein making (rough, model)', k3]]) { const d = el('div'); d.append(b, t); cards.appendChild(d); }
+    full.append(cards, drugcap);
+    const cols = el('div', 'cols'), left = el('div'), det = el('div', 'det'); cols.append(left, det); full.appendChild(cols);
+    left.appendChild(el('h4', '', 'Steps'));
+    const sl = el('div', 'lst'); left.appendChild(sl);
+    const sb = STAGES.map((s, i) => { const b = el('button', '', (i + 1) + '. ' + s[0]); b.onclick = () => setFocus(i); sl.appendChild(b); return b; });
+    let lb = [];
+    if (LKEYS.length) {
+      left.appendChild(el('h4', '', 'More gene groups (each adds a layer)'));
+      const ll = el('div', 'lst'); left.appendChild(ll);
+      lb = LKEYS.map(k => { const b = el('button', L(k) ? 'on' : '', LY[k].t); b.onclick = () => { const o = !L(k); st.layers[k] = o; save(); b.classList.toggle('on', o); if (o) { focus = -1; sb.forEach(x => x.classList.remove('on')); showLayer(k); endBuild(); } else showDetail(); }; ll.appendChild(b); return b; });
+    }
+    if (C.note) full.appendChild(el('p', 'cnote', C.note));
+    const fill = (title, g, gh, e, eh, s) => {
+      det.replaceChildren(el('h3', '', title));
+      if (g) { det.appendChild(el('h4', '', gh)); det.appendChild(el('p', '', g)); }
+      if (e && e.length) { det.appendChild(el('h4', '', eh)); const ul = el('ul'); e.forEach(x => ul.appendChild(el('li', '', x))); det.appendChild(ul); }
+      if (s) det.appendChild(el('p', 'src', 'Source: ' + s));
+    };
+    const showDetail = () => {
+      if (focus >= 0) { const s = STAGES[focus], d = C.stages[focus] || {}; fill((focus + 1) + '. ' + s[0], s[1], 'What happens (general biology)', d.e, 'In the data', d.s); return; }
+      const o = C.overview || {}; fill(o.h || 'In the data', '', '', o.items, 'Pick a step or a gene group to see what the records show for it', o.s);
+    };
+    const showLayer = k => fill(LY[k].t, LAYG[k], 'What these do (general biology)', LY[k].e, 'In the data', LY[k].s);
+    const endBuild = () => { if (tl < 1) { tl = 1; tls.value = 100; setPlay(false); } };
+    const setFocus = i => { focus = focus === i ? -1 : i; sb.forEach((b, j) => b.classList.toggle('on', j === focus)); if (focus >= 0) endBuild(); showDetail(); };
+    const setPlay = p => { playing = p; play.textContent = p ? 'Pause' : 'Play'; };
+    play.onclick = () => { if (playing) setPlay(false); else { if (tl >= 1) tl = 0; setPlay(true); } };
+    tls.oninput = () => { tl = tls.value / 100; setPlay(false); };
+    const kpi = () => {
+      const n = 20000 * Math.pow(st.copies / 2, 1.6), share = n * 1255 / 1.2e12 * 100, pre = (C.copies.presets || []).find(p => p.n === st.copies);
+      cpl.textContent = 'Gene copies: ' + st.copies; cps.value = st.copies;
+      k1.textContent = st.copies + (pre && pre.tag ? ' (' + pre.tag + ')' : '');
+      k2.textContent = n >= 1e6 ? (n / 1e6).toFixed(1) + ' million' : Math.round(n / 1000) + ' thousand';
+      k3.textContent = share < 0.01 ? 'under 0.01%' : share.toFixed(2) + '%';
+      cpBtns.forEach(([p, b]) => b.classList.toggle('on', p.n === st.copies));
+    };
+    const setCopies = n => { st.copies = Math.max(2, Math.min(MAXC, +n)); save(); kpi(); };
+    cps.oninput = () => setCopies(cps.value);
+    const setZoom = z => { zoom = Math.max(0.5, Math.min(4, z)); };
+    zin.onclick = () => setZoom(zoom * 1.25); zout.onclick = () => setZoom(zoom / 1.25); zre.onclick = () => { zoom = 1; yaw = 0.6; pit = 0.22; };
+    cv.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
+    cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - lx) * 0.008; pit = Math.max(-1.3, Math.min(1.3, pit + (e.clientY - ly) * 0.008)); lx = e.clientX; ly = e.clientY; });
+    const up = () => { drag = false; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.926)); }, {passive: false});
+
+    const proj = p => { const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit); const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, f = 3.2 / (3.2 - z), s = Math.min(H * 0.4, W * 0.36) * zoom; return [W * 0.46 + x * f * s, H * 0.5 - y * f * s, f * zoom * Math.min(1, H / 560 + 0.25)]; };
+    const dot = (p, r, col, a) => { const q = proj(p); ctx.fillStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + a + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.4, r * q[2]), 0, 6.283); ctx.fill(); };
+    const hot = (p, hh, r, a) => { if (a <= 0.01) return; const c = ramp(hh); dot(p, r * 2.7, c, a * 0.16); dot(p, r, c, a * 0.85); };
+    const vis = s => { let v = Math.max(0, Math.min(1, tl * 8.2 - s)); if (st.mode === 'out' && s > 4) v = 0; if (st.mode === 'in' && s < 4) v = 0; if (focus >= 0 && focus !== s) v *= 0.12; return v; };
+    const path = (a, b, c, sp, ph, T) => { const u = (T * sp + ph) % 1; return u < 0.5 ? mix(a, b, u * 2) : mix(b, c, u * 2 - 1); };
+    const ringC = i => mix(rings[i].cp, rings[i].ch, wv);
+    const labels = [
+      ['nucleus', add(NC, [0, RN + 0.03, 0]), () => true],
+      ['ERBB2 copies', () => wv > 0.5 ? add(hsr, [0.03, 0.03, 0]) : NC, () => vis(0) > 0.3],
+      ['chromosome 17', a0, () => true],
+      ['ribosomes on rough ER', add(NC, [-0.1, -RN - 0.2, 0.2]), () => vis(2) > 0.3],
+      ['Golgi', add(G, [0.05, 0.24, 0]), () => vis(3) > 0.3],
+      ['HER2 receptors', [0.25, 0.99, 0.2], () => vis(4) > 0.3],
+      ['PI3K → AKT → mTOR', [0.5, -0.55, 0.3], () => vis(5) > 0.3],
+      ['RAS → MAPK', [-0.75, 0.5, 0.2], () => vis(5) > 0.3],
+      ['mitochondria (fuel)', [0.3, -0.2, -0.85], () => true],
+      [LB.nb_nuc, add(NC, [0.05, -0.12, 0.1]), () => st.nb && vis(1) > 0.3],
+      [LB.nb_golgi, add(G, [0.1, -0.24, 0]), () => st.nb && vis(3) > 0.3],
+      [LB.nb_endo, [0.7, 0.35, 0.3], () => st.nb && vis(3) > 0.3],
+      [LB.nb_relay, [0.1, -0.9, 0.25], () => st.nb && vis(5) > 0.3],
+      [LB.ecad, [-0.55, -0.83, 0.1], () => st.oth && vis(4) > 0.3],
+      [LB.nf1, [-0.6, 0.36, 0.12], () => st.oth && vis(5) > 0.3],
+      [LB.pten, [0.42, -0.38, 0.25], () => st.oth && vis(5) > 0.3],
+      [LB.tp53, add(NC, [-0.18, 0.14, -0.05]), () => st.oth && vis(6) > 0.3],
+      [LB.growth, add(NC, [0.12, 0.16, 0.1]), () => st.oth && vis(6) > 0.3],
+      [LB.her3, [0.62, 0.83, 0.1], () => L('partners')], [LB.egfr, [-0.3, 0.99, 0.1], () => L('partners')], [LB.gab1, [0.75, -0.5, 0.1], () => L('partners')],
+      ...RP.map(r => [LB[r[0]], r[1], () => L('repair')]),
+      [LB.aurka, P1, () => L('division')],
+      [LB.map3k5, [0.5, 0.42, -0.55], () => L('stress')], [LB.map2k4, add(NC, [0.3, 0.3, -0.25]), () => L('stress')],
+      ...tmarks.map(t => [t.n + ' · trunk', t.p, () => L('marks')]),
+      ...BR.slice(0, 2).map((b, i) => [b.n + ' · branch' + (b.where ? ' (' + b.where + ')' : ''), brPts[i], () => L('marks')]),
+      [LB.tnfaip3, TNF, () => L('other')], [LB.ctcfl, CTC, () => L('other')],
+      ['lysosome: drug cut loose', LYS, () => st.drug === 'adc']
+    ].filter(l => l[0]);
+
+    function frame(now) {
+      if (dead) return;
+      if (!body.isConnected || !root.isConnected) { dead = true; return; }
+      requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; const T = now / 1000;
+      if (!vis0 || document.hidden) return;
+      if (cv.clientWidth !== W || cv.clientHeight !== H) size();
+      if (!drag) yaw += dt * 0.1;
+      wv += ((st.where === 'chrom' ? 1 : 0) - wv) * Math.min(1, dt * 3);
+      if (playing) { tl += dt / 18; if (tl >= 1) { tl = 1; setPlay(false); } tls.value = Math.round(tl * 100); }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'lighter';
+      const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), fire = DRUG[drug].fire, resp = 0.35 + 0.65 * fire;
+      for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
+      for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
+      for (const p of rodA) dot(p, 2.2, [95, 85, 150], 0.5);
+      for (const p of rodB) dot(p, 2.2, [95, 85, 150], 0.5);
+      let v = vis(0); const rr = 0.034 - 0.016 * wv;
+      for (let i = 0; i < copies; i++) { const r = rings[i], c = ringC(i); for (let k = 0; k < 8; k++) { const a = k * 0.785 + T * 0.4 + r.ph; hot(add(c, add(sc(r.u, rr * Math.cos(a)), sc(r.v, rr * Math.sin(a)))), 0.3 + 0.2 * f, 1.5, v); } }
+      v = vis(1);
+      for (let i = 0; i < copies; i++) { const r = rings[i], c = ringC(i), a = T * 3 + r.ph; hot(add(c, add(sc(r.u, rr * Math.cos(a)), sc(r.v, rr * Math.sin(a)))), 0.55 + 0.4 * f, 2.2, v); }
+      const nm = Math.min(360, Math.round(copies * (st.nb ? 6 : 4)));
+      for (let i = 0; i < nm; i++) { const m = mrna[i]; hot(path(ringC(m.r % copies), m.b, m.c, m.sp, m.ph, T), 0.38, 1.5, v); }
+      if (st.nb) for (const p of med) hot(p, 0.35 + 0.3 * f, 1.8, v);
+      v = vis(2);
+      for (const r of ribo) { if (r.q < 0.08 + f * 0.62 * (0.6 + 0.4 * resp)) hot(r.p, 0.6 + 0.38 * f + 0.06 * Math.sin(T * 5 + r.q * 40), 1.8, v); else dot(r.p, 1.1, [60, 50, 95], 0.4); }
+      v = vis(3);
+      for (const p of golgi) hot(p, 0.3 + 0.42 * f + (st.nb ? 0.08 : 0), 1.7, v);
+      for (let i = 0; i < Math.min(180, copies * 3); i++) { const m = ves[i]; hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.5, 2.1, v); }
+      if (st.nb) for (const p of endo) hot(p, 0.25 + 0.4 * f, 2.6, v);
+      v = vis(4); const nrec = Math.min(NREC, 40 + copies * 16), thr = 1 - (0.015 + 0.45 * f) * fire;
+      for (let i = 0; i < nrec; i++) { const fr = Math.sin(T * 2.2 + i * 1.7) > thr; dot(rec[i], 1.0, [110, 100, 150], 0.5 * v); hot(sc(rec[i], 1.035), fr ? 1 : 0.34, fr ? 2.4 : 1.4, v); }
+      if (drug === 'ab' || drug === 'adc') for (let i = 0; i < nrec; i++) if (i % 10 < 7) dot(sc(rec[i], 1.085), 1.5, TEAL, 0.75);
+      if (drug === 'tki') for (let i = 0; i < nrec; i++) if (i % 10 < 8) dot(sc(rec[i], 0.955), 1.4, TEAL, 0.75);
+      if (drug === 'adc') { for (let i = 0; i < Math.min(70, 10 + copies * 2); i++) { const m = adc[i]; dot(path(m.a, m.b, m.c, m.sp, m.ph, T), 2.2, TEAL, 0.85); } for (let i = 0; i < 34; i += 2) dot(genes[i], 2.4, TEAL, 0.4 + 0.3 * Math.sin(T * 2 + i)); for (const k of [-1, 0, 1]) dot(add(LYS, [k * 0.03, 0, 0]), 4, [40, 120, 115], 0.6); }
+      v = vis(5);
+      for (let i = 0; i < Math.min(360, Math.round(copies * 6 * fire)); i++) { const m = sig[i]; hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.72, 1.8, v); }
+      if (st.nb) for (let i = 0; i < Math.min(80, copies * 2); i++) hot(grb[i], 0.3 + 0.4 * f * fire, 1.6, v);
+      v = vis(6);
+      for (const p of genes) hot(p, (0.3 + 0.62 * f) * resp + 0.05 * Math.sin(T * 3 + p[0] * 30), 2.3, v);
+      if (L('partners')) { for (const x of her3) if (x.i < nrec) dot(x.p, 1.7, [175, 150, 255], 0.85); for (const x of egfr) if (x.i < nrec) dot(x.p, 1.9, [110, 170, 255], 0.9); for (let i = 0; i < Math.min(70, 10 + copies * 2); i++) hot(gab[i], 0.35 + 0.35 * f * fire, 1.8, 1); }
+      if (L('repair')) for (const p of repair) hot(p, drug === 'adc' ? 0.42 + 0.12 * Math.sin(T * 4 + p[0] * 50) : 0.22, 1.7, 1);
+      if (L('division')) { for (let i = 0; i < spin.length; i++) hot(spin[i], 0.72 + 0.2 * Math.sin(T * 4 - i * 0.5), 1.5, 0.9); hot(P1, 1, 4.5, 1); hot(P2, 1, 4.5, 1); }
+      if (L('stress')) for (const m of stress) hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.58, 1.8, 1);
+      if (L('marks')) {
+        const pu = 3.2 + 0.7 * Math.sin(T * 3);
+        for (const t of tmarks) { for (const p of t.rod) dot(p, 1.8, [95, 85, 150], 0.5); dot(t.p, pu, BLUE, 0.9); dot(t.p, pu * 2.6, BLUE, 0.15); }
+        BR.slice(0, 2).forEach((b, i) => { for (const p of brRods[i]) dot(p, 2, [95, 85, 150], 0.5); dot(brPts[i], pu, GREEN, 0.9); dot(brPts[i], pu * 2.6, GREEN, 0.15); });
+      }
+      if (L('other')) { for (const p of tnf) hot(p, 0.5, 1.8, 1); for (const p of ctcf) hot(p, 0.5, 1.8, 1); }
+      const mv = Math.min(1, tl * 1.5) * (focus >= 0 && focus !== 6 ? 0.3 : 1);
+      for (const p of mito) hot(p, 0.22 + 0.45 * f * tl * resp, 1.3, mv * 0.8);
+      ctx.globalCompositeOperation = 'source-over';
+      if (st.lb) {
+        ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        for (const l of labels) { if (!l[2]()) continue; const p = typeof l[1] === 'function' ? l[1]() : l[1], q = proj(p), tw = ctx.measureText(l[0]).width, tx = (q[0] + tw + 14 > W - 56) ? q[0] - tw - 10 : q[0] + 8; ctx.fillStyle = 'rgba(4,6,10,0.55)'; ctx.fillRect(tx - 3, q[1] - 9, tw + 6, 18); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText(l[0], tx, q[1]); ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); }
+      }
+      const bx = W - 30, by = 44, bh = Math.max(60, H - 120);
+      for (let i = 0; i < 60; i++) { const c = ramp(1 - i / 59); ctx.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'; ctx.fillRect(bx, by + i * bh / 60, 12, bh / 60 + 1); }
+      ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText('more energy', W - 10, by - 12); ctx.fillText('less', W - 10, by + bh + 12); ctx.fillText('relative scale, simulated', W - 10, by + bh + 27);
+      if (drug !== 'none') { ctx.fillStyle = 'rgb(60,215,200)'; ctx.fillRect(W - 100, by + bh + 38, 9, 9); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText('= the drug', W - 10, by + bh + 43); }
+    }
+    body.appendChild(root);
+    body._cellStop = () => { dead = true; };
+    setOpen(!!st.open); kpi(); showDrug(); showDetail(); size();
+    if (window.IntersectionObserver) new IntersectionObserver(es => { vis0 = es[es.length - 1].isIntersecting; }).observe(stage);
+    requestAnimationFrame(frame);
+  }
+
+  /* ================= plug into the viewer's hooks ================= */
+  const o = {isId: MRD.isId, title: MRD.title, unit: MRD.unit, h0: MRD.h0, panel: MRD.panel, refresh: MRD.refresh, section: MRD.section};
+  const mine = id => id === ID, H0 = 440;
+  MRD.isId = id => mine(id) || o.isId(id);
+  MRD.title = id => mine(id) ? TITLE : o.title(id);
+  MRD.unit = id => mine(id) ? (C.unit || '') : o.unit(id);
+  MRD.h0 = id => mine(id) ? H0 : o.h0(id);
+  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); mount(body, hOf(id, H0)); };
+  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) mount(b, hOf(id, H0)); };
+
+  /* Library: its own section, "Cell sim", first in the list */
+  MRD.section = (elx, q) => {
+    o.section(elx, q);
+    if (q && !'cell sim simulation 3d energy map her2 erbb2 receptor gene copies nucleus ribosome golgi membrane signal pathway mitochondria ecdna'.includes(q)) return;
+    const SEC = section(elx, 'cellsim', TITLE, C.count || '', false, 'sec', q);
+    const first = [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC);
+    if (first) elx.insertBefore(SEC, first);
+    panelBtns(SEC, 'Cell sim panel', 'grp:cellsim', [ID], TITLE);
+    const d = document.createElement('div'); d.className = 't';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID); cb.setAttribute('aria-label', 'Show ' + TITLE);
+    cb.onclick = e => { e.stopPropagation(); setLabSel([ID], cb.checked); };
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = TITLE; nm.title = C.short || 'One tumor cell in 3D as an energy map';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = C.count || '';
+    const only = onlyBtn('Show only ' + TITLE + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], TITLE), soloLab && soloLab.key === 'id:' + ID);   // shows on hover, like the imaging rows
+    d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
+    SEC.appendChild(d);
+  };
+
+  const saved = store.get('selected', []);
+  if (saved.some(mine)) { sel = saved.filter(id => BYID[id] || MRD.isId(id)); }
+  updateBar(); list(); render();
+})();

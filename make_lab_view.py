@@ -1443,6 +1443,13 @@ if os.path.exists(img_json):
     if os.path.exists(ct_json):
         imgjs += ("\nconst CT_DATA=" + open(ct_json).read().strip().replace("</", "<\\/") + ";\n"
                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ct_view.js")).read())
+    # Radiation treatment (its own Library section after Imaging; rt_beam_view.js, after ct_view.js): only if local/imaging/rt/rt.json exists
+    # (made outside this repo from a DICOM-RT export: the list of plans; each plan's surfaces and leaf positions are in
+    # local/imaging/rt/<key>.rtplan.json, fetched by the panel when it opens)
+    rt_json = os.path.join(os.path.dirname(out), "imaging", "rt", "rt.json")
+    if os.path.exists(rt_json):
+        imgjs += ("\nconst RT_DATA=" + open(rt_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rt_beam_view.js")).read())
 # Procedures (Library → Procedures): only if local/procedures/procedures.json exists. It is made outside this repo
 # (procedures, devices, hospital stays, visits, radiation fractions, with their sources); drawn by procedures_view.js.
 proc_json = os.path.join(os.path.dirname(out), "procedures", "procedures.json")

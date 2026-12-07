@@ -38,9 +38,9 @@
 .rtb .stage button{background:rgba(27,36,48,.9);color:#e6edf3;border:1px solid #33415a;border-radius:7px;cursor:pointer;font:inherit}
 .rtb .zoom button{width:40px;height:40px;font-size:22px;line-height:1;padding:0}
 .rtb .zoom button.txt{font-size:11px}
-.rtb .bev{position:absolute;left:10px;bottom:10px;width:min(240px,44%);aspect-ratio:1;border:1px solid #33415a;border-radius:8px;overflow:hidden}
+.rtb .bev{position:absolute;left:10px;bottom:10px;width:min(180px,34%);aspect-ratio:1;border:1px solid #33415a;border-radius:8px;overflow:hidden}
 .rtb .bev canvas{display:block;width:100%;height:100%}
-.rtb .bev span{position:absolute;left:8px;top:5px;font-size:11px;pointer-events:none;text-shadow:0 0 3px #000}
+.rtb .bev span{position:absolute;left:7px;top:5px;right:36px;font-size:10px;line-height:1.2;pointer-events:none;text-shadow:0 0 3px #000}
 .rtb .bev button{position:absolute;right:4px;top:4px;width:30px;height:26px;padding:0;font-size:18px;line-height:1}
 .rtb .bevshow{position:absolute;left:10px;bottom:10px;font-size:12px;padding:5px 10px}
 .rtb .msg{position:absolute;left:0;right:0;top:45%;text-align:center;font-size:13px;color:#b8c4d0}
@@ -182,6 +182,7 @@ void main(){float d=abs(normalize(vn).z);
         bc.strokeStyle = '#6cb6ff'; bc.lineWidth = 1.5; bc.setLineDash([7, 6]); bc.strokeRect(fx(s.jx[0]), fy(s.jy[1]), (s.jx[1] - s.jx[0]) * BS, (s.jy[1] - s.jy[0]) * BS); bc.setLineDash([]);
         bc.strokeStyle = '#e6edf3'; bc.lineWidth = 2; bc.beginPath(); bc.moveTo(18, BW - 18); bc.lineTo(18 + 10 * BS, BW - 18); bc.stroke(); bc.fillStyle = '#e6edf3'; bc.font = '18px system-ui'; bc.fillText('1 cm', 22, BW - 26); }
 
+      let shiftX = 0;
       function render() {
         const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.max(2, cv.clientWidth * dpr | 0), h = Math.max(2, cv.clientHeight * dpr | 0); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         gl.viewport(0, 0, w, h); gl.clearColor(.015, .022, .035, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -191,7 +192,11 @@ void main(){float d=abs(normalize(vn).z);
           const u = [sx[1] * f[2] - sx[2] * f[1], sx[2] * f[0] - sx[0] * f[2], sx[0] * f[1] - sx[1] * f[0]];
           V = new Float32Array([sx[0], u[0], -f[0], 0, sx[1], u[1], -f[1], 0, sx[2], u[2], -f[2], 0, -(sx[0] * ex[0] + sx[1] * ex[1] + sx[2] * ex[2]), -(u[0] * ex[0] + u[1] * ex[1] + u[2] * ex[2]), f[0] * ex[0] + f[1] * ex[1] + f[2] * ex[2], 1]); }
         else V = mul(tr(0, 0, -dist), mul(rx(pitch), mul(ry(yaw), tr(0, -15, -35))));
-        gl.uniformMatrix4fv(U.mvp, false, mul(persp(32 * RAD, w / h, follow ? 10 : 50, 4000), V)); gl.uniformMatrix3fv(U.nm, false, new Float32Array([V[0], V[1], V[2], V[4], V[5], V[6], V[8], V[9], V[10]]));
+        // keep the head clear of the leaf picture: on a narrow panel the whole scene slides to the right by just enough
+        const cw = cv.clientWidth || 1, bw = st.bev ? bevBox.offsetWidth : 0, want = bw ? Math.min(.22 * cw, Math.max(0, bw + 24 - (cw / 2 - .32 * cv.clientHeight))) * 2 / cw : 0;
+        shiftX += (want - shiftX) * .15; if (Math.abs(want - shiftX) < .001) shiftX = want;
+        const P = persp(32 * RAD, w / h, follow ? 10 : 50, 4000); P[8] = -shiftX;
+        gl.uniformMatrix4fv(U.mvp, false, mul(P, V)); gl.uniformMatrix3fv(U.nm, false, new Float32Array([V[0], V[1], V[2], V[4], V[5], V[6], V[8], V[9], V[10]]));
         gl.uniform1f(U.prog, b.off + p + .5);
         gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
         if (st.org) { setU([.45, .7, 1, 1], 0); drawMesh(G.eyes); drawMesh(G.eyes2); setU([.4, .9, .5, 1], 0); drawMesh(G.optic); drawMesh(G.optic2); drawMesh(G.optic3); setU([.75, .5, .95, 1], 0); drawMesh(G.stem); }

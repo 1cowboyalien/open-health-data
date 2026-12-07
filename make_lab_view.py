@@ -314,7 +314,7 @@ body.nolib .wrap{grid-template-columns:minmax(0,1fr)}body.nolib aside{display:no
 <aside><h1>Library</h1><div class="sub" id="meta"></div>
 <input type="search" id="q" placeholder="Filter the Library" aria-label="Filter the Library">
 <div class="sub">Labs: click a name to view it, tick boxes to compare several. Medications: tick the ones to show in the Treatment panel.</div>
-<div class="sidectl"><button id="collapseAll" title="Close every section and group">Collapse all</button><button id="expandAll" title="Open every section and group">Expand all</button></div>
+<div class="sidectl"><button id="collapseAll" title="Close every section and group">Collapse all</button><button id="expandAll" title="Open every section and group">Expand all</button><button id="uncheckAll" title="Untick everything in the Library: every chart, panel and medication">Uncheck all</button></div>
 <div id="list"></div></aside>
 <main>
 <div class="navpin">
@@ -1378,7 +1378,12 @@ $('txUp').onclick=()=>moveTx(-1);$('txDown').onclick=()=>moveTx(1);$('detUp').on
 $('detMin').onclick=()=>setMin('__det',!isMin('__det'));MINALL.onclick=()=>setAllMin(true);MAXALL.onclick=()=>setAllMin(false);CLOSEALL.onclick=closeAll;$('kfClose').onclick=()=>setClosed('kf',true);$('txClose').onclick=()=>setClosed('tx',true);$('detClose').onclick=()=>setClosed('det',true);$('txTop').onclick=()=>moveTx('top');$('txBottom').onclick=()=>moveTx('bottom');$('detTop').onclick=()=>moveStage('__det','top');$('detBottom').onclick=()=>moveStage('__det','bottom');
 $('kfUp').onclick=()=>moveKf(-1);$('kfDown').onclick=()=>moveKf(1);$('kfTop').onclick=()=>moveKf('top');$('kfBottom').onclick=()=>moveKf('bottom');
 $('kfLess').onclick=()=>kfResize(-25);$('kfMore').onclick=()=>kfResize(25);$('kfFold').onclick=kfFold;
-$('collapseAll').onclick=()=>setAllOpen(false);$('expandAll').onclick=()=>setAllOpen(true);
+$('collapseAll').onclick=()=>setAllOpen(false);
+$('uncheckAll').onclick=()=>{if(soloLab)endSoloLab();sel=[];store.set('selected',sel);   // an "only" in force is ended first, so its earlier selection does not come back later
+ if(typeof setMedSel==='function'&&typeof txSel!=='undefined'&&txSel.length)setMedSel(txSel.slice(),false);updateBar();list();render();
+ /* whatever is still ticked (timeline marks, items inside a panel): untick each through its own switch; a part-ticked group box is left alone, since a click would tick the whole group */
+ const left=()=>[...$('list').querySelectorAll('input[type=checkbox]')].filter(c=>c.checked&&!c.indeterminate);
+ for(let i=0,n=left().length;n&&i<600;i++){left()[0].click();const m=left().length;if(m>=n)break;n=m}};$('expandAll').onclick=()=>setAllOpen(true);
 txInit();
 const LT=D.tests.filter(t=>t.kind!=='vital'),VT=D.tests.filter(t=>t.kind==='vital');
 $('meta').textContent=LT.length+' numeric tests · '+LT.reduce((a,t)=>a+t.n,0)+' results'+(VT.length?' · '+VT.reduce((a,t)=>a+t.n,0)+' vitals':'')+(TX.length?' · '+medGroups().reduce((a,g)=>a+g.drugs.length,0)+' medications':'');

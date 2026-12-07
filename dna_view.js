@@ -105,7 +105,15 @@
        tracks:[{key,name,type:'alignment'|'wig'|'annotation',file,color,on,height}]}. Sample and laboratory names come from the data. ---- */
   const VIS = D.visuals || null, VI = VIS ? VIS.items || {} : {}, VMAP = {};
   Object.keys(VI).forEach(k => { VMAP[k.toLowerCase()] = k; (VI[k].match || []).forEach(m => { VMAP[String(m).toLowerCase()] = k; }); });
-  const visKey = t => { if (!VIS || t == null) return null; t = String(t).trim().toLowerCase(); if (VMAP[t]) return VMAP[t]; const m = /^[a-z0-9:.-]+/.exec(t); return (m && VMAP[m[0]]) || null; };
+  /* a cell's text -> an item: the whole text, else its first two words, else its first word */
+  const visKey = t => { if (!VIS || t == null) return null; t = String(t).trim().toLowerCase(); if (VMAP[t]) return VMAP[t];
+    const w = t.split(/[\s,;()]+/).filter(Boolean); if (w.length > 1 && VMAP[w[0] + ' ' + w[1]]) return VMAP[w[0] + ' ' + w[1]];
+    const m = /^[a-z0-9:.-]+/.exec(t); return (m && VMAP[m[0]]) || null; };
+  /* a table row -> the items it names: the first two cells read together (a gene and its change), else the first cell; then any further Gene or Marker column */
+  const NAMECOL = c => /^(gene|marker)$/i.test(String(c).trim());
+  const rowKeys = (cells, heads) => { const ks = [], put = (i, k) => { if (k && !ks.some(x => x[1] === k)) ks.push([i, k]); };
+    put(0, (cells.length > 1 && VMAP[(cells[0] + ' ' + cells[1]).trim().toLowerCase()]) || visKey(cells[0]));
+    heads.forEach((c, i) => { if (i && NAMECOL(c)) put(i, visKey(cells[i])); }); return ks; };
   const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Read depth across the gene', igv: 'Explore in IGV'};
   const VCAP = {
     copy: 'Each dot compares the tumor\'s read depth with its own normal sample, and then with the average for the whole genome: 1× is average, 2× is twice as many reads as average. Top: the whole chromosome. Bottom: the stretch around the gene, enlarged. Depth is not the same as copies per cell, which also depends on how much of the sample was tumor. The two colours are two laboratories\' reads.',
@@ -236,9 +244,10 @@
     }).then(() => igvScale(true)).catch(e => { IGVEL.textContent = 'The genome browser could not start: ' + (e && e.message || e); }); }
   function visWire(body) {
     const showVis = k => { V.vis = k; V.visOff = false; save(); redraw(); const c = body.querySelector('.dna-vis'); if (c) c.scrollIntoView({block: 'nearest'}); };
-    body.querySelectorAll('.dna-t').forEach(T => { const cols = [0]; T.querySelectorAll('thead th').forEach((th, i) => { if (i && th.textContent.trim() === 'Gene') cols.push(i); });
+    body.querySelectorAll('.dna-t').forEach(T => { const heads = [...T.querySelectorAll('thead th')].map(th => th.textContent);
       T.querySelectorAll('tbody tr').forEach(tr => { if (tr.classList.contains('g') || tr.classList.contains('r')) return;
-        cols.forEach(i => { const td = tr.children[i], k = td && visKey(td.textContent); if (!k) return;
+        const cellText0 = td => { const d = td.querySelector('details.dna-cell'); return d ? d.lastChild.textContent : td.textContent; };
+        rowKeys([...tr.children].map(cellText0), heads).forEach(([i, k]) => { const td = tr.children[i];
           const el = td.querySelector('.dna-gene') || td; el.classList.add('dna-see'); el.title = 'See what this looks like in the reads'; el.onclick = () => showVis(k); }); }); });
     body.querySelectorAll('[data-vis]').forEach(b => b.onclick = e => { e.stopPropagation(); showVis(b.dataset.vis); });
     const x = body.querySelector('[data-visx]'); if (x) x.onclick = () => { V.vis = null; V.visOff = true; save(); redraw(); };
@@ -265,8 +274,7 @@
 
   const flagSee = f => { if (!VIS) return ''; const ks = []; String(f.title).split(/[^A-Za-z0-9:-]+/).forEach(w => { const k = visKey(w); if (k && !ks.includes(k)) ks.push(k); });
     return ks.map(k => '<button class="dna-b" data-vis="' + esc(k) + '" title="See what it looks like in the reads">See ' + esc(VI[k].title) + '</button>').join(''); };
-  const viewKeys = X => { const ks = []; if (!VIS) return ks; (X.tables || []).forEach(T => { const cols = [0]; T.columns.forEach((c, i) => { if (i && String(c).trim() === 'Gene') cols.push(i); });
-    T.rows.forEach(r => cols.forEach(i => { const c = r[i], k = visKey(c && typeof c === 'object' ? c.chip : c); if (k && !ks.includes(k)) ks.push(k); })); }); return ks; };
+  const viewKeys = X => { const ks = []; if (!VIS) return ks; (X.tables || []).forEach(T => T.rows.forEach(r => rowKeys(r.map(c => c && typeof c === 'object' ? c.chip : c == null ? '' : String(c)), T.columns).forEach(([i, k]) => { if (!ks.includes(k)) ks.push(k); }))); return ks; };
   function draw(id, body) {
     BODY = body;
     let h = '<div class="dna-bar">' +

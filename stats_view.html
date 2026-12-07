@@ -191,7 +191,7 @@ const FEAT = {
   'click:mCompare': 'Switched to Compare', 'click:mSingle': 'Switched to Single', 'click:libBtn': 'Library shown/hidden',
   'click:mAdd': 'Added a keyframe', 'click:txAdd': 'Treatment: add', 'click:txHide': 'Treatment timeline shown/hidden',
   'click:hlOn': 'Half-life curves on/off', 'click:msList': 'Milestones list', 'click:collapseAll': 'Collapse all',
-  'click:expandAll': 'Expand all', 'click:roleBtn': 'View/Edit switch', 'click:saveRange': 'Saved a time range',
+  'click:expandAll': 'Expand all', 'click:uncheckAll': 'Uncheck all', 'click:roleBtn': 'View/Edit switch', 'click:saveRange': 'Saved a time range',
   'click:wPrev': 'Window back', 'click:wNext': 'Window forward', 'click:wIn': 'Zoom in', 'click:wOut': 'Zoom out',
 };
 const featName = k => FEAT[k] || (k.startsWith('click:window-') ? 'Time window: ' + ({ all: 'whole record', brk: 'since May 2023' }[k.slice(13)] || k.slice(13) + ' months') : k.startsWith('click:in-') ? 'Clicked inside ' + k.slice(9) : k);

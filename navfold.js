@@ -61,11 +61,11 @@
   document.getElementById('nfLib').onclick = () => { const b = document.getElementById('libBtn'); if (b) b.click(); libLabel(); };
   function libLabel() {
     const l = document.getElementById('nfLib');
-    l.style.display = side() ? '' : 'none';
+    l.style.display = phone() ? '' : 'none';
     l.textContent = document.body.classList.contains('nolib') ? '☰ Library' : '◧ Hide Library';
   }
   foldBtn.onclick = () => set(true, true);
-  narrow.addEventListener('change', () => set(want(), false));
+  narrow.addEventListener('change', () => { set(want(), false); libLabel(); });
   new MutationObserver(() => { set(want(), false); libLabel(); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   libLabel();

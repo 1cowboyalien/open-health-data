@@ -5,6 +5,10 @@
 // - What counts as a note: a .sub / .note / p block, or one whose class names a key, note, foot or intro (.legend, .dna-leg, .cst-note, .dna-foot, .dec-intro…) inside the panel (not its title bar), at least
 //   NOTE_MIN characters long (keys of any length), with no inputs, charts, pictures or tables inside it;
 //   never the slice viewer's live readouts (KEEP; add class nfKeep to keep any other block).
+//   MORE lists explanation blocks that the rules above miss (found by a panel-by-panel check, 2026-12-07): the
+//   "drag to turn" hints on the 3D pictures, the method caution on the swelling panel, the picture captions on the
+//   radiation room view, and the lesson text beside the pathology photos. They hide whatever their length. Give a
+//   new block class nfHide to add it without editing this file.
 // - Remembered per browser in localStorage 'notefold' ({panel key: true = hidden}; 'all' = choice for panels not yet
 //   set). Not part of the Start view, so a new visitor always sees the explanations first.
 // Panels redraw themselves often, so a MutationObserver re-marks the notes after each redraw.
@@ -26,16 +30,21 @@
   const narrow = window.matchMedia('(max-width:760px)');
   const hidden = k => k in st ? !!st[k] : 'all' in st ? !!st.all : narrow.matches;
   const KEYS = '.legend, .txlegend, [class*="-leg"]';   // colour keys: hidden whatever their length (e.g. .dna-leg, .cst-leg)
+  const MORE = '.nfHide, .hint, .msw-warn, .rtb figcaption, .pth-lesson, .pth-look, .pth-li .tx, .pth-ex .tx';
   const KEEP = '.nvread, .nvside, .nfKeep';   // live readouts (the slice viewer's pointer and scan line) are data, not notes
   const blocked = 'input,select,textarea,canvas,img,video,table';
 
   function notes(p) {
     const out = [];
-    p.querySelectorAll('.sub, .note, p, ' + KEYS + ', [class*="-note"], [class*="-foot"], [class*="-intro"]').forEach(el => {
+    p.querySelectorAll('.sub, .note, p, ' + KEYS + ', ' + MORE + ', [class*="-note"], [class*="-foot"], [class*="-intro"]').forEach(el => {
+      const more = el.matches(MORE);
+      // a "what to look for" list sits in a box with its own heading: take the box, so no heading is left behind
+      if (el.matches('.pth-look') && el.parentElement.children.length === 2 && el.previousElementSibling && el.previousElementSibling.tagName === 'B') el = el.parentElement;
       if (el.closest(HEADS) || el.closest('td, th, tr, button, .calpop, .skintip, ' + KEEP) || el.parentElement.closest('.nfNote')) return;
       const isKey = el.matches(KEYS);
       if (el.querySelector(isKey ? 'input,select,textarea,canvas' : blocked)) return;
-      if (!isKey && el.textContent.trim().length < NOTE_MIN) return;
+      if (!isKey && !more && el.textContent.trim().length < NOTE_MIN) return;
+      if (more && !el.textContent.trim()) return;
       out.push(el);
     });
     return out;

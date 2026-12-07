@@ -5,6 +5,9 @@
 // (an illustration: a 3D lattice pulled toward each lesion by its size); dragging only turns the head (the turning starts again, easing in, 4 s after letting go).
 // Shown on phones (760 px and under) when the page opens without a #link; ?phone=1 shows it on any screen, ?phone=0 never.
 // The same 3D timelapse is also a panel, Library → Imaging → Brain MRI → 3D timelapse (imaging_view.js calls Brain3D.mount; no cards there).
+// In the panel only: the shared Projection switch (projection_dates.js) sits with the layer buttons. On = after the latest scan the
+// playhead carries on to the last projected date and each lesion grows or shrinks to its projected size (IMG_DATA.growth.projection,
+// the scenario picked in the Slice viewer), labelled projected; the chart gets the dashed projected lines and the amber dates.
 // The 3D model is local/phone/model.json (make_phone_model.py; face cut away), served by serve_viewer.py at /phone/model.json.
 // three.js comes from cdnjs, like Chart.js; no data is sent anywhere. Radiation dates come from IMG_DATA.dose (brain courses only).
 (function () {
@@ -33,6 +36,8 @@
 .phx .layers{flex:none;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;padding:4px 10px 0}.phx .layers::-webkit-scrollbar{display:none}
 .phx .layers button{flex:none;font-size:10.5px;padding:2px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#aab3c2}
 .phx .layers button.on{border-color:#4d8dff;background:rgba(77,141,255,.22);color:#fff}
+.phx .layers button.proj-switch{border:1px dashed #e0a020;color:#e0a020;background:none}.phx .layers button.proj-switch.on{border-style:solid;background:#e0a020;color:#141413}
+.phx .date.proj{color:#e0a020}
 .phx .gnote{flex:none;padding:3px 12px 0;font-size:10px;color:#c9a978;display:none}.phx.grid .gnote{display:block}
 .phx .vlab{font-size:10.5px;color:#e8c27a}
 .phx .msg{position:absolute;left:0;right:0;top:45%;text-align:center;color:#aab3c2;font-size:13px;padding:0 24px}
@@ -149,7 +154,7 @@
   function run(root, M, inPanel) {
     const T = window.THREE;
     M.scans.forEach(s => { s.tot = s.lesions.reduce((a, l) => a + l.enh, 0); s.t = ms(s.date); });
-    const T0 = M.scans[0].t - 40 * DAY, T1 = M.scans[M.scans.length - 1].t + 40 * DAY;
+    const T0 = M.scans[0].t - 40 * DAY; let T1 = M.scans[M.scans.length - 1].t + 40 * DAY;
     const cv = root.querySelector('canvas.g'), wrap = root.querySelector('.ph3d');
     const R = new T.WebGLRenderer({canvas: cv, antialias: true}); R.setPixelRatio(Math.min(2, devicePixelRatio)); R.setClearColor(0x0b0d12, 1);
     const S = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, 1, 2000); cam.up.set(0, 0, 1);
@@ -246,12 +251,31 @@
     const segD = j => (BC && M.scans[j].t === BT0 && M.scans[j + 1].t === BT1) ? 6 :   // the growth before the first scan gets time to be seen
       Math.max(.7, Math.min(3.2, .45 + (M.scans[j + 1].t - M.scans[j].t) / DAY / 110));   // travel time to the next scan
     const S0 = [0]; for (let j = 0; j < N - 1; j++) S0.push(S0[j] + HOLD + segD(j));
-    const TOTAL = S0[N - 1] + END, meas = M.scans.map((s, j) => s.lesions.length ? j : -1).filter(j => j >= 0);
-    let play = 0, tNow = M.scans[0].t, atScan = 0;
+    const meas = M.scans.map((s, j) => s.lesions.length ? j : -1).filter(j => j >= 0);
+    /* ---- projection (panel only; the shared switch): after the latest scan the playhead travels on to the last projected date.
+       Each lesion's volume there = its latest measured volume x the factor the viewer's growth projection gives it (interpolated
+       between the projected dates on a log scale = a steady rate); its shape = the latest outline scaled to that volume, the same
+       sizes the Slice viewer's simulation draws. A scenario, not a forecast: drawn see-through and labelled. ---- */
+    const TL = M.scans[N - 1].t, GP = ID && ID.growth && ID.growth.projection || null;
+    const PJ = inPanel && window.Projection && window.Projection.has && GP && GP.months && GP.months.length && GP.base === M.scans[N - 1].date ? window.Projection : null;
+    const PM = PJ ? GP.months.map(m => ({m: m.m, t: ms(m.date)})) : [], PT1 = PM.length ? PM[PM.length - 1].t : TL, PD = 5;   // PD: seconds the projected part plays
+    const PL = {}; (PJ ? GP.lesions : []).forEach(l => PL[l.id] = l);
+    let PON = false, PSC = '', PLAB = '', beyond = false;
+    const pfac = (list, v0, t) => {   // volume factor at time t after the latest scan, from [{m, v}] of one scenario
+      let t0 = TL, f0 = 1; for (const m of PM) { const r = (list || []).find(x => x.m === m.m); if (!r || !(v0 > 0) || !(r.v > 0)) return null; const f1 = r.v / v0;
+        if (t <= m.t) return f0 * Math.pow(f1 / f0, (t - t0) / (m.t - t0)); t0 = m.t; f0 = f1; } return f0; };
+    const lfac = (id, t) => { const l = PL[id]; return l && l[PSC] && l.now ? pfac(l[PSC], l.now.v, t) : null; };   // null: no rate for this lesion, shown unchanged
+    function setProj() { PON = !!(PJ && PJ.on);
+      const sc = GP && GP.scenarios || [], want = typeof store !== 'undefined' ? (store.get('img.proj', {}) || {}).sc : null, s = sc.find(x => x.key === want) || sc[0] || {};
+      PSC = s.key || ''; PLAB = s.label || ''; T1 = (PON ? PT1 : TL) + 40 * DAY; }
+    setProj();
+    const total = () => S0[N - 1] + (PON ? HOLD + PD : 0) + END;
+    let play = PON && Date.now() - PJ.switched < 3000 ? S0[N - 1] : 0, tNow = M.scans[0].t, atScan = 0;   // just switched on (the click redrew this panel): start at the latest scan
     function seek(j) { play = S0[j]; }
     function place() {   // play seconds -> time on the record, and the scan we are resting on (or -1 between scans)
       let j = 0; while (j < N - 1 && play >= S0[j + 1]) j++;
       const local = play - S0[j];
+      if (j === N - 1 && PON && local > HOLD) { tNow = TL + Math.min(1, (local - HOLD) / PD) * (PT1 - TL); atScan = -1; return; }
       if (j === N - 1 || local <= HOLD) { tNow = M.scans[j].t; atScan = j; return; }
       const f = (local - HOLD) / segD(j), e = f * f * (3 - 2 * f);   // ease in and out of each scan
       tNow = M.scans[j].t + e * (M.scans[j + 1].t - M.scans[j].t); atScan = -1; }
@@ -262,19 +286,21 @@
       const f = a >= 0 && b >= 0 ? (tNow - M.scans[a].t) / (M.scans[b].t - M.scans[a].t) : 0;
       const pre = a < 0 && b >= 0 ? sm(.9, 1, (tNow - M.scans[0].t) / (M.scans[b].t - M.scans[0].t)) : 1;   // before the first outlines they fade in as that scan arrives (no made-up growth)
       const foc = RC.filter(c => !c.whole).map(c => ({w: LAY.rad ? radW(c) : 0, s: TGT[c.key] || new Set()}));
-      CUR = []; est = 0;
+      CUR = []; est = 0; beyond = false;
+      const pj = PON && tNow > TL;
       for (const id in LES) { const E = LES[id], A = a >= 0 ? byScan[a][id] : null, B = b >= 0 ? byScan[b][id] : null;
         let ca, cb, ra, rb, u, v;
         if (a < 0) { if (!B) { E.m.visible = false; continue; } ca = cb = B.c; ra = rb = B.r; u = 1; v = B.enh;
           if (inBack(tNow) && BV0[id]) { const gf = grow(tNow); v = BV0[id] * gf; ra = rb = B.r.map(r => r * Math.cbrt(gf)); } }
-        else if (b < 0) { if (!A) { E.m.visible = false; continue; } ca = cb = A.c; ra = rb = A.r; u = 0; v = A.enh; }
+        else if (b < 0) { if (!A) { E.m.visible = false; continue; } ca = cb = A.c; ra = rb = A.r; u = 0; v = A.enh;
+          if (pj) { const k = lfac(id, tNow); if (k != null) { v = A.enh * k; const s = Math.cbrt(k); ra = rb = A.r.map(r => r * s); if (GP.max_seen_mm3 && v > GP.max_seen_mm3) beyond = true; } } }
         else { if (!A && !B) { E.m.visible = false; continue; }
           ca = A ? A.c : B.c; cb = B ? B.c : A.c; ra = A ? A.r : null; rb = B ? B.r : null; u = f; v = (A ? A.enh : 0) * (1 - f) + (B ? B.enh : 0) * f; }
         const cx = ca[0] + (cb[0] - ca[0]) * u, cy = ca[1] + (cb[1] - ca[1]) * u, cz = ca[2] + (cb[2] - ca[2]) * u; let big = 0;
         for (let k = 0; k < ND; k++) { const r = (ra ? ra[k] : 0) * (1 - u) + (rb ? rb[k] : 0) * u; if (r > big) big = r;
           E.pos[3 * k] = cx + DIR[3 * k] * r; E.pos[3 * k + 1] = cy + DIR[3 * k + 1] * r; E.pos[3 * k + 2] = cz + DIR[3 * k + 2] * r; }
         const o = a < 0 ? (BC && BV0[id] ? 1 : pre) : 1;
-        E.m.visible = LAY.les && big > .05 && o > .01; E.m.material.opacity = o; E.m.material.depthWrite = o > .97;   // a see-through lesion must not hide what is behind it
+        E.m.visible = LAY.les && big > .05 && o > .01; E.m.material.opacity = pj ? o * .72 : o; E.m.material.depthWrite = !pj && o > .97;   // a see-through lesion must not hide what is behind it
         if (E.m.visible) { E.m.geometry.attributes.position.needsUpdate = true; E.m.geometry.computeVertexNormals(); E.m.geometry.computeBoundingSphere(); }
         const w = Math.max(0, ...foc.map(c => c.s.has(id) ? c.w : 0));   // lit amber while SRS aims at it, fading after
         E.m.material.emissive.copy(E.col).lerp(AMBER, w); E.m.material.emissiveIntensity = .4 + w * (.25 + .15 * Math.sin(performance.now() / 180)); E.m.material.color.copy(E.col).lerp(AMBER, w * .8);
@@ -309,11 +335,13 @@
       if (bc.width !== Math.round(w * dpr) || bc.height !== Math.round(h * dpr)) { bc.width = w * dpr; bc.height = h * dpr; }
       const g = bc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
       const L0 = 26, X = t => L0 + (t - T0) / (T1 - T0) * (w - L0 - 6), bot = h - 14, top = 4;
-      const vmax = Math.max(...TOT.map(p => p.v), 1), lo = 10, hiL = Math.log10(vmax * 1.3);
+      const PTOT = PON && GP.total && GP.total.now ? [{t: TL, v: TOT.length ? TOT[TOT.length - 1].v : GP.total.now.v}].concat(PM.map(m => { const r = (GP.total[PSC] || []).find(x => x.m === m.m); return r ? {t: m.t, v: r.v * (TOT.length ? TOT[TOT.length - 1].v : GP.total.now.v) / GP.total.now.v} : null; }).filter(Boolean)) : [];
+      const vmax = Math.max(...TOT.map(p => p.v), ...PTOT.map(p => p.v), 1), lo = 10, hiL = Math.log10(vmax * 1.3);
       const Yv = v => LOG ? bot - (Math.log10(Math.max(lo, v)) - 1) / (hiL - 1) * (bot - top) : bot - v / (vmax * 1.08) * (bot - top);
       g.fillStyle = 'rgba(224,160,32,.2)'; COURSES.forEach(c => { const a = X(ms(c.a)), b = X(ms(c.b)); g.fillRect(a, top, Math.max(3, b - a), bot - top); });
       g.font = '9px system-ui'; g.fillStyle = '#6f7888'; g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1; g.textAlign = 'right';
-      (LOG ? [10, 100, 1000, 10000].filter(v => v < vmax * 1.3) : [0, 5000, 10000, 15000, 20000].filter(v => v < vmax * 1.08))
+      const lst = vmax > 60000 ? 25000 : vmax > 25000 ? 10000 : 5000;
+      (LOG ? [10, 100, 1000, 10000, 100000].filter(v => v < vmax * 1.3) : Array.from({length: 12}, (_, k) => k * lst).filter(v => v < vmax * 1.08))
         .forEach(v => { const y = Yv(v); g.beginPath(); g.moveTo(L0, y); g.lineTo(w - 6, y); g.stroke(); g.fillText(v >= 1000 ? v / 1000 + 'k' : String(v), L0 - 3, y + 3); });
       const line = (pts, col, lw, dash) => { g.strokeStyle = col; g.lineWidth = lw; g.setLineDash(dash || []); g.beginPath();
         pts.forEach((p, k) => k ? g.lineTo(X(p.t), Yv(p.v)) : g.moveTo(X(p.t), Yv(p.v))); g.stroke(); g.setLineDash([]); };
@@ -332,10 +360,19 @@
       if (BC) { for (const id in BV0) { g.globalAlpha = .7; line(bcurve(BV0[id]), LCOL[id] || '#ff5a5f', 1.1, [2, 3]); }
         g.globalAlpha = 1; line(bcurve(BC.total_v0 || Object.values(BV0).reduce((a, b) => a + b, 0)), '#fff', 1.8, [3, 3]); }
       g.globalAlpha = 1; line(TOT, '#fff', 2.2);
+      if (PON) {   // the projection: amber date lines, each lesion's dashed projected line, the total's
+        g.font = '9px system-ui'; g.textAlign = 'center';
+        PM.forEach(m => { const x = X(m.t); g.strokeStyle = 'rgba(224,160,32,.75)'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, top + 9); g.lineTo(x, bot); g.stroke(); g.setLineDash([]);
+          g.fillStyle = '#e0a020'; g.fillText('+' + m.m, x, top + 7); });
+        for (const id in LINES) { const P = LINES[id], p0 = P[P.length - 1]; if (!p0 || p0.t !== TL || !(p0.v > 0)) continue;
+          const pts = [p0].concat(PM.map(m => { const k = lfac(id, m.t); return k == null ? null : {t: m.t, v: p0.v * k}; }).filter(Boolean));
+          if (pts.length > 1) { g.globalAlpha = .8; line(pts, LCOL[id] || '#ff5a5f', 1.2, [3, 3]); } }
+        g.globalAlpha = 1; if (PTOT.length > 1) line(PTOT, '#fff', 1.8, [4, 3]); }
       M.scans.forEach(s => { if (!s.lesions.length) { g.strokeStyle = '#8a93a3'; g.lineWidth = 1; g.beginPath(); g.arc(X(s.t), bot - 3, 2.5, 0, 7); g.stroke(); } });   // scans with no outlines
       const px = X(tNow); g.fillStyle = 'rgba(255,255,255,.75)'; g.fillRect(px - .6, top, 1.2, bot - top);
-      for (const id in LINES) { const v = inBack(tNow) && BV0[id] ? BV0[id] * grow(tNow) : at(LINES[id], tNow); if (v != null && v >= (inBack(tNow) ? lo : 0) && v > 0) { g.fillStyle = LCOL[id]; g.beginPath(); g.arc(px, Yv(v), 2.6, 0, 7); g.fill(); } }
-      const tv = inBack(tNow) ? (est >= lo ? est : null) : at(TOT, tNow); if (tv != null) { g.fillStyle = '#fff'; g.beginPath(); g.arc(px, Yv(tv), 3.6, 0, 7); g.fill(); }
+      const pjv = id => { const P = LINES[id], p0 = P[P.length - 1]; if (!p0 || p0.t !== TL || !(p0.v > 0)) return null; const k = lfac(id, tNow); return p0.v * (k == null ? 1 : k); };
+      for (const id in LINES) { const v = PON && tNow > TL ? pjv(id) : inBack(tNow) && BV0[id] ? BV0[id] * grow(tNow) : at(LINES[id], tNow); if (v != null && v >= (inBack(tNow) ? lo : 0) && v > 0) { g.fillStyle = LCOL[id]; g.beginPath(); g.arc(px, Yv(v), 2.6, 0, 7); g.fill(); } }
+      const tv = PON && tNow > TL ? est : inBack(tNow) ? (est >= lo ? est : null) : at(TOT, tNow); if (tv != null) { g.fillStyle = '#fff'; g.beginPath(); g.arc(px, Yv(tv), 3.6, 0, 7); g.fill(); }
       g.fillStyle = '#7d8696'; g.font = '10px system-ui'; g.textAlign = 'center';
       for (let y = new Date(T0).getUTCFullYear() + 1; Date.UTC(y, 0, 1) < T1; y++) { const x = X(Date.UTC(y, 0, 1)); g.fillText(String(y), x, h - 2); g.fillRect(x, bot + 1, 1, 3); }
       bc._X = X; }
@@ -349,14 +386,15 @@
     let lastTxt = '';
     function text() { const d = iso(tNow), s = atScan >= 0 ? M.scans[atScan] : null, n = s ? s.lesions.length : 0;
       const meta = s ? (n ? n + ' lesion' + (n > 1 ? 's' : '') + ' · ' + cm3(s.tot) : s.viewing ? 'scan with pictures only, no outlines' : 'no lesions outlined on this scan') + (s.field ? ' · ' + s.field : '') + ' · scan'
+                     : PON && tNow > TL ? '≈ ' + cm3(est) + ' · projected, if ' + PLAB + ' · a scenario, not a forecast' + (beyond ? ' · ⚠ larger than any lesion measured so far' : '')
                      : inBack(tNow) ? (est >= 14 ? '≈ ' + cm3(est) + ' · estimated growth (later doubling times)' : 'nothing visible yet · estimated growth')
                      : (est > 0 ? '≈ ' + cm3(est) + ' · between scans (blended)' : 'between scans');
       const c = COURSES.find(c => tNow >= ms(c.a) - 3 * DAY && tNow <= ms(c.b) + 60 * DAY);
       const tx = c ? (tNow <= ms(c.b) + DAY ? c.l + ' ' + fmtS(c.a) : 'After ' + (c.l.startsWith('SRS') ? c.l : c.l.toLowerCase())) : '';
       const key = d + meta + tx; if (key === lastTxt) return; lastTxt = key;
-      $('.date').textContent = fmt(d); $('.meta').textContent = meta;
+      $('.date').textContent = fmt(d); $('.date').classList.toggle('proj', PON && tNow > TL); $('.meta').textContent = meta;
       const te = $('.tx'); te.textContent = tx ? '☢ ' + tx : ''; te.style.visibility = tx ? 'visible' : 'hidden';
-      $('.vnow').textContent = s ? 'scan ' + (atScan + 1) + ' of ' + N : 'playing'; }
+      $('.vnow').textContent = s ? 'scan ' + (atScan + 1) + ' of ' + N : PON && tNow > TL ? 'projected' : 'playing'; }
     // ---- touch: the timelapse always plays; a finger only takes over the turning, which starts again 4 s after letting go ----
     const hint = $('.hint'), lay = $('.layers');
     [['les', 'Lesions'], ['ves', 'Vessels'], ['eyes', 'Eyes & vision pathway'], ['skin', 'Skin'], ['brain', 'Brain'], ['rad', '☢ Radiation'], ['grid', '◫ Gravity grid']].forEach(([k, t]) => {
@@ -365,6 +403,13 @@
       b.onclick = () => { LAY[k] = !LAY[k]; b.classList.toggle('on', LAY[k]); root.classList.toggle('grid', LAY.grid); localStorage.setItem('phone.layers', JSON.stringify(LAY)); };
       lay.appendChild(b); });
     root.classList.toggle('grid', LAY.grid);
+    // the shared Projection switch, with the layer buttons: the same button as in every Brain MRI panel
+    let offSw = null;
+    if (PJ) { const hold = document.createElement('span'); hold.style.cssText = 'display:contents'; lay.prepend(hold);   // first, so it is on screen on a phone (the row scrolls sideways)
+      const put = () => { const b = PJ.button('3D timelapse: after the latest scan the playback carries on to the last projected date, each lesion at its projected size (the rate picked in the Slice viewer).');
+        b.addEventListener('pointerdown', e => e.stopPropagation()); hold.replaceChildren(b); };
+      put();
+      offSw = PJ.onSwitch(() => { setProj(); put(); lastTxt = ''; if (PON) play = S0[N - 1]; }); }   // switched on: go to the latest scan, the projection plays from there
     function take() { auto = false; idleT = 0; hint.style.opacity = 0; }
     const P = new Map(); let pinch = 0, moved = 0;
     wrap.addEventListener('pointerdown', e => { wrap.setPointerCapture(e.pointerId); P.set(e.pointerId, {x: e.clientX, y: e.clientY}); moved = 0;
@@ -387,7 +432,7 @@
       if (!vis) return;
       if (inPanel && document.getElementById('phHome')) { lastNow = now; raf = requestAnimationFrame(frame); return; }   // the phone start screen covers the page: draw only that one
       const dt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
-      play += dt; if (play >= TOTAL) play = 0;
+      play += dt; if (play >= total()) { play = 0; setProj(); }   // each round takes the rate picked in the Slice viewer
       place(); lesions(); text(); bars();
       if (auto) { spin = Math.min(1, spin + dt / 1.5); az += dt * .35 * spin; el += (0.18 - el) * dt * spin; }
       else if (!P.size) { idleT += dt; if (idleT > 4) { auto = true; spin = 0; hint.style.opacity = 1; } }
@@ -396,7 +441,7 @@
       dl.position.copy(cam.position); R.render(S, cam); raf = requestAnimationFrame(frame); }
     raf = requestAnimationFrame(frame);
     let stopped = false;
-    function stopAll() { if (stopped) return; stopped = true; cancelAnimationFrame(raf); raf = 0; if (io) io.disconnect(); ro.disconnect(); S.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); R.dispose(); }
+    function stopAll() { if (stopped) return; stopped = true; if (offSw) offSw(); cancelAnimationFrame(raf); raf = 0; if (io) io.disconnect(); ro.disconnect(); S.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); R.dispose(); }
     return stopAll;
   }
 

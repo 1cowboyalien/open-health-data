@@ -50,13 +50,25 @@
   function drawDates(id, body) {
     const old = charts.get(id); if (old) { old.destroy(); charts.delete(id); }
     body.innerHTML = '';
+    const PJ = window.Projection && Projection.has ? Projection : null;
+    if (PJ) { const bar = document.createElement('div'); bar.className = 'lc-row'; bar.style.margin = '0 0 4px';
+      bar.append(PJ.button('Scan dates: hollow amber points on the dates the projection is worked out for. They are not booked scans.')); body.appendChild(bar); }
     const box = document.createElement('div'); box.style.cssText = 'position:relative;height:' + hOf(id, PANELS[id].h0) + 'px';
     const cv = document.createElement('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Brain MRI scan dates by hospital');
     box.appendChild(cv); body.appendChild(box);
     const used = SITES.filter(s => ROWS.some(r => r.site === s));
     const pts = ROWS.map(r => ({x: pos(ms(r.date)), y: used.indexOf(r.site), r}));
     const hasView = d => SCANS.some(s => s.date === d);
-    const c = new Chart(cv, {type: 'scatter', plugins: [guide, momentPlugin],
+    /* Projection on: a hollow amber point on each projected date, on the row of the scan the projection starts from, joined to
+       that scan by a dashed line. Dates only: nothing is projected about a scan itself */
+    const projPts = {id: 'imgProjDates', afterDatasetsDraw(ch) { if (!PJ || !PJ.active()) return; const b = pts.find(p => p.r.date === PJ.base); if (!b) return;
+      const {ctx, chartArea: a, scales: {x, y}} = ch, py = y.getPixelForValue(b.y), x0 = x.getPixelForValue(b.x);
+      ctx.save(); ctx.beginPath(); ctx.rect(a.left, a.top - 10, a.right - a.left + 10, a.bottom - a.top + 20); ctx.clip();
+      ctx.strokeStyle = '#e0a020'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(x0 + 8, py); ctx.lineTo(x.getPixelForValue(pos(PJ.last)), py); ctx.stroke(); ctx.setLineDash([]);
+      PJ.months.forEach(m => { const px = x.getPixelForValue(pos(m.t)); ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.fillStyle = css('--card'); ctx.fill(); ctx.lineWidth = 2; ctx.stroke(); });
+      ctx.restore(); }};
+    const c = new Chart(cv, {type: 'scatter', plugins: [guide, momentPlugin, projPts],
       data: {datasets: [{data: pts, parsing: true,
         pointRadius: p => p.raw && p.raw.r.images ? (hasView(p.raw.r.date) ? 8 : 6) : 5, pointHoverRadius: 9,
         pointBackgroundColor: p => p.raw && p.raw.r.images ? srcColor(p.raw.r.site) : '#fff',
@@ -79,7 +91,8 @@
             grid: {color: css('--line')}}}}});
     charts.set(id, c); box.onmouseleave = () => setHover(null);
     const note = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '4px';
-    note.textContent = 'Filled = images on file · hollow = report only · white ring = measured (click to open in the slice viewer). Color = hospital.';
+    note.textContent = 'Filled = images on file · hollow = report only · white ring = measured (click to open in the slice viewer). Color = hospital.' +
+      (PJ && PJ.on ? ' Hollow amber points on the dashed line = the dates the projection is worked out for (' + PJ.datesText() + '), counted from the latest measured scan (' + fd(PJ.base) + '). They are not booked scans.' : '');
     body.appendChild(note);
   }
 
@@ -91,7 +104,7 @@
              perf: Object.assign({key: '', min: 130, op: 60}, store.get('img.perf', {}), {key: ''}),   // perfusion layer: map, show-above level (x100), wash %
              swell: Object.assign({key: '', thr: 0, op: 60}, store.get('img.swell', {}), {key: ''}),   // swelling layer: map, show-beyond level in % (0 = the scan's own normal range), wash %
              tone: store.get('img.tone', true),   // brightness matched across scan dates (display only)
-             proj: Object.assign({m: 1, sc: 'full'}, store.get('img.proj', {}), {on: false}),   // simulated future scan: months ahead, scenario; always starts off
+             proj: Object.assign({m: 1, sc: 'full'}, store.get('img.proj', {})),   // simulated future scan: months ahead, scenario. Shown while the shared Projection switch is on (simOn)
              grid: Object.assign({x: 4}, store.get('img.grid', {}), {on: false}),   // bent grid (swelling as movement): how many times larger than real it is drawn; always starts off
              ser: '',   // another series of the same scan date ('' = the measured one); never remembered, so every visit starts on the measured series
              size: store.get('img.size', 0), full: false};   // size: viewer height in px (0 = the panel's height); full: filling the window
@@ -144,8 +157,9 @@
         <label>Scan <select data-r="scan"></select></label>
         <span data-r="serbar" style="display:none" title="Other kinds of picture from the same scan date. Every date opens on its measured series; the outlines and volumes always come from that one."><label>Series <select data-r="series"></select></label></span>
         <span data-r="projbar" style="display:none;padding:1px 6px;border:1px dashed #e0a020;border-radius:6px" title="A simulation, not a scan: the latest scan's images with each lesion outline grown or shrunk to the size it would have if its latest rate carried on. A scenario from our own measurements, not a forecast.">
-          <label style="color:#e0a020"><input type="checkbox" data-r="projon"> Simulate</label>
-          <select data-r="projm" aria-label="How far ahead"></select> <select data-r="projsc" aria-label="Which rate"></select></span>
+          <span data-r="projsw"></span>
+          <select data-r="projm" aria-label="How far ahead"></select> <select data-r="projsc" aria-label="Which rate"></select>
+          <button type="button" data-r="projgo" style="display:none"></button></span>
         <label>Outlines <input data-r="op" type="range" min="0" max="100" value="55" style="width:90px"></label>
         <button type="button" data-r="cut" class="on" title="Cut the 3D view open so the lesions inside show">3D: cut open</button>
         <button type="button" data-r="radio" title="Radiologist view: the patient's right is on the screen's left (as the hospitals show it). Click for neurologist view (patient's left on the left).">L/R: radiologist</button>
@@ -240,7 +254,7 @@
     requestAnimationFrame(secSync);
     R('lo').value = 0; R('hi').value = 1000;
     SCANS.forEach(s => { const o = document.createElement('option'); o.value = s.date; o.textContent = fd(s.date) + ' · ' + (s.viewing ? 'viewing only' : s.lesions.length + ' lesions'); R('scan').appendChild(o); });
-    R('scan').onchange = () => load(R('scan').value).catch(() => {});   // a failed load is reported in the viewer (loadFailed)
+    R('scan').onchange = () => { V.simHold = false; load(R('scan').value).catch(() => {}); };   // a failed load is reported in the viewer (loadFailed)
     R('series').onchange = () => { V.ser = R('series').value; load(R('scan').value).catch(() => {}); };
     R('op').oninput = () => { if (LV() && V.disp.outline !== 'outline') { V.nv.setOpacity(LI(), R('op').value / 100); } };
     R('cut').onclick = () => { V.cut = !V.cut; R('cut').classList.toggle('on', V.cut); applyCut(); };
@@ -296,9 +310,12 @@
         if (!seenS.has(p.scenario)) { seenS.add(p.scenario); const o = document.createElement('option'); o.value = p.scenario; o.textContent = p.scenario_label; R('projsc').appendChild(o); } });
       if (!seenM.has(+V.proj.m)) V.proj.m = PB.proj[0].m; if (!seenS.has(V.proj.sc)) V.proj.sc = PB.proj[0].scenario;
       R('projm').value = String(V.proj.m); R('projsc').value = V.proj.sc;
-      const go = () => { V.proj.on = R('projon').checked; V.proj.m = +R('projm').value; V.proj.sc = R('projsc').value; store.set('img.proj', V.proj);
-        load(V.proj.on ? PB.date : (V.scan ? V.scan.date : PB.date)).catch(() => {}); };
-      R('projon').onchange = go; R('projm').onchange = R('projsc').onchange = () => { if (!R('projon').checked) { V.proj.m = +R('projm').value; V.proj.sc = R('projsc').value; store.set('img.proj', V.proj); return; } go(); }; }
+      /* the shared Projection switch (projection_dates.js) is the on/off: the same button as in every other Brain MRI panel.
+         On = the latest measured scan is shown as its simulation; older dates stay real scans (nothing is projected for the past) */
+      R('projm').onchange = R('projsc').onchange = () => { V.proj.m = +R('projm').value; V.proj.sc = R('projsc').value; store.set('img.proj', {m: V.proj.m, sc: V.proj.sc});
+        if (V.scan && V.scan.sim) load(PB.date).catch(() => {}); };
+      R('projgo').onclick = () => { V.simHold = false; load(PB.date).catch(() => {}); };
+      projSync(); }
     R('cutflip').onclick = () => { V.disp.cutAz = (V.disp.cutAz + 180) % 360; w.querySelector('[data-o="cutAz"]').value = V.disp.cutAz;
       if (!V.cut) { V.cut = true; R('cut').classList.add('on'); } store.set('img.disp', V.disp); applyCut();
       if (V.nv) { const sc = V.nv.scene; V.nv.setRenderAzimuthElevation(((sc.renderAzimuth || 0) + 180) % 360, sc.renderElevation || 15); } };   // turn round to face the new cut
@@ -387,7 +404,7 @@
   /* opening = the viewer is opening with this view (the default): position, layout and contrast apply, but the colour layers
      (radiation, perfusion, swelling) stay off until the user picks a view or a layer */
   async function recall(v, opening) {
-    if (V.proj.on) { V.proj.on = false; V.R('projon').checked = false; }   // a saved view is a real scan, never the simulation
+    V.simHold = !opening;   // a saved view is a real scan, never the simulation (the Projection switch stays as it is; "show simulation" brings it back)
     V.ser = opening ? '' : (v.ser || '');   // a picked view shows the series it was saved with; the viewer itself always opens on the measured one
     if (!V.scan || V.scan.date !== v.date || V.scan.sim || (V.scan.ser ? V.scan.ser.key : '') !== V.ser) await load(v.date);
     if (v.tone !== undefined && !!v.tone !== !!V.tone) { V.tone = !!v.tone; store.set('img.tone', V.tone); V.R('tone').checked = V.tone; applyTone(); }
@@ -740,6 +757,17 @@
      each outline grown or shrunk to its projected size. It is a 'scan' object like the real ones (same images, other outlines and
      volumes, marked sim), so everything else in the viewer works on it unchanged. ---- */
   function projBase() { return SCANS.find(s => s.proj && s.proj.length) || null; }
+  /* on = the shared Projection switch; simHold = a saved view asked for the real scan while the switch is on */
+  const simOn = () => !!(window.Projection && Projection.on) && !V.simHold;
+  /* the switch in the viewer's bar: the shared button, redrawn when it changes; and, while the switch is on but a real scan is
+     up (an older date, or a saved view), a button that goes to the simulation */
+  function projSync() { const PB = projBase(); if (!PB || !V.el || !window.Projection) return;
+    V.R('projsw').replaceChildren(Projection.button('Slice viewer: the latest scan\'s images with each lesion outline grown or shrunk to its projected size (pick how far ahead and which rate next to this button).'));
+    const g = V.R('projgo'), real = Projection.on && V.scan && !V.scan.sim;
+    g.style.display = real ? '' : 'none';
+    if (real) { const held = V.scan.date === PB.date;
+      g.textContent = held ? 'show simulation' : 'latest scan →';
+      g.title = held ? 'This saved view shows the real scan. Click for the simulation of it.' : 'Projection is on: it starts from the latest measured scan (' + fd(PB.date) + '). ' + fd(V.scan.date) + ' is a real scan. Click to see the simulation.'; } }
   const SIMS = new Map();
   function simScan(base) { const p = base.proj.find(x => x.m === +V.proj.m && x.scenario === V.proj.sc) || base.proj[0];
     if (!SIMS.has(p.key)) SIMS.set(p.key, Object.assign({}, base, {labels: p.labels, lesions: p.lesions, sim: p, real: base, note: ''}));
@@ -749,7 +777,7 @@
     b.style.display = 'block';
     b.innerHTML = `<b style="color:#e0a020">SIMULATION, not a scan.</b> These are the ${fd(V.scan.date)} images; each outline is drawn at the size it would have on <b>${fd(s.date)}</b> ` +
       `(+${s.m} month${s.m > 1 ? 's' : ''}) if <b>${esc(s.scenario_label)}</b>. ${esc((G.backtest && (G.backtest.short || G.backtest.text)) || '')} ` +
-      `<span class="sub" title="${esc((G.backtest && G.backtest.text) || '')} ${esc(G.note || '')}">how it was tested ⓘ</span> · A scenario, not a forecast. Untick Simulate for the real outlines.`; }
+      `<span class="sub" title="${esc((G.backtest && G.backtest.text) || '')} ${esc(G.note || '')}">how it was tested ⓘ</span> · A scenario, not a forecast. Switch Projection off for the real outlines.`; }
   /* ---- other series of the same scan date (data: scan.series = [{key, label, short, file, badge, note, probe}], scan.series_main = the
      measured one's label), e.g. a FLAIR, or a copy rebuilt from a hospital website. Like the simulation it is a 'scan' object with one
      thing swapped, here the picture: outlines, volumes, 3D models and layers stay those of the measured series, so everything else in
@@ -778,10 +806,9 @@
   async function load(date) {
     const real = SCANS.find(s => s.date === date) || SCANS[0]; if (!real) return;
     blank(null);   // a scan was picked: drop the "no MRI yet" message
-    if (V.proj.on && !(real.proj && real.proj.length)) { V.proj.on = false; V.R('projon').checked = false; }   // the simulation exists for the latest measured scan only
     if (V.ser && !(real.series || []).some(x => x.key === V.ser)) V.ser = '';   // this date has no such series: its measured one
     serBar(real);
-    let scan = V.proj.on ? simScan(real) : real;
+    let scan = simOn() && real.proj && real.proj.length ? simScan(real) : real;   // the simulation exists for the latest measured scan only
     if (V.ser) scan = serScan(scan, V.ser);
     if (V.scan === scan && V.nv) return;
     /* another date (or the simulation of this one): stay where the user is looking. Every scan sits on the baseline scan's grid,
@@ -789,7 +816,7 @@
        the 3D angle and 3D zoom, so flipping dates changes only the scan, not the view (Dan, 2026-11-28) */
     V.keep = V.nv && V.scan && V.nv.volumes.length ? {mm: Array.from(V.nv.frac2mm(V.nv.scene.crosshairPos)).slice(0, 3), pan: Array.from(V.nv.scene.pan2Dxyzmm || [0, 0, 0, 1]),
       az: V.nv.scene.renderAzimuth, el: V.nv.scene.renderElevation, z3: V.nv.volScaleMultiplier || 1} : null;
-    V.scan = scan; V.R('scan').value = scan.date; V.picked = null;   // picked: the lesion the user chose while this scan was loading
+    V.scan = scan; V.R('scan').value = scan.date; V.picked = null; projSync();   // picked: the lesion the user chose while this scan was loading
     /* one load at a time: NiiVue's loads overlap badly (an older scan finishing last replaced the newer one).
        Each pick waits for the load before it; picks that were overtaken while waiting are skipped. */
     const tok = V.loadTok = (V.loadTok || 0) + 1;
@@ -1219,7 +1246,11 @@
     bar.append(unitButtons(() => { drawDose(id, body); const b = BODIES.get(IDL); if (b && b.isConnected) drawLesions(IDL, b); }));
     const warn = document.createElement('span'); warn.className = 'sub'; warn.style.color = '#e0a020';
     warn.textContent = DOSE.estimate_note || 'ESTIMATED dose, not the hospitals\' dose files.';
+    const PJ = window.Projection && Projection.has ? Projection : null;
+    if (PJ) bar.append(PJ.button('Radiation dose has no projection: the bars are the dose already given.'));
     bar.append(warn); body.append(bar);
+    if (PJ && PJ.on) { const pn = document.createElement('div'); pn.className = 'sub'; pn.style.cssText = 'margin:0 0 4px;color:#b0700a';
+      pn.textContent = 'Projection is on in the other Brain MRI panels. Nothing is projected for radiation dose: these bars are the dose already given.'; body.append(pn); }
     const box = document.createElement('div'); box.style.cssText = 'position:relative;height:' + hOf(id, PANELS[id].h0) + 'px';
     const cv = document.createElement('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', (DOSE_REAL ? 'Radiation dose' : 'Estimated radiation dose') + ' to each brain lesion, by course');
     box.append(cv); body.append(box);
@@ -1260,7 +1291,11 @@
     const b = BODIES.get(id); if (b && b.isConnected) (id === IDL ? drawLesions : id === IDP ? window.LesionPerfusion.draw : id === IDW ? window.LesionSwelling.draw : drawDates)(id, b); };
 
   /* one Projection switch for the imaging panels (projection_dates.js): when it changes, redraw the panels that draw a projection */
-  if (window.Projection) Projection.onChange(() => [IDL, IDW].forEach(id => MRD.refresh(id)));
+  if (window.Projection) { Projection.onChange(() => [ID, IDL, IDW, IDP].forEach(id => MRD.refresh(id)));
+    Projection.onSwitch(on => {
+      const d = BODIES.get(IDD); if (d && d.isConnected && DOSE) drawDose(IDD, d);   // not on the time axis: only its button and note change
+      V.simHold = false; projSync();
+      if (V.el && V.el.isConnected && V.nv && V.scan) { const PB = projBase(); if (PB) load(on ? PB.date : V.scan.date).catch(() => {}); } }); }
 
   /* Library: Imaging → Brain MRI → Scan dates / Slice viewer */
   MRD.section = (el, q) => {

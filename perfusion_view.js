@@ -81,6 +81,7 @@
     [['normal', 'Normal brain', 'Lesion ÷ normal brain across the whole scan'], ['near', 'Nearby brain', 'Lesion ÷ the brain within ' + (PF.near_mm || 15) + ' mm of it: does it stand out from its own surroundings?']]
       .forEach(([k, t, tip]) => bar.append(btn(t, V.ref === k, () => { V.ref = k; save(); redraw(); }, tip)));
     bar.append(btn('Treatments', V.tx, () => { V.tx = !V.tx; save(); redraw(); }));
+    if (window.Projection && Projection.has) bar.append(Projection.button('Perfusion has no projection of its own (none has been tested on the past scans): the amber lines here only mark the projected dates.'));
     body.append(bar);
     const bk = ms_[0];   // the measure the badges show
     body.append(LesionChips.row({ids: IDS, color: l => LCOL[l], name: l => LNAME[l] || '', hidden: V.hidden, badge: l => chipBadge(l, bk),
@@ -158,7 +159,7 @@
       (kt.length ? 'Vessel leakiness (DCE Ktrans), ' + fd(kt[0].date) + ' only: ' + kt.map(r => r.lesion + ' ' + (r.ktrans_mean / r.ktrans_normal).toFixed(0) + '×').join(', ') + ' normal brain (every enhancing lesion leaks, so compare lesions with each other). ' : '') +
       (PF.viewer_note ? esc_(PF.viewer_note) + ' ' : '') +   // case-specific remarks come from the (private) data file, never from this code
       'Library → Imaging → Brain MRI → Slice viewer can show these maps as a colour layer (Perfusion). ' +
-      '<b>No projection for perfusion</b>: none has been tested against the past scans, so when Projection is on in Lesions over time or Swelling the amber lines here only mark its dates.';
+      '<b>No projection for perfusion</b>: none has been tested against the past scans, so while Projection is on (the same switch in every Brain MRI panel) the amber lines here only mark its dates.';
     body.append(note);
   }
 

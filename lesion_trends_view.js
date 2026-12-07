@@ -535,7 +535,7 @@
     if (V.total) { const T = projTotal(rows); h += `<tr><td><b>Total</b>${rows.length < PJ.lesions.length ? ' <small style="color:var(--muted)">of the lesions shown</small>' : ''}</td><td></td><td><b>${fv(T.now.v)}</b></td>` + T.cells.map(c => `<td><b>${fv(c.v)}</b><small style="display:block;color:var(--muted);font-size:10px">${fv(c.lo)}–${fv(c.hi)}</small></td>`).join('') + '</tr>'; }
     wrap.insertAdjacentHTML('beforeend', h + '</table></div><div class="sub" style="margin-top:4px">' + esc_(PJ.note) +
       ' Dashed lines and hollow points are projected; thin bars = the range the two scans behind the rate allow. "No clear change" = the likely ranges of the two volumes overlap. ' +
-      'The same sizes can be drawn on the images: Slice viewer → Simulate.</div>');
+      'The same sizes are drawn on the images in the Slice viewer while Projection is on.</div>');
     body.append(wrap);
   }
 

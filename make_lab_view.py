@@ -219,6 +219,11 @@ details.grp>summary{font-size:12.5px;color:var(--ink2);margin:6px 0 2px;padding:
 details.grp{margin-left:8px}details.grp>summary input{margin:0;width:14px;height:14px}
 .t .tag{color:var(--muted);font-size:11px;white-space:nowrap}.t.on .tag{color:#fff}
 summary .st{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}summary .n,summary .mini,summary input{flex:none}
+/* Library headings: the name is never squeezed to a few letters by the All / None / Only buttons. The count on the right gives way first (it shrinks, then hides);
+   only if the name and buttons still don't fit do the buttons wrap to a second line (top headings; a long group name is cut short with … instead) */
+#list details.sec>summary{flex-wrap:wrap;row-gap:2px}#list details.sec>summary>.st{flex:0 0 auto;max-width:calc(100% - 20px)}#list details.grp>summary>.st{flex:0 1 auto}
+@keyframes justadded{0%{box-shadow:0 0 0 3px #5b7cfa}100%{box-shadow:0 0 0 3px transparent}}.justadded{animation:justadded 1.5s ease-out}
+#list summary .hbtns{display:inline-flex;gap:6px;flex:none;align-items:center}#list summary .n{flex:1 1 0;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 summary .mini{font-size:11px;padding:0 5px;border-radius:5px;text-transform:none;letter-spacing:0;font-weight:400;line-height:18px}
 .dosetog{display:inline-flex;align-items:center;gap:2px;font-size:11px;color:var(--muted);flex:none;cursor:pointer}.dosetog input{width:12px;height:12px}.t.on .dosetog{color:#fff}
 .hlctl{display:inline-flex;gap:2px}.hlctl button{padding:1px 8px;font-size:12px}
@@ -624,6 +629,12 @@ function soloBarRender(){const el=$('soloBar');el.innerHTML='';
   const b=document.createElement('button');b.textContent='✕ Show all again';b.title='Turn off "only" and bring back the earlier selection';b.onclick=off;p.append(t,b);el.appendChild(p)};
  if(soloLab){const labs=soloLab.ids.length&&soloLab.ids.every(id=>BYID[id]);pill(!labs?'':soloLab.key.startsWith('grp:')?'lab group':'lab',soloLab.label,endSoloLab)}
  if(typeof soloMed!=='undefined'&&soloMed)pill(soloMed.key.startsWith('grp:')?'medication group':'medication',soloMed.label,endSoloMed)}
+/* keep each Library heading's buttons (+ Add, All, None, Only, ...) together in one box, so when a long name leaves no room they
+   move to the next line as a group instead of splitting; runs after every redraw of the Library */
+function wrapHeadBtns(){document.querySelectorAll('#list summary').forEach(s=>{if(s.querySelector(':scope>.hbtns'))return;
+ const bs=[...s.children].filter(c=>c.classList.contains('mini'));if(!bs.length)return;
+ const w=document.createElement('span');w.className='hbtns';s.insertBefore(w,bs[0]);bs.forEach(b=>w.appendChild(b))})}
+{const _list=list;list=function(){const r=_list.apply(this,arguments);wrapHeadBtns();return r}}
 function list(){const q=$('q').value.toLowerCase();const el=$('list');el.innerHTML='';sectionIds=[];
  const groups={};D.tests.forEach(t=>{if(t.kind==='vital'||(q&&!labSearch(t).includes(q)))return;(groups[t.panel]=groups[t.panel]||[]).push(t)});
  const nT=Object.values(groups).reduce((a,g)=>a+g.length,0);
@@ -669,9 +680,16 @@ function testRow(t,G){const d=document.createElement('div');d.className='t'+(mod
  d.onmouseenter=()=>setHlLab(t.id);d.onmouseleave=()=>setHlLab(null);G.appendChild(d)}
 function toggle(id,on){setLabSel([id],on)}
 /* add or remove lab tests from the comparison (keeps the order they were ticked in) */
-function setLabSel(ids,on){sel=sel.filter(x=>!ids.includes(x));if(on)sel.push(...ids);store.set('selected',sel);
+function setLabSel(ids,on){const added=on?ids.filter(x=>!sel.includes(x)):[];sel=sel.filter(x=>!ids.includes(x));if(on)sel.push(...ids);store.set('selected',sel);
  if(on&&ids.length&&mode!=='compare'){mode='compare';store.set('mode',mode)}   // ticking shows the charts right away (Compare view)
- updateBar();list();if(mode==='compare')render()}
+ updateBar();list();if(mode==='compare')render();showAdded(added)}
+/* new panels are added at the bottom of the page, often far below the screen, so All on a Library heading looked like it did nothing:
+   bring the first one that was added into view and flash its edge (only when it is off screen) */
+function showAdded(ids){if(!ids.length)return;setTimeout(()=>{const box=document.getElementById('cmpList');if(!box)return;
+ const el=[...box.children].find(c=>ids.includes(c.dataset.id));if(!el)return;const r=el.getBoundingClientRect();
+ const pin=document.querySelector('.navpin'),top=pin?Math.max(0,pin.getBoundingClientRect().bottom):0;   // the pinned top bar covers the page under it
+ if(r.top<top||r.top>innerHeight-80)window.scrollTo({top:scrollY+r.top-top-8,behavior:'smooth'});
+ el.classList.remove('justadded');void el.offsetWidth;el.classList.add('justadded');setTimeout(()=>el.classList.remove('justadded'),1600)},60)}
 function setMode(m){mode=m;store.set('mode',m);updateBar();list();render()}
 function updateBar(){$('mCompare').textContent='Compare selected ('+sel.length+')';$('mSingle').className=mode==='single'?'on':'';$('mCompare').className=mode==='compare'?'on':'';
  $('single').classList.toggle('hide',mode!=='single'||MRD.active());$('mrd').classList.toggle('hide',!MRD.active());$('compare').classList.toggle('hide',mode!=='compare');

@@ -55,11 +55,18 @@
     el.innerHTML = ui(true);
     document.body.appendChild(el); document.documentElement.style.overflow = 'hidden';
     const ob = document.getElementById('phOpen'); if (ob) ob.style.display = 'none';
-    el.querySelector('.enter').onclick = () => close();
-    // swipe up anywhere outside the 3D picture = on to the next screen (the first panel of the records)
+    el.querySelector('.enter').onclick = () => slideAway();
+    // the start screen is the first page: dragging up slides it away like a scroll and the first panel shows under it.
+    // Outside the 3D picture it follows the finger; on the picture (where a drag turns the brain) a quick upward flick does it.
     let sw = null;
-    el.addEventListener('touchstart', e => { sw = e.touches.length === 1 && !e.target.closest('.ph3d') ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
-    el.addEventListener('touchend', e => { if (!sw) return; const t = e.changedTouches[0], dy = t.clientY - sw.y, dx = t.clientX - sw.x; sw = null; if (dy < -60 && Math.abs(dy) > 1.5 * Math.abs(dx)) close(); }, {passive: true});
+    el.addEventListener('touchstart', e => { if (!el) return; sw = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), in3d: !!e.target.closest('.ph3d'), on: false} : null; if (sw && !sw.in3d) under(); }, {passive: true});
+    el.addEventListener('touchmove', e => { if (!sw || sw.in3d || !el) return; const t = e.touches[0], dy = t.clientY - sw.y, dx = t.clientX - sw.x;
+      if (!sw.on && dy < -8 && Math.abs(dy) > 1.5 * Math.abs(dx)) sw.on = true;
+      if (sw.on) { el.style.transition = 'none'; el.style.transform = 'translateY(' + Math.min(0, dy) + 'px)'; } }, {passive: true});
+    const end = e => { if (!sw || !el) return; const t = (e.changedTouches || [])[0], s0 = sw; sw = null; if (!t) { back(); return; }
+      const dy = t.clientY - s0.y, dx = t.clientX - s0.x, ms = Date.now() - s0.t;
+      if (s0.in3d ? (dy < -90 && Math.abs(dy) > 2.5 * Math.abs(dx) && ms < 350) : (s0.on && (dy < -70 || (dy < -25 && ms < 250)))) slideAway(); else back(); };
+    el.addEventListener('touchend', end, {passive: true}); el.addEventListener('touchcancel', () => { sw = null; back(); }, {passive: true});
     cards();
     const fail = m => { if (el) failIn(el, m); };
     load().then(M => { if (el) stop = run(el, M); }).catch(() => fail('The 3D picture could not load here. Explore the records below.'));
@@ -71,7 +78,7 @@
  <div class="layers"></div><div class="gnote">Gravity grid: an illustration. Space is pulled toward each lesion by its size, like mass bending space. It is not measured brain shift.</div>
  <div class="sheet"><div class="lbl"><span>Lesion volume (mm³): each lesion · <b style="color:#fff">Total</b> · <button class="scl"></button></span><span class="vnow"></span></div>
  <div class="bars"><canvas></canvas></div>${phone ? `<div class="cards"></div>
- <button class="enter">Explore the records ↑ <span style="font-weight:400;font-size:12px;opacity:.8">tap or swipe up</span></button>` : ''}
+ <button class="enter">Swipe up for the records ↑ <span style="font-weight:400;font-size:12px;opacity:.8">or tap</span></button>` : ''}
 </div>`;
   }
   function failIn(root, m) { root.querySelector('.date').textContent = ''; const d = document.createElement('div'); d.className = 'msg'; d.textContent = m; root.querySelector('.ph3d').appendChild(d); }
@@ -98,7 +105,17 @@
       .catch(() => failIn(box, 'The 3D picture could not load here.'));
   }
   window.Brain3D = {mount};
+  // put the first panel in place under the start screen before it slides
+  function under() { const pm = document.querySelector('main'); if (pm && document.documentElement.classList.contains('phpager') && pm.scrollTop) pm.scrollTop = 0; }
+  function back() { if (el && el.style.transform) { el.style.transition = 'transform .2s ease-out'; el.style.transform = ''; } }
+  let leaving = 0;
+  function slideAway() {
+    if (!el || leaving) return; under();
+    el.style.transition = 'transform .28s ease-out'; el.style.transform = 'translateY(-100%)';
+    leaving = setTimeout(() => { leaving = 0; close(); }, 300);
+  }
   function close() {
+    if (leaving) { clearTimeout(leaving); leaving = 0; }
     if (stop) stop(); stop = null;
     if (el) el.remove(); el = null; document.documentElement.style.overflow = '';
     // one-panel-per-screen phones (phone_fit.js): the next screen is the first panel

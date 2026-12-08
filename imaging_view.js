@@ -103,6 +103,7 @@
              dose: Object.assign({key: '', op: 35, lines: true, blend: 25}, store.get('img.dose', {}), {key: ''}),
              perf: Object.assign({key: '', min: 130, op: 60}, store.get('img.perf', {}), {key: ''}),   // perfusion layer: map, show-above level (x100), wash %
              swell: Object.assign({key: '', thr: 0, op: 60}, store.get('img.swell', {}), {key: ''}),   // swelling layer: map, show-beyond level in % (0 = the scan's own normal range), wash %
+             dti: Object.assign({on: false, op: 70}, store.get('img.dti', {}), {on: false}),   // wiring map (DTI colour map): on/off, wash %
              tone: store.get('img.tone', true),   // brightness matched across scan dates (display only)
              proj: Object.assign({m: 1, sc: 'full'}, store.get('img.proj', {})),   // simulated future scan: months ahead, scenario. Shown while the shared Projection switch is on (simOn)
              grid: Object.assign({x: 4}, store.get('img.grid', {}), {on: false}),   // bent grid (swelling as movement): how many times larger than real it is drawn; always starts off
@@ -195,6 +196,11 @@
         <span title="Colour only where the map is at least this many times normal brain">show above <input data-r="pmin" type="range" min="50" max="300" step="10" style="width:70px"> <b data-r="pminl"></b></span>
         <span title="How see-through the colour wash is">wash <input data-r="pop" type="range" min="0" max="100" style="width:60px"></span>
         <span class="sub" data-r="plegend"></span></div>
+      <div class="nvbar" data-sec="dti" data-r="dtibar" title="The brain's wiring (white-matter fibre bundles) from the scan's diffusion MRI (DTI): the scanner's own colour map, laid over the T1. For looking, not a reading.">
+        <span class="sub" style="color:#6fd3ff">Wiring (DTI)</span>
+        <label><input type="checkbox" data-r="dti"> show</label>
+        <span title="How see-through the colour is">wash <input data-r="dtiop" type="range" min="0" max="100" style="width:60px"></span>
+        <span class="sub" data-r="dtilegend"></span></div>
       <div class="nvbar" data-sec="swell" data-r="swellbar" title="How much more (swollen) or less (shrunk, squeezed) room the brain takes than on the normal control MRI, from a flexible fit (our estimate, not a reading). It shows large effects only and understates them.">
         <span class="sub" style="color:#ff7a59">Swelling</span>
         <select data-r="swell"><option value="">off</option></select>
@@ -240,11 +246,11 @@
     V.R = R; V.el = w;
     /* the extra control rows open from small buttons at the end of the first row (remembered in this browser);
        a dot marks a colour layer that is switched on while its row is closed */
-    const SECS = [['image', 'Zoom & contrast'], ['dose', 'Dose'], ['perf', 'Perfusion'], ['swell', 'Swelling'], ['views', 'Saved views'], ['disp', 'Display']];
+    const SECS = [['image', 'Zoom & contrast'], ['dose', 'Dose'], ['perf', 'Perfusion'], ['dti', 'Wiring'], ['swell', 'Swelling'], ['views', 'Saved views'], ['disp', 'Display']];
     const secOpen = store.get('img.secs', {});
     const secSync = () => SECS.forEach(([k]) => { const row = w.querySelector(`[data-sec="${k}"]`), b = w.querySelector(`[data-secb="${k}"]`); if (!row || !b) return;
       row.classList.toggle('nvcol', !secOpen[k]); b.classList.toggle('open', !!secOpen[k]); const dv = row.style.display === 'none' ? 'none' : ''; if (b.style.display !== dv) b.style.display = dv;
-      const sel = {dose: 'dose', perf: 'perf', swell: 'swell'}[k]; b.classList.toggle('act', !!(sel && R(sel) && R(sel).value)); });
+      const sel = {dose: 'dose', perf: 'perf', swell: 'swell'}[k]; b.classList.toggle('act', k === 'dti' ? !!(R('dti') && R('dti').checked) : !!(sel && R(sel) && R(sel).value)); });
     SECS.forEach(([k, label]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.secb = k; b.textContent = label;
       b.title = 'Show or hide the ' + label.toLowerCase() + ' controls';
       b.onclick = () => { secOpen[k] = !secOpen[k]; if (!secOpen[k]) delete secOpen[k]; store.set('img.secs', secOpen); secSync(); if (V.nv) requestAnimationFrame(() => sizeBox(IDV)); };
@@ -284,6 +290,11 @@
     R('perf').onchange = () => { V.perf.key = R('perf').value; savePerf(); applyPerf(); };
     R('pmin').oninput = () => { V.perf.min = +R('pmin').value; savePerf(); pminl(); const p = perfVol(); if (p) { p.cal_min = V.perf.min; V.nv.updateGLVolume(); } perfLegend(); };
     R('pop').oninput = () => { V.perf.op = +R('pop').value; savePerf(); const p = perfVol(); if (p) V.nv.setOpacity(V.nv.volumes.indexOf(p), V.perf.op / 100); };
+    // wiring map (DTI): only scans whose data carries one
+    if (!SCANS.some(s => s.dti)) R('dtibar').style.display = 'none';
+    R('dti').checked = V.dti.on; R('dtiop').value = V.dti.op;
+    R('dti').onchange = () => { V.dti.on = R('dti').checked; saveDti(); applyDti(); };
+    R('dtiop').oninput = () => { V.dti.op = +R('dtiop').value; saveDti(); const d = dtiVol(); if (d) { V.nv.setOpacity(V.nv.volumes.indexOf(d), V.dti.op / 100); V.nv.drawScene(); } };
     // swelling layer: the choices (fine detail, 15 mm average) come from the data
     const SWK = new Map(); SCANS.forEach(s => (s.swell || []).forEach(x => SWK.set(x.key, x.label)));
     SWK.forEach((lab, k) => { const o = document.createElement('option'); o.value = k; o.textContent = lab; R('swell').appendChild(o); });
@@ -398,7 +409,7 @@
     return {name, date: V.scan.date, mm: Array.from(nv.frac2mm(sc.crosshairPos)).slice(0, 3), disp: Object.assign({}, V.disp),
       pan: Array.from(sc.pan2Dxyzmm || [0, 0, 0, 1]), az: sc.renderAzimuth, el: sc.renderElevation, z3: nv.volScaleMultiplier || 1,
       lo: +V.R('lo').value, hi: +V.R('hi').value, mid: +V.R('mid').value, op: +V.R('op').value, cut: V.cut,
-      radio: V.radio, noseLeft: V.noseLeft, glass: +V.R('glass').value, dose: Object.assign({}, V.dose), perf: Object.assign({}, V.perf),
+      radio: V.radio, noseLeft: V.noseLeft, glass: +V.R('glass').value, dose: Object.assign({}, V.dose), perf: Object.assign({}, V.perf), dti: Object.assign({}, V.dti),
       swell: Object.assign({}, V.swell), grid: Object.assign({}, V.grid), tone: !!V.tone, ser: V.ser || ''};
   }
   /* opening = the viewer is opening with this view (the default): position, layout and contrast apply, but the colour layers
@@ -419,6 +430,7 @@
     if (v.radio !== undefined) { V.radio = v.radio; V.noseLeft = v.noseLeft; applyOrient(); }
     if (v.glass !== undefined) { V.R('glass').value = v.glass; applyGlass(); }
     if (v.perf && !opening) { V.perf = Object.assign({}, v.perf); savePerf(); V.R('perf').value = V.perf.key; V.R('pmin').value = V.perf.min; V.R('pop').value = V.perf.op; V.R('pminl').textContent = (V.perf.min / 100).toFixed(1) + '×'; await applyPerf(); }
+    if (v.dti && !opening) { V.dti = Object.assign({on: false, op: 70}, v.dti); saveDti(); V.R('dti').checked = V.dti.on; V.R('dtiop').value = V.dti.op; await applyDti(); }
     if (v.swell && !opening) { V.swell = Object.assign({}, v.swell); saveSwell(); V.R('swell').value = V.swell.key; V.R('sthr').value = String(V.swell.thr); V.R('sop').value = V.swell.op; await applySwell(); }
     if (v.grid && !opening) { V.grid = Object.assign({x: 4}, v.grid); store.set('img.grid', {x: V.grid.x}); V.R('sgrid').checked = !!V.grid.on; V.R('sgx').value = String(V.grid.x); await applyGrid(); }
     if (v.dose && !opening) { V.dose = Object.assign({}, v.dose); saveDose(); V.R('dose').value = V.dose.key; V.R('dop').value = V.dose.op; V.R('dlines').checked = V.dose.lines; V.R('dblend').value = V.dose.blend ?? 25; await applyDose(); }
@@ -593,6 +605,24 @@
     const v = await nv.addVolumeFromUrl({url: m.file, name: 'perf_' + m.key + '.nii.gz', colormap: PCM, opacity: V.perf.op / 100, cal_min: V.perf.min, cal_max: PMAX});
     if (tok !== V.perfTok || !V.scan || !(V.scan.perf || []).includes(m)) { if (nv.volumes.includes(v)) nv.removeVolume(v); nv.drawScene(); return; }
     nv.moveVolumeToTop(LV()); applyDose3D(); nv.drawScene(); perfLegend();
+  }
+  /* ---- wiring map (imaging/dti/make_dti_layer.py): the scan's DTI colour map as an RGB volume on the baseline grid (1.5 mm).
+     Colour = main fibre direction (red left-right, green front-back, blue up-down), brightness = how tightly bundled (FA). ---- */
+  function saveDti() { store.set('img.dti', {op: V.dti.op}); }
+  const dtiVol = () => V.nv && V.nv.volumes.find(v => v.name && v.name.startsWith('dti_'));
+  async function applyDti() {
+    if (!V.nv) return; const nv = V.nv;
+    const tok = V.dtiTok = (V.dtiTok || 0) + 1;
+    for (const v of nv.volumes.filter(v => v.name && v.name.startsWith('dti_'))) nv.removeVolume(v);
+    const m = V.scan && V.scan.dti, n = SCANS.filter(s => s.dti).length;
+    V.R('dtilegend').innerHTML = !V.dti.on ? `${n} scan${n === 1 ? ' has' : 's have'} a wiring map` + (m ? '' : ' (not this one)')
+      : !m ? `no wiring map for this scan (${n} scan${n === 1 ? ' has' : 's have'} one: ${SCANS.filter(s => s.dti).map(s => s.date).join(', ')})`
+      : `<b style="color:#ff6a6a">red</b> left–right · <b style="color:#6fe36f">green</b> front–back · <b style="color:#7aa2ff">blue</b> up–down · brighter = more tightly bundled ` +
+        `<span title="${esc(m.source)}, ${esc(m.scanner)}, ${m.voxel_mm.join(' × ')} mm, carried onto this view with the T1's alignment. Head movement between the two series (usually 1–3 mm) is not corrected, and the map is coarser than the T1. For looking, not a reading.">how to read ⓘ</span>`;
+    if (!V.dti.on || !m) { nv.drawScene(); return; }
+    const v = await nv.addVolumeFromUrl({url: m.file, name: 'dti_col.nii.gz', opacity: V.dti.op / 100});
+    if (tok !== V.dtiTok || !V.dti.on || !V.scan || V.scan.dti !== m) { if (nv.volumes.includes(v)) nv.removeVolume(v); nv.drawScene(); return; }
+    nv.moveVolumeToTop(LV()); nv.drawScene();
   }
   function perfAt(mm) { const p = perfVol(); if (!p || !mm) return '';
     const v = p.getValue(...p.mm2vox(mm)); return v > 0 ? ` · ${V.perf.key === 'asl' ? 'flow' : 'blood volume'} here ${(v / 100).toFixed(1)}× normal brain` : ''; }
@@ -877,7 +907,7 @@
     applyDisplay(); if (!keepView(scan)) V.nv.setRenderAzimuthElevation(110, 15);
     lesionList(scan); simBanner(); serBanner(); V.R('status').textContent = '';
     if (!L.length) V.R('read').textContent = 'Click or drag in a view to move the crosshair; scroll to change slice; right-drag to adjust brightness.';   // not the previous scan's lesion
-    applyContrast(); applyOrient(); applyGlass(); viewsBar(); await applyDose(); await applyPerf(); await applySwell(); await applyGrid();
+    applyContrast(); applyOrient(); applyGlass(); viewsBar(); await applyDose(); await applyPerf(); await applyDti(); await applySwell(); await applyGrid();
     const big = L.slice().sort((a, b) => b.enh - a.enh)[0]; const pk = V.picked && scan.lesions.includes(V.picked) ? V.picked : null;
     if (pk) jump(pk, true);   // a lesion picked during loading wins (loading the images resets the crosshair, so go there again now)
     else if (keepView(scan)) { const k = V.keep; V.nv.drawScene();

@@ -7,17 +7,20 @@
                 and the signal back in (relay chains, cell response). The panel opens with a short row of settings (play,
                 copy-number presets) and an "Expand settings" button; expanded, it adds direction, build-up, copies slider,
                 where the copies sit, drug overlays, show toggles, rough model cards, the seven steps and the gene-group layers,
-                each with what the data shows. The choice is kept in the `cell.view` setting.
+                each with what the data shows. "☢ Radiation" (short row) and "Add radiation" (expanded) play one session of a
+                radiation course onto the cell: photons, the electrons they knock loose, DNA breaks and their repair, with counts
+                scaled to that course's dose per session. The choice is kept in the `cell.view` setting.
    Data: CELL_DATA = {unit, count, short, copies: {start, max, presets: [{n, label, tag}]}, where_note,
            overview: {h, items: [text], s}, stages: [{e: [text], s}] (7, in step order), drugs: {ab, adc, tki: text},
            labels: {key: text}, marks: {trunk: [name], branch: [{n, where}]},
-           layers: {partners|repair|division|stress|marks|other: {t, e: [text], s}}, note}
+           layers: {partners|repair|division|stress|marks|other: {t, e: [text], s}},
+           rad: {start, courses: [{k, label, name, per (Gy per session), fx, e: [text], s}], caveat: [text]} (optional), note}
    Real = the numbers and wording in CELL_DATA. General biology = the route and the chains (this file). Simulated = where each
    dot sits, how many dots there are, the receptor count and every energy value. */
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', nb: true, oth: true, lb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   const BODIES = new Map();
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -49,7 +52,8 @@
 .cellsim .det p,.cellsim .det li{font-size:13px;margin:0 0 5px}
 .cellsim .det ul{margin:0;padding-left:18px}
 .cellsim .src,.cellsim .cnote{font-size:11px;color:var(--muted);word-break:break-word}
-.cellsim .cnote{margin:8px 0 0}`; document.head.appendChild(s); }
+.cellsim .cnote{margin:8px 0 0}
+.cellsim .radonly{display:none}.cellsim.rad .radonly{display:block}.cellsim.rad .cards.radonly{display:grid}`; document.head.appendChild(s); }
 
   /* ---- the cell's parts: made once, the same for every mount (fixed random seed) ---- */
   let sd = 11; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
@@ -101,6 +105,17 @@
   for (const n of TR) { const c = add(NC, onS(RN * 0.62)), d = onS(0.09), rod = []; for (let k = -3; k <= 3; k++) rod.push(add(c, sc(d, k / 3))); tmarks.push({n, p: add(c, sc(d, 0.33)), rod}); }
   const TNF = [-0.62, -0.42, 0.32], CTC = add(NC, [0.24, -0.1, -0.2]);
   for (let k = 0; k < 9; k++) { tnf.push(add(TNF, onS(0.05 * rnd()))); ctcf.push(add(CTC, onS(0.04 * rnd()))); }
+  /* radiation pools, made once. The beam travels along BD; BU and BV span the plane across it. */
+  const BD = nrm([0.78, -0.56, 0.28]), BU = nrm([BD[1], -BD[0], 0]), BV = [BD[1] * BU[2] - BD[2] * BU[1], BD[2] * BU[0] - BD[0] * BU[2], BD[0] * BU[1] - BD[1] * BU[0]];
+  const walk = (p, d, n, stp) => { const t = [p]; for (let i = 0; i < n; i++) { d = nrm(add(d, onS(0.55))); p = add(p, sc(d, stp)); t.push(p); } return t; };
+  const inS = r => sc(onS(1), r * Math.cbrt(rnd()));
+  const disc = r => { const a = rnd() * 6.283, q = r * Math.sqrt(rnd()); return add(sc(BU, q * Math.cos(a)), sc(BV, q * Math.sin(a))); };
+  const rPh = [], rHit = [], rTrk = [], rDsb = [], rSsb = [];
+  for (let i = 0; i < 64; i++) rPh.push({o: disc(1.25), ph: rnd()});
+  for (let i = 0; i < 190; i++) { const p = inS(0.95); rHit.push({p, tf: rnd(), out: nrm(add(BD, onS(0.9))), trk: walk(p, nrm(add(BD, onS(0.6))), 16, 0.06)}); }
+  for (let i = 0; i < 130; i++) rTrk.push({tf: rnd(), trk: walk(add(disc(0.95), sc(BD, -1.15)), nrm(add(BD, onS(0.35))), 38, 0.065)});
+  for (let i = 0; i < 400; i++) rDsb.push({p: add(NC, inS(RN * 0.92)), tf: rnd(), fix: rnd(), keep: i % 25 === 7});
+  for (let i = 0; i < 300; i++) rSsb.push({p: add(NC, inS(RN * 0.95)), ph: rnd()});
   const stops = [[30, 14, 80], [125, 24, 115], [222, 62, 52], [250, 160, 32], [255, 246, 205]];
   const ramp = h => { h = Math.max(0, Math.min(1, h)) * 4; const i = Math.min(3, Math.floor(h)), t = h - i, a = stops[i], b = stops[i + 1]; return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; };
   const TEAL = [60, 215, 200], GREEN = [120, 235, 130], BLUE = [130, 190, 255];
@@ -126,12 +141,26 @@
     stress: 'Cells have alarm chains as well as growth chains. MAP3K5 (also called ASK1) senses stress, such as the by-products of burning fuel in the mitochondria, and passes the alarm through MAP2K4 toward the nucleus. The outcome can be repair, a slowdown, or cell death. On the map: dots travelling from the mitochondria to the nucleus.',
     marks: 'Tumor cells pick up small spelling changes as they divide. Most do nothing to the cell; they work like a family name, showing which cells descend from which. Nothing on hand shows that these changes alter how the cell works, so the map marks where they sit in the DNA and leaves the energy picture unchanged. Blue marks are in about every tumor cell (the trunk); green marks are in part of the tumor (a branch).',
     other: 'TNFAIP3 (also called A20) is a brake on the NF-kB chain, which handles inflammation signals. CTCFL (also called BORIS) helps organize DNA and is normally active only in the testis; some tumors switch it on.'};
+  /* radiation: rough textbook averages per gray (Gy) for X-rays of a few million volts and one cell about 15 micrometres across */
+  const RADN = {ph: 250000, hit: 15, ion: 350000, dsb: 30, pj: 1.8, degc: 0.00024};
+  const RADG = [
+    'The beam is made of X-ray photons: packets of light with no charge, each carrying up to a few million electron-volts, about a million times the energy of a photon of visible light.',
+    'Nearly all of them pass straight through. A cell is mostly water and about 15 thousandths of a millimetre across, while a photon of this energy travels about 15 to 20 cm in water between hits. Of a few hundred thousand photons crossing the cell per gray, about 15 hit anything inside it.',
+    'A hit means the photon strikes one electron in a molecule, usually water, and knocks it out at close to the speed of light. The photon carries on in a new direction with less energy. This is called Compton scattering.',
+    'The freed electron does the damage. It travels a few millimetres, through hundreds of cells, tearing other electrons off molecules as it goes: tens of thousands of times before it stops, most densely at the end of its trail. So most of the damage in any one cell comes from electrons set loose in its neighbors.',
+    'Is anything charged? For an instant, yes. A molecule that loses an electron is an ion, and within a trillionth of a second it falls apart into radicals: fragments with an unpaired electron that react with whatever is next to them. The cell does not hold a charge or store the energy. What stays is chemical damage.',
+    'About two thirds of the DNA damage comes this way, from water split next to the DNA (hydroxyl radicals reach only a few millionths of a millimetre), and about one third from electrons striking the DNA itself.',
+    'Per gray, a cell gets roughly 1,000 breaks in one strand of the DNA ladder, a few thousand damaged letters, and 20 to 40 breaks through both strands. One-strand damage is mended within minutes using the other strand as the pattern. A double-strand break has no pattern next to it. Most are rejoined within hours; a few are joined wrongly or left open.',
+    'A cell with wrongly joined or open breaks usually keeps working until it next tries to divide, and fails then. That is one reason a treated lesion changes over weeks, not hours. Healthy cells get the same kinds of damage; shaping the dose to the target and splitting it into sessions is how the difference is made.',
+    'On the energy map: a whole session leaves less energy in the cell than the cell burns by itself in a few seconds, and warms it by thousandths of a degree. Radiation works by where the energy lands, not by how much there is. What it does switch on is the repair crew (turn on the DNA repair group to see it light up).'];
+  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated.';
+  const RC = (C.rad && C.rad.courses) || [];
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
   function mount(body, h) {
     if (body._cellStop) body._cellStop();
     body.innerHTML = '';
-    const root = el('div', 'cellsim' + (st.open ? ' open' : '')), stage = el('div', 'stage'); stage.style.height = h + 'px';
+    const root = el('div', 'cellsim' + (st.open ? ' open' : '') + (RC.some(c => c.k === st.rad) ? ' rad' : '')), stage = el('div', 'stage'); stage.style.height = h + 'px';
     const cv = el('canvas'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'A tumor cell in 3D; brighter areas use more energy. Simulated.');
     const zoomBox = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−'), zre = el('button', 'txt', 'Reset');
     zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out');
@@ -139,7 +168,7 @@
     stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false;
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null;
     const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); };
     const L = k => !!st.layers[k] && !!LY[k];
 
@@ -147,9 +176,11 @@
     const bar0 = el('div', 'bar'), play = el('button', '', 'Pause');
     bar0.appendChild(play);
     const cpBtns = (C.copies.presets || []).map(p => { const b = el('button', '', p.label); b.onclick = () => setCopies(p.n); bar0.appendChild(b); return [p, b]; });
+    const radTog = el('button', '', '☢ Radiation'); if (RC.length) bar0.appendChild(radTog);
     bar0.appendChild(el('span', 'sp'));
     const exp = el('button', '', ''); bar0.appendChild(exp);
     root.appendChild(bar0);
+    if (RC.length) root.appendChild(el('p', 'cnote radonly nfKeep', RADKEY));
     const setOpen = o => { st.open = o; save(); root.classList.toggle('open', o); exp.textContent = o ? 'Fewer settings ▴' : 'Expand settings ▾'; exp.setAttribute('aria-expanded', o); };
     exp.onclick = () => setOpen(!st.open);
 
@@ -166,12 +197,17 @@
     const drugcap = el('p', 'cnote');
     const showDrug = () => { const d = DRUG[st.drug]; drugcap.textContent = st.drug === 'none' ? '' : d.g + (C.drugs && C.drugs[st.drug] ? ' ' + C.drugs[st.drug] : ''); };
     group('Add a drug', Object.keys(DRUG).map(k => [k, DRUG[k].name]), () => st.drug, v => { st.drug = v; save(); showDrug(); });
+    const br = el('div', 'bar'); br.appendChild(el('span', 'lab', 'Add radiation'));
+    const radBtns = [['none', 'None']].concat(RC.map(c => [c.k, c.label])).map(([k, t]) => { const x = el('button', '', t); x.onclick = () => setRad(k); br.appendChild(x); return [k, x]; });
+    if (RC.length) full.appendChild(br);
     const bs = el('div', 'bar'); bs.appendChild(el('span', 'lab', 'Show'));
     for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
     full.appendChild(bs);
     const cards = el('div', 'cards'), k1 = el('b'), k2 = el('b'), k3 = el('b');
     for (const [t, b] of [['Gene copies per tumor cell', k1], ['Receptors on surface (rough, model)', k2], ['Share of protein making (rough, model)', k3]]) { const d = el('div'); d.append(b, t); cards.appendChild(d); }
-    full.append(cards, drugcap);
+    const rcards = el('div', 'cards radonly'), r1 = el('b'), r2 = el('b'), r3 = el('b'), r4 = el('b'), r5 = el('b');
+    for (const [t, b] of [['Photons crossing this cell, one session', r1], ['Photons that hit something inside it', r2], ['Molecules that lose an electron', r3], ['Breaks through both DNA strands (20 to 40 per gray)', r4], ['Energy left in the cell, one session', r5]]) { const d = el('div'); d.append(b, t + ' · rough'); rcards.appendChild(d); }
+    full.append(cards, rcards, drugcap);
     const cols = el('div', 'cols'), left = el('div'), det = el('div', 'det'); cols.append(left, det); full.appendChild(cols);
     left.appendChild(el('h4', '', 'Steps'));
     const sl = el('div', 'lst'); left.appendChild(sl);
@@ -185,17 +221,31 @@
     if (C.note) full.appendChild(el('p', 'cnote', C.note));
     const fill = (title, g, gh, e, eh, s) => {
       det.replaceChildren(el('h3', '', title));
-      if (g) { det.appendChild(el('h4', '', gh)); det.appendChild(el('p', '', g)); }
+      if (g) { det.appendChild(el('h4', '', gh)); (Array.isArray(g) ? g : [g]).forEach(x => det.appendChild(el('p', '', x))); }
       if (e && e.length) { det.appendChild(el('h4', '', eh)); const ul = el('ul'); e.forEach(x => ul.appendChild(el('li', '', x))); det.appendChild(ul); }
       if (s) det.appendChild(el('p', 'src', 'Source: ' + s));
     };
     const showDetail = () => {
       if (focus >= 0) { const s = STAGES[focus], d = C.stages[focus] || {}; fill((focus + 1) + '. ' + s[0], s[1], 'What happens (general biology)', d.e, 'In the data', d.s); return; }
+      if (R) { fill(R.name, RADG, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
       const o = C.overview || {}; fill(o.h || 'In the data', '', '', o.items, 'Pick a step or a gene group to see what the records show for it', o.s);
     };
     const showLayer = k => fill(LY[k].t, LAYG[k], 'What these do (general biology)', LY[k].e, 'In the data', LY[k].s);
     const endBuild = () => { if (tl < 1) { tl = 1; tls.value = 100; setPlay(false); } };
     const setFocus = i => { focus = focus === i ? -1 : i; sb.forEach((b, j) => b.classList.toggle('on', j === focus)); if (focus >= 0) endBuild(); showDetail(); };
+    const big = n => n >= 1e6 ? (n / 1e6).toFixed(1) + ' million' : n >= 1e4 ? Math.round(n / 1000) + ' thousand' : String(Math.round(n));
+    const markRad = () => {
+      radBtns.forEach(([k, x]) => x.classList.toggle('on', k === (R ? R.k : 'none'))); radTog.classList.toggle('on', !!R); root.classList.toggle('rad', !!R);
+      if (!R) return;
+      r1.textContent = 'about ' + big(R.per * RADN.ph); r2.textContent = 'about ' + big(R.per * RADN.hit); r3.textContent = 'about ' + big(R.per * RADN.ion);
+      r4.textContent = 'about ' + big(R.per * RADN.dsb); r5.textContent = (R.per * RADN.pj).toFixed(1) + ' pJ, warms it ' + (R.per * RADN.degc).toFixed(4) + ' °C';
+    };
+    const setRad = k => {
+      R = RC.find(c => c.k === k) || null; st.rad = R ? R.k : 'none'; if (R) st.radLast = R.k; save(); rt = 0; markRad();
+      if (R) { focus = -1; sb.forEach(x => x.classList.remove('on')); endBuild(); }
+      showDetail();
+    };
+    radTog.onclick = () => setRad(R ? 'none' : (st.radLast || (C.rad && C.rad.start) || RC[0].k));
     const setPlay = p => { playing = p; play.textContent = p ? 'Pause' : 'Play'; };
     play.onclick = () => { if (playing) setPlay(false); else { if (tl >= 1) tl = 0; setPlay(true); } };
     tls.oninput = () => { tl = tls.value / 100; setPlay(false); };
@@ -218,7 +268,8 @@
 
     const proj = p => { const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit); const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, f = 3.2 / (3.2 - z), s = Math.min(H * 0.4, W * 0.36) * zoom; return [W * 0.46 + x * f * s, H * 0.5 - y * f * s, f * zoom * Math.min(1, H / 560 + 0.25)]; };
     const dot = (p, r, col, a) => { const q = proj(p); ctx.fillStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + a + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.4, r * q[2]), 0, 6.283); ctx.fill(); };
-    const hot = (p, hh, r, a) => { if (a <= 0.01) return; const c = ramp(hh); dot(p, r * 2.7, c, a * 0.16); dot(p, r, c, a * 0.85); };
+    const hot = (p, hh, r, a) => { a *= dimF; if (a <= 0.01) return; const c = ramp(hh); dot(p, r * 2.7, c, a * 0.16); dot(p, r, c, a * 0.85); };
+    const line = (a, b, col, al) => { const p = proj(a), q = proj(b); ctx.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + al + ')'; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); };
     const vis = s => { let v = Math.max(0, Math.min(1, tl * 8.2 - s)); if (st.mode === 'out' && s > 4) v = 0; if (st.mode === 'in' && s < 4) v = 0; if (focus >= 0 && focus !== s) v *= 0.12; return v; };
     const path = (a, b, c, sp, ph, T) => { const u = (T * sp + ph) % 1; return u < 0.5 ? mix(a, b, u * 2) : mix(b, c, u * 2 - 1); };
     const ringC = i => mix(rings[i].cp, rings[i].ch, wv);
@@ -263,6 +314,7 @@
       if (playing) { tl += dt / 18; if (tl >= 1) { tl = 1; setPlay(false); } tls.value = Math.round(tl * 100); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
+      dimF = R ? 0.5 : 1; if (R) { rt += dt; if (rt > 25) rt = 0; }
       const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), fire = DRUG[drug].fire, resp = 0.35 + 0.65 * fire;
       for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
       for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
@@ -292,7 +344,7 @@
       v = vis(6);
       for (const p of genes) hot(p, (0.3 + 0.62 * f) * resp + 0.05 * Math.sin(T * 3 + p[0] * 30), 2.3, v);
       if (L('partners')) { for (const x of her3) if (x.i < nrec) dot(x.p, 1.7, [175, 150, 255], 0.85); for (const x of egfr) if (x.i < nrec) dot(x.p, 1.9, [110, 170, 255], 0.9); for (let i = 0; i < Math.min(70, 10 + copies * 2); i++) hot(gab[i], 0.35 + 0.35 * f * fire, 1.8, 1); }
-      if (L('repair')) for (const p of repair) hot(p, drug === 'adc' ? 0.42 + 0.12 * Math.sin(T * 4 + p[0] * 50) : 0.22, 1.7, 1);
+      if (L('repair')) for (const p of repair) hot(p, R && rt > 1 ? 0.8 + 0.15 * Math.sin(T * 5 + p[0] * 50) : drug === 'adc' ? 0.42 + 0.12 * Math.sin(T * 4 + p[0] * 50) : 0.22, 1.7, R ? 2 : 1);
       if (L('division')) { for (let i = 0; i < spin.length; i++) hot(spin[i], 0.72 + 0.2 * Math.sin(T * 4 - i * 0.5), 1.5, 0.9); hot(P1, 1, 4.5, 1); hot(P2, 1, 4.5, 1); }
       if (L('stress')) for (const m of stress) hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.58, 1.8, 1);
       if (L('marks')) {
@@ -303,7 +355,38 @@
       if (L('other')) { for (const p of tnf) hot(p, 0.5, 1.8, 1); for (const p of ctcf) hot(p, 0.5, 1.8, 1); }
       const mv = Math.min(1, tl * 1.5) * (focus >= 0 && focus !== 6 ? 0.3 : 1);
       for (const p of mito) hot(p, 0.22 + 0.45 * f * tl * resp, 1.3, mv * 0.8);
+      let made = 0, open = 0, nD = 0;
+      if (R) {
+        const per = R.per, BEAM = 12, on = rt < BEAM, rp = Math.max(0, Math.min(1, (rt - BEAM - 0.5) / 9));
+        const BL = [150, 205, 255], PK = [255, 70, 125], WH = [255, 255, 255];
+        ctx.lineWidth = 1;
+        if (on) { const nPh = Math.min(rPh.length, Math.max(2, Math.round(per * 5))); for (let i = 0; i < nPh; i++) { const m = rPh[i], u = (T / 0.6 + m.ph) % 1, a = add(m.o, sc(BD, -2 + 4 * u)); line(a, add(a, sc(BD, 0.45)), [170, 200, 255], 0.3); } }
+        const trail = (trk, age, grow, life) => { if (age < 0 || age > life) return; const fd = 1 - age / life, n = Math.min(trk.length, Math.ceil(age / grow * trk.length)); for (let k = 0; k < n; k++) dot(trk[k], k > trk.length - 5 ? 1.7 : 1.2, BL, fd * 0.8); };
+        const nT = Math.min(rTrk.length, Math.round(per * 10)), nH = Math.min(rHit.length, Math.round(per * RADN.hit));
+        for (let i = 0; i < nT; i++) trail(rTrk[i].trk, rt - rTrk[i].tf * BEAM, 0.7, 2.6);
+        for (let i = 0; i < nH; i++) {
+          const h = rHit[i], age = rt - h.tf * BEAM; if (age < 0 || age > 3) continue;
+          if (age < 0.5) { line(add(h.p, sc(BD, -2.2)), h.p, [200, 220, 255], 0.7 * (1 - age / 0.5)); dot(h.p, 2 + 5 * (1 - age / 0.5), WH, 0.9 * (1 - age / 0.5)); }
+          if (age < 0.9) line(h.p, add(h.p, sc(h.out, Math.min(2.2, age * 4))), [170, 200, 255], 0.5 * (1 - age / 0.9));
+          trail(h.trk, age, 0.5, 3);
+        }
+        if (on) { const nS = Math.min(rSsb.length, Math.round(per * 33)); for (let i = 0; i < nS; i++) { const m = rSsb[i]; if (Math.sin(T * 7 + m.ph * 60) > 0.93) dot(m.p, 1.2, [255, 185, 110], 0.7); } }
+        nD = Math.min(rDsb.length, Math.round(per * RADN.dsb));
+        for (let i = 0; i < nD; i++) {
+          const d = rDsb[i], age = rt - d.tf * BEAM; if (age < 0) continue; made++;
+          const o = d.keep ? 1 : 1 - Math.max(0, Math.min(1, (rp - d.fix * 0.88) / 0.12)); if (o <= 0) continue; if (o > 0.5) open++;
+          if (age < 0.4) dot(d.p, 2 + 5 * (1 - age / 0.4), WH, 0.8 * (1 - age / 0.4));
+          dot(d.p, 2.1, PK, 0.95 * o); dot(d.p, 5, PK, 0.16 * o);
+        }
+      }
       ctx.globalCompositeOperation = 'source-over';
+      if (R) {
+        const on = rt < 12, txt = on ? 'Beam on · ' + (R.per * rt / 12).toFixed(1) + ' of ' + R.per + ' Gy · breaks through both DNA strands so far: ' + made
+          : 'Beam off · repair over the next hours (sped up) · breaks still open: ' + open + ' of ' + nD;
+        ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        const tw = Math.min(W - 24, ctx.measureText(txt).width); ctx.fillStyle = 'rgba(4,6,10,0.6)'; ctx.fillRect(9, 23, tw + 8, 20);
+        ctx.fillStyle = on ? 'rgba(190,220,255,0.98)' : 'rgba(255,150,180,0.98)'; ctx.fillText(txt, 13, 33, W - 24);
+      }
       if (st.lb) {
         ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         for (const l of labels) { if (!l[2]()) continue; const p = typeof l[1] === 'function' ? l[1]() : l[1], q = proj(p), tw = ctx.measureText(l[0]).width, tx = (q[0] + tw + 14 > W - 56) ? q[0] - tw - 10 : q[0] + 8; ctx.fillStyle = 'rgba(4,6,10,0.55)'; ctx.fillRect(tx - 3, q[1] - 9, tw + 6, 18); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText(l[0], tx, q[1]); ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); }
@@ -316,7 +399,7 @@
     }
     body.appendChild(root);
     body._cellStop = () => { dead = true; };
-    setOpen(!!st.open); kpi(); showDrug(); showDetail(); size();
+    setOpen(!!st.open); kpi(); showDrug(); markRad(); if (R) endBuild(); showDetail(); size();
     if (window.IntersectionObserver) new IntersectionObserver(es => { vis0 = es[es.length - 1].isIntersecting; }).observe(stage);
     requestAnimationFrame(frame);
   }
@@ -334,7 +417,7 @@
   /* Library: its own section, "Cell sim", first in the list */
   MRD.section = (elx, q) => {
     o.section(elx, q);
-    if (q && !'cell sim simulation 3d energy map her2 erbb2 receptor gene copies nucleus ribosome golgi membrane signal pathway mitochondria ecdna'.includes(q)) return;
+    if (q && !'cell sim simulation 3d energy map radiation photon beam dose her2 erbb2 receptor gene copies nucleus ribosome golgi membrane signal pathway mitochondria ecdna'.includes(q)) return;
     const SEC = section(elx, 'cellsim', TITLE, C.count || '', false, 'sec', q);
     const first = [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC);
     if (first) elx.insertBefore(SEC, first);

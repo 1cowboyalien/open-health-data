@@ -91,7 +91,8 @@
     return '<details class="dna-cell"><summary><span>' + esc(c) + ' …</span></summary>' + esc(t) + '</details>'; };
   const chip = d => { const c = d.given ? 'given' : d.status === 'approved-here' ? '' : d.status === 'approved-other' ? 'other' : 'inv';
     const tip = d.cls + ' · ' + STAT[d.status] + (d.given ? '\nIn the medication records: ' + fd(d.given.first) + ' to ' + fd(d.given.last) : '\nNot in the medication records') + (d.note ? '\n' + d.note : '');
-    return '<span class="dna-chip ' + c + '" title="' + esc(tip) + '">' + (d.given ? '✓ ' : '') + esc(d.drug) + '</span>'; };
+    const vk = typeof VMAP === 'object' && VMAP[String(d.drug).toLowerCase()];   // a drug with a how-it-works picture opens it on click
+    return '<span class="dna-chip ' + c + (vk ? ' dna-see" data-vis="' + esc(vk) : '') + '" title="' + esc(tip + (vk ? '\nClick to see how it works' : '')) + '">' + (d.given ? '✓ ' : '') + esc(d.drug) + (vk ? ' ▸' : '') + '</span>'; };
   const bar = g => { const p1 = pos(1), p = pos(g.ratio), cls = g.state === 'average' ? 'av' : g.ratio > 1 ? 'up' : 'dn';
     const l = Math.min(p, p1), w = Math.max(Math.abs(p - p1), .6);
     const lab = g.ratio >= 1 ? 'left:' + (p + .5) + '%' : 'right:' + (100 - p + .5) + '%';
@@ -114,11 +115,12 @@
   const rowKeys = (cells, heads) => { const ks = [], put = (i, k) => { if (k && !ks.some(x => x[1] === k)) ks.push([i, k]); };
     put(0, (cells.length > 1 && VMAP[(cells[0] + ' ' + cells[1]).trim().toLowerCase()]) || visKey(cells[0]));
     heads.forEach((c, i) => { if (i && NAMECOL(c)) put(i, visKey(cells[i])); }); return ks; };
-  const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Read depth across the gene', igv: 'Explore in IGV'};
+  const VMODES = {copy: 'Copy number', site: 'Depth at the change', letters: 'The letters', gene: 'Read depth across the gene', how: 'How it works', igv: 'Explore in IGV'};
   const VCAP = {
     copy: 'Each dot compares the tumor\'s read depth with its own normal sample, and then with the average for the whole genome: 1× is average, 2× is twice as many reads as average. Top: the whole chromosome. Bottom: the stretch around the gene, enlarged. Depth is not the same as copies per cell, which also depends on how much of the sample was tumor. The two colours are two laboratories\' reads.',
     site: 'How many reads cover each letter, one row per sample. Orange: reads that carry the change; the pale band marks its position. These are simple counts made for the picture; figures elsewhere in this section use stricter rules and can differ by a few reads.',
     letters: 'Ten reads picked at random from each sample, written out letter by letter under the reference. Because they are picked at random, the share that carry the change is about the share in the whole sample.',
+    how: 'Top row: the drug\'s steps, drawn (not to scale). Middle row: real molecular shapes from public structure databases; each caption says whether the shape was measured in a laboratory or predicted by software, and whether it shows the drug itself or a close relative. Bottom row: what Erica\'s own records and DNA show for this drug and its target. How the drug works is general knowledge from its label, not from her records.',
     gene: 'Read depth across the gene, one row per sample. Peaks sit on exons because these tests read exons only. Peaks with no exon drawn beneath belong to a neighbouring gene.'};
   const SCALE_NOTE = 'Samples were not sequenced to the same total depth, so part of a height difference on "Same scale" is simply how much each sample was sequenced. The copy number picture corrects for that.';
   let ACCESS = {igv: false}, IGVEL = null, IGVB = null, IGVBUSY = Promise.resolve(), IGVLIB = null, IGVT = null, IGVMAX = null;
@@ -201,10 +203,10 @@
   const strip = (ks, cur) => '<div class="dna-strip">' + ks.map(k => { const it = VI[k];
     return '<button class="dna-tile' + (k === cur ? ' on' : '') + '" data-vis="' + esc(k) + '" title="' + esc(it.title + (it.name ? ' ' + it.name : '') + (it.label ? '\n' + it.label : '')) + '"><img loading="lazy" src="/dna/img/' + encodeURIComponent(k) + '_' + (it.thumb ? 'thumb' : tilePic(it)) + '.png" alt=""><b>' + esc(it.title) + '</b><span>' + esc(it.name || it.label || '') + '</span></button>'; }).join('') + '</div>';
   function visCard(key, auto) {   // auto: shown without being asked for (the first of a view), so it never starts the genome browser by itself
-    const it = VI[key], modes = it.pics.concat(ACCESS.igv && VIS.tracks ? ['igv'] : []);
+    const it = VI[key], modes = it.pics.concat(ACCESS.igv && VIS.tracks && it.kind !== 'drug' ? ['igv'] : []);
     let m = V.vmode || 'letters'; if (!modes.includes(m) || (auto && m === 'igv')) m = modes.includes('letters') ? 'letters' : modes[0];
     const scaled = m === 'site' || m === 'gene' || m === 'igv';
-    let h = '<div class="dna-card dna-vis" data-viskey="' + esc(key) + '"><h4><button class="dna-b" data-visx title="Close">×</button>What it looks like: ' + esc(it.title) + (it.name ? ' ' + esc(it.name) : '') + (it.label ? ' <span class="dna-sub">' + esc(it.label) + '</span>' : '') + '</h4>' +
+    let h = '<div class="dna-card dna-vis" data-viskey="' + esc(key) + '"><h4><button class="dna-b" data-visx title="Close">×</button>' + (it.kind === 'drug' ? 'How it works: ' : 'What it looks like: ') + esc(it.title) + (it.name ? ' ' + esc(it.name) : '') + (it.label ? ' <span class="dna-sub">' + esc(it.label) + '</span>' : '') + '</h4>' +
       '<div class="dna-vtabs">' + modes.map(k => '<button class="dna-b' + (k === m ? ' on' : '') + '" data-vmode="' + k + '">' + VMODES[k] + '</button>').join('') +
       (scaled ? '<span style="color:var(--muted)">|</span><span style="font-size:11px;color:var(--ink2)">Read-depth scale:</span><button class="dna-b' + (V.vsame ? '' : ' on') + '" data-vsame="0" title="Each row is stretched to fill its own height, so shapes are easy to see">Auto scale</button><button class="dna-b' + (V.vsame ? ' on' : '') + '" data-vsame="1" title="All rows share one scale, so the height difference is the difference in read count. ' + esc(SCALE_NOTE) + '">Same scale</button>' : '') + '</div>';
     if (m === 'igv') {

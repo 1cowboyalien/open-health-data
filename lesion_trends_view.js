@@ -154,14 +154,35 @@
   let AN = anchor();   // set again on every draw
   const anWhy = A => A.by === 'viewer' ? (A.vd !== A.date ? 'the latest measured scan before the one in the slice viewer, ' + fd(A.vd) : 'the scan in the slice viewer')
     : A.by === 'cursor' ? 'the latest measured scan at the locked cursor' : 'the latest scan; open the slice viewer or lock the cursor to pick another';
+  /* what a lesion was on the badges' scan: measured there, or a state with no volume (removed by surgery, not seen, too small to
+     outline, seen but not outlinable), or nothing (no reading of it on that scan, e.g. before it appeared). Dan, 2026-12-09: a lesion
+     removed or no longer seen showed the rate of its last measured period (L02 ↑15 d after its removal, L01 and L13 ↑ from 2025);
+     such a lesion now says what it was on that scan instead, and its old rate is only in the hover box, labelled old. */
+  function onScan(id, A) {
+    const m = LS.measured.find(r => r.lesion === id && r.date === A && !r.none); if (m) return {m};
+    const s = (LS.states || []).find(r => r.lesion === id && r.date === A) || LS.measured.find(r => r.lesion === id && r.date === A && r.none);
+    if (s) return {state: /removed by surgery|resect/i.test(s.note || '') ? 'removed' : s.below === 'tiny' ? 'too small' : 'not seen', s};
+    const q = (LS.seen_not_outlined || []).find(r => r.lesion === id && r.date === A);
+    return q ? {state: 'seen, no outline', s: q} : null;
+  }
+  const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+  function stateTip(id, A, o) {
+    const lm = ptsOf(id).filter(p => p.v > 0 && p.t <= ms(A)).pop(), lf = latest(id, A);
+    const why = o.s.note ? o.s.note.replace(/^[^:]*:\s*/, '') : o.s.why || '';
+    return 'As of the ' + fd(A) + ' scan (' + anWhy(AN) + ')\n' + o.state[0].toUpperCase() + o.state.slice(1) + ' on that scan' + (why ? ': ' + clip(why, 160) : '') +
+      (lm ? '\nLast measured ' + fd(lm.date) + ' (' + fv(lm.v) + ')' : '') +
+      (lf ? '\nIts last rate (old, ' + lf.P.label.replace(/^After/, 'after') + ' up to ' + fd(lf.last.date) + '): ' + rateTxt(lf.k) : '');
+  }
   function chipBadge(id) {
     const A = AN.date; if (!A) return null;
+    const o = onScan(id, A); if (!o) return null;
+    if (o.state) return {text: o.state, dir: 'flat', tip: stateTip(id, A, o)};
     const lf = latest(id, A); if (!lf) return null;
     const pj = A === LASTD && PJ && PJ.lesions.find(r => r.id === id), unclear = !!(pj && pj.rate && pj.rate.unclear);   // the projection's ranges are for the latest scan only
     const flat = !lf.k || !isFinite(lf.k) || Math.abs(Math.LN2 / lf.k) > 3650, stale = lf.last.date < A;
     return {text: unclear ? 'no clear change' : flat ? 'flat' : fdays(Math.LN2 / lf.k), dir: flat || unclear ? 'flat' : lf.k > 0 ? 'up' : 'down', weak: lf.weak && !unclear, stale,
-      tip: 'As of the ' + fd(A) + ' scan (' + anWhy(AN) + ')\n' + (stale ? 'Not measured on that scan: last measured ' + fd(lf.last.date) + '\n' : '') +
-        'Rate: ' + rateTxt(lf.k) + ' (' + perMonth(lf.k) + ') ' + lf.P.label.toLowerCase() + ', ' + lf.n + ' scans up to then' +
+      tip: 'As of the ' + fd(A) + ' scan (' + anWhy(AN) + ')\n' + (stale ? 'No rate since the last treatment yet: this one is from ' + lf.P.label.replace(/^After/, 'after') + ', up to ' + fd(lf.last.date) + '\n' : '') +
+        'Rate: ' + rateTxt(lf.k) + ' (' + perMonth(lf.k) + ') ' + lf.P.label.replace(/^After/, 'after') + ', ' + lf.n + ' scans up to then' +
         (unclear ? '\nNo clear change: the likely ranges of the volumes behind this rate overlap' : '') + (lf.weak ? '\n' + WARN + ' read loosely: ' + whyTxt(lf) : '')};
   }
   /* hover-box text: long sentences from the data are wrapped by hand (the chart library does not wrap) */
@@ -237,7 +258,7 @@
     const ids = LS.lesions.filter(l => LS.measured.some(m => m.lesion === l.id && !m.none)).map(l => l.id);
     body.append(LesionChips.row({ids, color: i => LCOL[i], name: i => LNAME[i], hidden: V.hidden, badge: chipBadge,
       onChange: h => { setHidden(h); redraw(); }, noneTip: 'Hide every lesion line (with Total on, only the total is left)',
-      badgeNote: AN.date ? 'badge = rate as of ' + fd(AN.date) + ' (' + anWhy(AN) + '; the solid line on the chart): ↑ doubling time · ↓ halving time · grey = no clear change · faded = not on that scan'
+      badgeNote: AN.date ? 'badge = rate as of ' + fd(AN.date) + ' (' + anWhy(AN) + '; the solid line on the chart): ↑ doubling time · ↓ halving time · grey = no clear change · removed / not seen / too small = what that scan showed (hover: when last measured)'
         : 'no badges: the locked cursor is before the first measured scan'}));
   }
 
@@ -276,16 +297,17 @@
     let h = '<div style="overflow:auto"><table class="ltr-tbl ltr-per"><tr><th>Lesion</th>' +
       PERIODS.map(P => `<th${sh(P)} title="${P.t.treatment}, ${P.t.start}; from the last scan before it until the next treatment">${P.label}<small style="display:block;font-weight:400;color:var(--muted)">${P.t.start}</small></th>`).join('') +
       (AN.date ? `<th title="Each lesion's rate as of the ${fd(AN.date)} scan (${anWhy(AN)}): the same as its button">As of<small style="display:block;font-weight:400;color:var(--muted)">${fd(AN.date)}</small></th>` : '<th>As of</th>') + '</tr>';
-    L.forEach(l => { const pts = ptsOf(l.id).map(p => Object.assign({field: p.m.field}, p)), lf = AN.date ? latest(l.id, AN.date) : null;
+    L.forEach(l => { const pts = ptsOf(l.id).map(p => Object.assign({field: p.m.field}, p)), o = AN.date ? onScan(l.id, AN.date) : null, lf = o && !o.state ? latest(l.id, AN.date) : null;
       h += `<tr><td><b style="color:${LCOL[l.id]}" title="${LNAME[l.id]}">${l.id}</b></td>` + PERIODS.map(P => cell(periodFit(pts, P), P.t.lesions.includes(l.id) && !P.wb).replace('<td', '<td' + sh(P))).join('') +
-        (lf ? `<td class="${upCls(lf.k)}"${lf.weak ? ' style="opacity:.75" title="' + WARN + ' read loosely: ' + whyTxt(lf) + '"' : ''}><b>${rateTxt(lf.k)}</b>${lf.weak ? ' ' + WARN : ''}</td>` : '<td class="na">—</td>') + '</tr>'; });
+        (lf ? `<td class="${upCls(lf.k)}"${lf.weak ? ' style="opacity:.75" title="' + WARN + ' read loosely: ' + whyTxt(lf) + '"' : ''}><b>${rateTxt(lf.k)}</b>${lf.weak ? ' ' + WARN : ''}</td>`
+          : o && o.state ? `<td class="na" title="${stateTip(l.id, AN.date, o).replace(/"/g, '&quot;')}">${o.state}</td>` : '<td class="na">—</td>') + '</tr>'; });
     if (V.total) { const T = totals(L).filter(e => !e.partial);
       h += '<tr><td><b>Total</b></td>' + PERIODS.map(P => cell(fitLog(T, P.a, P.b), false)).join('') + '<td></td></tr>'; }
     body.insertAdjacentHTML('beforeend', h + '</table></div>');
     const note = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '6px';
     note.innerHTML = 'Each cell: a steady-% trend fitted to that lesion\'s scans from the last scan before the treatment until the next treatment starts (so it includes the response to that treatment). ' +
       '<span class="ltr-up">×2 in … = doubling time</span> (growing), <span class="ltr-dn">½ in … = halving time</span> (shrinking). ◎ = SRS aimed at this lesion in that course (whole-brain radiation covers all). ' +
-      'Shaded column = the period of the ' + (AN.date ? fd(AN.date) : '') + ' scan the buttons are as of; "As of" = each lesion\'s rate up to that scan. ' + WARN + ' = a weak trend, shown lighter: the scans mix 1.5T and 3T or different sequence types, or it leans on low-confidence points (hover the cell for which). "short span" = under a month between first and last scan: read loosely. Fits need 2+ scans with the lesion seen.';
+      'Shaded column = the period of the ' + (AN.date ? fd(AN.date) : '') + ' scan the buttons are as of; "As of" = each lesion\'s rate up to that scan, or what that scan showed when it has no volume there (removed, not seen, too small). ' + WARN + ' = a weak trend, shown lighter: the scans mix 1.5T and 3T or different sequence types, or it leans on low-confidence points (hover the cell for which). "short span" = under a month between first and last scan: read loosely. Fits need 2+ scans with the lesion seen.';
     body.append(note);
   }
 
@@ -509,7 +531,7 @@
       (V.back && BC ? 'Fine dotted lines before the first scan = the estimate described above, not measurements; the grey fan = the same for the total, from the fast to the slow doubling time. ' : '') +
       (projPlug ? '<b style="color:#e0a020">Dashed lines with hollow points after the latest scan = the projection (a scenario, not a forecast)</b>; its hollow points sit on the amber date lines (' + Projection.datesText() + '), which mark the same dates in every panel' + (log ? '' : '; on the linear scale lines that leave the top are larger than the scale (switch to Log)') +
         (projShown && fits.length ? '; while it shows, the fitted trends\' labels are in the table under the chart instead of the right-hand column' : '') + '. ' : '') +
-      'Hover a point for the rate since the previous scan (none for scans under ' + MINGAP + ' days apart). Arrows on the chips = each lesion\'s rate as of the scan marked by the solid line and ringed points (the slice viewer\'s scan, else the locked cursor\'s, else the latest): fitted over that scan\'s treatment period, using scans up to it. Bands: orange = whole-brain radiation, purple = SRS.';
+      'Hover a point for the rate since the previous scan (none for scans under ' + MINGAP + ' days apart). Arrows on the chips (or removed / not seen / too small, when the lesion has no volume on that scan) = each lesion\'s rate as of the scan marked by the solid line and ringed points (the slice viewer\'s scan, else the locked cursor\'s, else the latest): fitted over that scan\'s treatment period, using scans up to it. Bands: orange = whole-brain radiation, purple = SRS.';
     body.append(note);
   }
 

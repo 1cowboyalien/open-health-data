@@ -999,6 +999,9 @@
   document.addEventListener('ohd:date', e => follow(e.detail.t));
   function drawViewer(id, body) {
     const w = viewerEl(); body.innerHTML = ''; body.appendChild(w); sizeBox(id);
+    /* panels are rebuilt one by one (ticking any panel redraws them all): Lesions over time may have been drawn while this viewer was
+       off the page and fallen back to the latest scan. Say again which scan is shown once the rebuild is done. */
+    setTimeout(() => { if (V.scan) document.dispatchEvent(new CustomEvent('ohd:mriscan', {detail: {date: V.scan.date}})); }, 0);
     if (!SCANS.length) { V.R('status').textContent = 'No measured scans yet.'; return; }
     const lt = window.lockT ? window.lockT() : null, ls = lt == null ? undefined : scanOn(lt);
     if (!V.scan && ls === null) { blank(lt); return; }   // locked before the first scan: nothing to show yet

@@ -847,12 +847,14 @@
     V.keep = V.nv && V.scan && V.nv.volumes.length ? {mm: Array.from(V.nv.frac2mm(V.nv.scene.crosshairPos)).slice(0, 3), pan: Array.from(V.nv.scene.pan2Dxyzmm || [0, 0, 0, 1]),
       az: V.nv.scene.renderAzimuth, el: V.nv.scene.renderElevation, z3: V.nv.volScaleMultiplier || 1} : null;
     V.scan = scan; V.R('scan').value = scan.date; V.picked = null; projSync();   // picked: the lesion the user chose while this scan was loading
+    document.dispatchEvent(new CustomEvent('ohd:mriscan', {detail: {date: scan.date}}));   // Lesions over time: its rate badges are as of this scan (lesion_trends_view.js)
     /* one load at a time: NiiVue's loads overlap badly (an older scan finishing last replaced the newer one).
        Each pick waits for the load before it; picks that were overtaken while waiting are skipped. */
     const tok = V.loadTok = (V.loadTok || 0) + 1;
     const p = V.queue = (V.queue || Promise.resolve()).catch(() => {})
       .then(() => tok === V.loadTok ? loadNow(scan).catch(err => { if (tok === V.loadTok) loadFailed(scan, err); throw err; }) : null);
     p.catch(() => {});   // reported in the viewer by loadFailed; callers that wait still see the failure
+    p.then(() => { if (tok === V.loadTok) document.dispatchEvent(new CustomEvent('ohd:mriscan', {detail: {date: scan.date}})); }, () => {});   // again once shown: on first open the panel may not be on the page yet when the load starts
     return p;
   }
   /* A scan that can't be fetched: say which one and why, in words, instead of leaving "loading scan…" up (seen 2026-11-18 on a
@@ -980,12 +982,14 @@
     setTimeout(() => { load(date).catch(() => {}); const w = document.querySelector(`.cmp[data-id="${IDV}"]`); if (w) w.scrollIntoView({block: 'start', behavior: 'smooth'}); }, 50);
   }
   window.openMriViewer = openViewer;   // the phone start screen's Latest MRI card (phone_view.js)
+  /* the scan the slice viewer shows, or null when it is closed or blank (before the first scan): Lesions over time reads it */
+  window.mriViewerDate = () => V.scan && V.el && document.body.contains(V.el) && !V.el.classList.contains('nvblank') ? V.scan.date : null;
   /* follow the locked cursor ("go to a date", make_lab_view.py goToDate): the latest scan on or before that day; before the
      first scan a plain message instead of pictures. Only while the viewer is open; a scan picked by hand stays until the next jump. */
   const SC_ORD = SCANS.slice().sort((a, b) => a.date < b.date ? -1 : 1);
   function scanOn(t) { const d = new Date(t).toISOString().slice(0, 10); let s = null; SC_ORD.forEach(x => { if (x.date <= d) s = x; }); return s; }
   function blank(t) { if (!V.el) return; const box = V.R('box'); let m = box.querySelector('.nvnone');
-    V.el.classList.toggle('nvblank', t != null); const hu = V.el.closest('.cmp') && V.el.closest('.cmp').querySelector('.cmph .u'); if (hu) hu.style.visibility = t != null ? 'hidden' : '';
+    V.el.classList.toggle('nvblank', t != null); document.dispatchEvent(new CustomEvent('ohd:mriscan', {detail: {date: t != null ? null : V.scan && V.scan.date}})); const hu = V.el.closest('.cmp') && V.el.closest('.cmp').querySelector('.cmph .u'); if (hu) hu.style.visibility = t != null ? 'hidden' : '';
     if (t == null) { if (m) m.remove(); return; }
     if (!m) { m = document.createElement('div'); m.className = 'nvnone'; box.appendChild(m); }
     m.innerHTML = `<b>No brain MRI yet on ${fd(new Date(t).toISOString().slice(0, 10))}</b><span>The first scan in the viewer is ${fd(SC_ORD[0].date)}. Move the cursor later to see it.</span>`; }

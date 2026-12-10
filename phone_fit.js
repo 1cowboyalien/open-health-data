@@ -4,6 +4,7 @@
 // - in panel title bars, "💬 Ask questions" becomes "💬", and the move (⤒ ↑ ↓ ⤓) and height (− +) buttons hide behind one "⋯";
 // - smaller buttons, selects and tables;
 // - long notes and colour keys under a chart fold to two lines; tap them (or "more") to open, tap again to fold;
+// - on upright phones a panel's chart grows to fill its screen (no blank space under a short chart);
 // - long tables show their first rows (about 260 px) with "show all N rows";
 // - rows of lesion chips scroll sideways in one line instead of wrapping into many.
 // - upright phones show one panel per screen (html.phpager): main scrolls and snaps panel by panel instead of the page, so the
@@ -124,14 +125,22 @@ body.askFocus .askTarget{outline-offset:-2px!important}
     // re-measure themselves every frame.
     const P = main.clientHeight - (parseFloat(root.style.getPropertyValue('--phpin')) || 40) - 12;
     document.querySelectorAll('.phpage').forEach(pg => {
-      const stg = pg.querySelector('.stage'), last = pg.lastElementChild;
+      /* Every other panel: its chart grows to use the screen, so a short chart does not leave the rest of the screen blank
+         (Dan, 2026-12-07). The chart = the tallest box in the panel that holds a canvas and has its height set by the panel
+         (or the 3D timelapse box); never smaller than the height the panel gave it. The Slice viewer sizes itself. */
+      let stg = pg.querySelector('.stage'); const last = pg.lastElementChild, isStage = !!stg;
+      if (!stg && !pg.querySelector('.nvwrap')) {
+        stg = [...pg.querySelectorAll('canvas')].map(c => c.parentElement).concat([...pg.querySelectorAll('.phx.inpanel')])
+          .filter(b => b && b.style.height && b.offsetParent && !b.closest('.phx .ph3d, .phx .bars')).sort((x, y) => y.offsetHeight - x.offsetHeight)[0] || null;
+        if (stg && !stg.dataset.phbase) stg.dataset.phbase = String(parseFloat(stg.style.height) || stg.offsetHeight); }
       if (!stg || !last || !stg.offsetParent || document.body.classList.contains('askFocus')) return;
       const cs = getComputedStyle(pg);
       const natural = last.getBoundingClientRect().bottom - pg.getBoundingClientRect().top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth);
       const key = P + ':' + Math.round(natural - stg.offsetHeight);   // screen height + the height of everything but the picture
-      if (stg.dataset.phfit === key) return;
+      if (stg.dataset.phfit === key && Math.abs(stg.offsetHeight - (+stg.dataset.phh || stg.offsetHeight)) <= 4) return;   // unless a redraw put the old height back on the same box
       stg.dataset.phfit = key;
-      const h = Math.max(240, Math.round(stg.offsetHeight + P - natural));
+      const h = Math.max(isStage ? 240 : +stg.dataset.phbase, Math.round(stg.offsetHeight + P - natural));
+      stg.dataset.phh = String(h);
       if (Math.abs(h - stg.offsetHeight) > 4) stg.style.height = h + 'px';
     });
   }

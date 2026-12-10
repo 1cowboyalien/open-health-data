@@ -49,7 +49,7 @@
   const fdays = d => Math.abs(d) >= 365 ? (Math.abs(d) / 365.25).toFixed(1) + ' yr' : Math.abs(d) >= 60 ? (Math.abs(d) / 30.44).toFixed(1) + ' mo' : Math.round(Math.abs(d)) + ' d';
   const shape = f => f === '3T' ? 'triangle' : 'circle';
   const shown = () => LS.lesions.filter(l => !V.hidden.includes(l.id) && LS.measured.some(m => m.lesion === l.id && !m.none));
-  let redraw = () => {};   // set on each draw: the panel's own redraw (keeps the shared view buttons)
+  let redraw = () => {}, lastBody = null, lastKey = '';   // set on each draw: the panel's own redraw (keeps the shared view buttons)
 
   if (!document.getElementById('ltrCss')) { const st = document.createElement('style'); st.id = 'ltrCss';
     st.textContent = '.ltr-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin-bottom:6px}' +
@@ -118,7 +118,8 @@
       label: 'After ' + (/whole-brain/i.test(t.treatment) ? 'WBRT' : 'SRS') + ' ' + t.start.slice(0, 4), wb: /whole-brain/i.test(t.treatment)}; });
   const periodFit = (pts, P) => fitLog(pts, P.a, P.b);
   /* latest rate of a lesion: fit over the last treatment period that has 2+ points (else null) */
-  const latest = id => { const pts = ptsOf(id).map(p => Object.assign({field: p.m.field}, p)); for (let i = PERIODS.length - 1; i >= 0; i--) { const f = periodFit(pts, PERIODS[i]); if (f) return Object.assign(f, {P: PERIODS[i]}); } return null; };
+  const latest = (id, A) => { const tA = A ? ms(A) : Infinity, pts = ptsOf(id).filter(p => p.t <= tA).map(p => Object.assign({field: p.m.field}, p));
+    for (let i = PERIODS.length - 1; i >= 0; i--) { if (PERIODS[i].a > tA) continue; const f = periodFit(pts, PERIODS[i]); if (f) return Object.assign(f, {P: PERIODS[i]}); } return null; };
 
   const txPlugin = {id: 'ltrTx', beforeDatasetsDraw(c) { if (!V.tx) return; const {ctx, chartArea: a, scales: {x}} = c;
     ctx.save(); ctx.beginPath(); ctx.rect(a.left, a.top, a.right - a.left, a.bottom - a.top); ctx.clip();
@@ -138,13 +139,29 @@
   /* the badge on a lesion's button: its latest rate (last treatment period with 2+ scans). Grey when the projection model says the
      likely ranges of the volumes behind it overlap (no clear change), so a button never claims growth the scans cannot show. */
   const LASTD = LS.measured.reduce((m, r) => r.date > m ? r.date : m, '');   // the latest measured scan
+  /* The scan the badges are "as of" (Dan, 2026-12-09: the buttons should follow what is picked in the slice viewer, and the chart should
+     show which scan that is): the slice viewer's scan while it is open (imaging_view.js mriViewerDate), else the latest measured scan on
+     or before the locked cursor, else the latest scan. date null = the cursor is before the first measured scan (no badges). */
+  const MDATES = [...new Set(LS.measured.map(m => m.date))].sort();
+  const onOrBefore = d => MDATES.filter(x => x <= d).pop() || null;
+  function anchor() {
+    const vd = window.mriViewerDate ? window.mriViewerDate() : null;
+    if (vd) { const d = onOrBefore(vd); if (d) return {date: d, by: 'viewer', vd}; }
+    const lt = window.lockT ? window.lockT() : null;
+    if (lt != null) return {date: onOrBefore(new Date(lt).toISOString().slice(0, 10)), by: 'cursor'};
+    return {date: LASTD, by: 'latest'};
+  }
+  let AN = anchor();   // set again on every draw
+  const anWhy = A => A.by === 'viewer' ? (A.vd !== A.date ? 'the latest measured scan before the one in the slice viewer, ' + fd(A.vd) : 'the scan in the slice viewer')
+    : A.by === 'cursor' ? 'the latest measured scan at the locked cursor' : 'the latest scan; open the slice viewer or lock the cursor to pick another';
   function chipBadge(id) {
-    const lf = latest(id); if (!lf) return null;
-    const pj = PJ && PJ.lesions.find(r => r.id === id), unclear = !!(pj && pj.rate && pj.rate.unclear);
-    const flat = !lf.k || !isFinite(lf.k) || Math.abs(Math.LN2 / lf.k) > 3650, stale = lf.last.date < LASTD;
+    const A = AN.date; if (!A) return null;
+    const lf = latest(id, A); if (!lf) return null;
+    const pj = A === LASTD && PJ && PJ.lesions.find(r => r.id === id), unclear = !!(pj && pj.rate && pj.rate.unclear);   // the projection's ranges are for the latest scan only
+    const flat = !lf.k || !isFinite(lf.k) || Math.abs(Math.LN2 / lf.k) > 3650, stale = lf.last.date < A;
     return {text: unclear ? 'no clear change' : flat ? 'flat' : fdays(Math.LN2 / lf.k), dir: flat || unclear ? 'flat' : lf.k > 0 ? 'up' : 'down', weak: lf.weak && !unclear, stale,
-      tip: (stale ? 'Not measured on the latest scan (' + fd(LASTD) + '): last seen ' + fd(lf.last.date) + '\n' : '') +
-        'Latest: ' + rateTxt(lf.k) + ' (' + perMonth(lf.k) + ') ' + lf.P.label.toLowerCase() + ', ' + lf.n + ' scans' +
+      tip: 'As of the ' + fd(A) + ' scan (' + anWhy(AN) + ')\n' + (stale ? 'Not measured on that scan: last measured ' + fd(lf.last.date) + '\n' : '') +
+        'Rate: ' + rateTxt(lf.k) + ' (' + perMonth(lf.k) + ') ' + lf.P.label.toLowerCase() + ', ' + lf.n + ' scans up to then' +
         (unclear ? '\nNo clear change: the likely ranges of the volumes behind this rate overlap' : '') + (lf.weak ? '\n' + WARN + ' read loosely: ' + whyTxt(lf) : '')};
   }
   /* hover-box text: long sentences from the data are wrapped by hand (the chart library does not wrap) */
@@ -220,7 +237,8 @@
     const ids = LS.lesions.filter(l => LS.measured.some(m => m.lesion === l.id && !m.none)).map(l => l.id);
     body.append(LesionChips.row({ids, color: i => LCOL[i], name: i => LNAME[i], hidden: V.hidden, badge: chipBadge,
       onChange: h => { setHidden(h); redraw(); }, noneTip: 'Hide every lesion line (with Total on, only the total is left)',
-      badgeNote: 'badge = latest rate: ↑ doubling time · ↓ halving time · grey = no clear change · faded = not on the latest scan'}));
+      badgeNote: AN.date ? 'badge = rate as of ' + fd(AN.date) + ' (' + anWhy(AN) + '; the solid line on the chart): ↑ doubling time · ↓ halving time · grey = no clear change · faded = not on that scan'
+        : 'no badges: the locked cursor is before the first measured scan'}));
   }
 
   /* tooltip lines: change since the previous scan, as a rate */
@@ -253,10 +271,13 @@
       const span = (f.t1 - f.t0) / DAY;
       return `<td class="${upCls(f.k)}"${f.weak ? ' style="opacity:.75"' : ''} title="${f.n} scans, ${dt(f.t0)} – ${dt(f.t1)}${f.weak ? '. ' + WARN + ' read loosely: ' + whyTxt(f) : ''}">` +
         `${targeted ? '<span class="tg" title="Treated in this course">◎</span> ' : ''}<b>${rateTxt(f.k)}</b>${f.weak ? ' ' + WARN : ''}<small>${perMonth(f.k)} · ${f.n} scans${span < 30 ? ' · short span' : ''}</small></td>`; };
+    const tA = AN.date ? ms(AN.date) : -Infinity, PA = PERIODS.filter(P => P.a <= tA).pop();   // the period the badges' scan falls in: shaded
+    const sh = P => P === PA ? ' style="background:rgba(127,127,127,.13)"' : '';
     let h = '<div style="overflow:auto"><table class="ltr-tbl ltr-per"><tr><th>Lesion</th>' +
-      PERIODS.map(P => `<th title="${P.t.treatment}, ${P.t.start}; from the last scan before it until the next treatment">${P.label}<small style="display:block;font-weight:400;color:var(--muted)">${P.t.start}</small></th>`).join('') + '<th>Latest</th></tr>';
-    L.forEach(l => { const pts = ptsOf(l.id).map(p => Object.assign({field: p.m.field}, p)), lf = latest(l.id);
-      h += `<tr><td><b style="color:${LCOL[l.id]}" title="${LNAME[l.id]}">${l.id}</b></td>` + PERIODS.map(P => cell(periodFit(pts, P), P.t.lesions.includes(l.id) && !P.wb)).join('') +
+      PERIODS.map(P => `<th${sh(P)} title="${P.t.treatment}, ${P.t.start}; from the last scan before it until the next treatment">${P.label}<small style="display:block;font-weight:400;color:var(--muted)">${P.t.start}</small></th>`).join('') +
+      (AN.date ? `<th title="Each lesion's rate as of the ${fd(AN.date)} scan (${anWhy(AN)}): the same as its button">As of<small style="display:block;font-weight:400;color:var(--muted)">${fd(AN.date)}</small></th>` : '<th>As of</th>') + '</tr>';
+    L.forEach(l => { const pts = ptsOf(l.id).map(p => Object.assign({field: p.m.field}, p)), lf = AN.date ? latest(l.id, AN.date) : null;
+      h += `<tr><td><b style="color:${LCOL[l.id]}" title="${LNAME[l.id]}">${l.id}</b></td>` + PERIODS.map(P => cell(periodFit(pts, P), P.t.lesions.includes(l.id) && !P.wb).replace('<td', '<td' + sh(P))).join('') +
         (lf ? `<td class="${upCls(lf.k)}"${lf.weak ? ' style="opacity:.75" title="' + WARN + ' read loosely: ' + whyTxt(lf) + '"' : ''}><b>${rateTxt(lf.k)}</b>${lf.weak ? ' ' + WARN : ''}</td>` : '<td class="na">—</td>') + '</tr>'; });
     if (V.total) { const T = totals(L).filter(e => !e.partial);
       h += '<tr><td><b>Total</b></td>' + PERIODS.map(P => cell(fitLog(T, P.a, P.b), false)).join('') + '<td></td></tr>'; }
@@ -264,12 +285,12 @@
     const note = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '6px';
     note.innerHTML = 'Each cell: a steady-% trend fitted to that lesion\'s scans from the last scan before the treatment until the next treatment starts (so it includes the response to that treatment). ' +
       '<span class="ltr-up">×2 in … = doubling time</span> (growing), <span class="ltr-dn">½ in … = halving time</span> (shrinking). ◎ = SRS aimed at this lesion in that course (whole-brain radiation covers all). ' +
-      WARN + ' = a weak trend, shown lighter: the scans mix 1.5T and 3T or different sequence types, or it leans on low-confidence points (hover the cell for which). "short span" = under a month between first and last scan: read loosely. Fits need 2+ scans with the lesion seen.';
+      'Shaded column = the period of the ' + (AN.date ? fd(AN.date) : '') + ' scan the buttons are as of; "As of" = each lesion\'s rate up to that scan. ' + WARN + ' = a weak trend, shown lighter: the scans mix 1.5T and 3T or different sequence types, or it leans on low-confidence points (hover the cell for which). "short span" = under a month between first and last scan: read loosely. Fits need 2+ scans with the lesion seen.';
     body.append(note);
   }
 
   function draw(id, body, view, viewBar, rerender, sel) {
-    redraw = rerender; SEL = sel || null; if (SEL) V.hidden = SEL.get();
+    redraw = rerender; SEL = sel || null; if (SEL) V.hidden = SEL.get(); AN = anchor(); lastBody = body; lastKey = AN.date + '|' + AN.by + '|' + (AN.vd || '');
     const old = charts.get(id); if (old) { old.destroy(); charts.delete(id); }
     body.innerHTML = ''; if (viewBar) body.append(viewBar); toolbar(body, view);
     const S = shown(), log = V.scale === 'log';
@@ -426,7 +447,19 @@
       ctx.strokeStyle = mut; ctx.globalAlpha = .75; ctx.lineWidth = 1; ctx.setLineDash([2, 4]);
       UNM.forEach(q => { const px = x.getPixelForValue(q.x); if (px < a.left || px > a.right) return; ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); });
       ctx.restore(); }};
-    const cfg = {type: 'line', plugins: [txPlugin].concat(backPlug ? [backPlug] : [], projPlug ? [projPlug] : [], [unmPlug, rangeBars, guide, endLab], typeof momentPlugin === 'object' ? [momentPlugin] : []), data: {datasets: ds},
+    /* the scan the badges are as of: a solid line with its date, and a ring round each shown point on that scan */
+    const anPlug = {id: 'ltrAn', afterDatasetsDraw(c) { if (!AN.date) return; const {ctx, chartArea: a, scales: {x}} = c, tA = ms(AN.date), px = x.getPixelForValue(pos(tA)), ink = css('--ink');
+      ctx.save(); ctx.font = 'bold 10px system-ui'; ctx.textBaseline = 'bottom'; ctx.lineJoin = 'round';
+      const lab = 'buttons as of ' + fd(AN.date) + (AN.by === 'viewer' ? ' (slice viewer)' : AN.by === 'cursor' ? ' (cursor)' : ' (latest)');
+      const tw = ctx.measureText(lab).width, outl = (t, tx, ty) => { ctx.lineWidth = 3; ctx.strokeStyle = css('--card'); ctx.strokeText(t, tx, ty); ctx.fillStyle = ink; ctx.fillText(t, tx, ty); };
+      if (px < a.left || px > a.right) { const t = px < a.left ? '◀ ' + lab : lab + ' ▶'; outl(t, px < a.left ? a.left + 4 : a.right - ctx.measureText(t).width - 4, a.top + 27); ctx.restore(); return; }
+      ctx.strokeStyle = ink; ctx.globalAlpha = .55; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.globalAlpha = 1;
+      outl(lab, px + 5 + tw <= a.right ? px + 5 : px - 5 - tw, a.top + 27);   // under the WBRT / SRS band labels, clear of the x marks on the bottom line
+      c.data.datasets.forEach((d, di) => { if (!c.isDatasetVisible(di)) return; const meta = c.getDatasetMeta(di);
+        d.data.forEach((p, i) => { if (!p || p.fit || p.proj || p.unm || p.prov || p.date !== AN.date) return; const el = meta.data[i]; if (!el) return;
+          ctx.beginPath(); ctx.arc(el.x, el.y, 8, 0, 2 * Math.PI); ctx.lineWidth = 1.6; ctx.strokeStyle = ink; ctx.stroke(); }); });
+      ctx.restore(); }};
+    const cfg = {type: 'line', plugins: [txPlugin].concat(backPlug ? [backPlug] : [], projPlug ? [projPlug] : [], [unmPlug, rangeBars, guide, endLab, anPlug], typeof momentPlugin === 'object' ? [momentPlugin] : []), data: {datasets: ds},
       options: {animation: false, maintainAspectRatio: false, clip: false, layout: TLAY(),
         onHover: (e, els, ch) => { const xv = ch.scales.x.getValueForPixel(e.x); setHover(xv >= 0 && xv <= 100 ? xv : null); },
         plugins: {legend: {display: false}, tooltip: {displayColors: false, filter: it => !it.raw.fit, callbacks: {
@@ -476,7 +509,7 @@
       (V.back && BC ? 'Fine dotted lines before the first scan = the estimate described above, not measurements; the grey fan = the same for the total, from the fast to the slow doubling time. ' : '') +
       (projPlug ? '<b style="color:#e0a020">Dashed lines with hollow points after the latest scan = the projection (a scenario, not a forecast)</b>; its hollow points sit on the amber date lines (' + Projection.datesText() + '), which mark the same dates in every panel' + (log ? '' : '; on the linear scale lines that leave the top are larger than the scale (switch to Log)') +
         (projShown && fits.length ? '; while it shows, the fitted trends\' labels are in the table under the chart instead of the right-hand column' : '') + '. ' : '') +
-      'Hover a point for the rate since the previous scan (none for scans under ' + MINGAP + ' days apart). Arrows on the chips = latest rate (last treatment period with 2+ scans). Bands: orange = whole-brain radiation, purple = SRS.';
+      'Hover a point for the rate since the previous scan (none for scans under ' + MINGAP + ' days apart). Arrows on the chips = each lesion\'s rate as of the scan marked by the solid line and ringed points (the slice viewer\'s scan, else the locked cursor\'s, else the latest): fitted over that scan\'s treatment period, using scans up to it. Bands: orange = whole-brain radiation, purple = SRS.';
     body.append(note);
   }
 
@@ -539,5 +572,10 @@
     body.append(wrap);
   }
 
+  /* follow the slice viewer (ohd:mriscan) and the locked cursor (ohd:date): redraw only while this view is on screen and only when the
+     badges' scan changes (the viewer's own load on a cursor move fires ohd:mriscan too) */
+  const onMove = () => { if (!lastBody || !lastBody.isConnected || !lastBody.querySelector('.ltr-bar')) return;
+    const A = anchor(); if (A.date + '|' + A.by + '|' + (A.vd || '') !== lastKey) redraw(); };
+  document.addEventListener('ohd:mriscan', onMove); document.addEventListener('ohd:date', () => setTimeout(onMove, 0));
   window.LesionTrends = {draw};
 })();

@@ -173,11 +173,20 @@
       (lm ? '\nLast measured ' + fd(lm.date) + ' (' + fv(lm.v) + ')' : '') +
       (lf ? '\nIts last rate (old, ' + lf.P.label.replace(/^After/, 'after') + ' up to ' + fd(lf.last.date) + '): ' + rateTxt(lf.k) : '');
   }
+  /* measured on the badges' scan but no rate yet: nothing earlier to compare with (Dan, 2026-12-10: a fresh page opens the slice viewer
+     on the first scan, 8/25/2024, and every button was left blank). Say why instead of leaving the button empty. */
+  function firstBadge(id, A, o) {
+    const first = A === MDATES[0], n = ptsOf(id).filter(p => p.v > 0 && p.t <= ms(A)).length;
+    const text = first ? 'first scan' : n <= 1 ? 'first measured' : 'no rate yet';
+    return {text, dir: 'flat', tip: 'As of the ' + fd(A) + ' scan (' + anWhy(AN) + ')\n' +
+      (first ? 'This is the first measured scan, so there is nothing earlier to compare with.' : n <= 1 ? 'First time this lesion was measured, so there is nothing earlier to compare with.' : 'Not enough scans in one treatment period up to here for a rate.') +
+      (o.m && o.m.enh_mm3 > 0 ? '\nVolume on this scan: ' + fv(o.m.enh_mm3) : '') + '\nA rate needs two measured scans: pick a later scan in the slice viewer to see it.'};
+  }
   function chipBadge(id) {
     const A = AN.date; if (!A) return null;
     const o = onScan(id, A); if (!o) return null;
     if (o.state) return {text: o.state, dir: 'flat', tip: stateTip(id, A, o)};
-    const lf = latest(id, A); if (!lf) return null;
+    const lf = latest(id, A); if (!lf) return firstBadge(id, A, o);
     const pj = A === LASTD && PJ && PJ.lesions.find(r => r.id === id), unclear = !!(pj && pj.rate && pj.rate.unclear);   // the projection's ranges are for the latest scan only
     const flat = !lf.k || !isFinite(lf.k) || Math.abs(Math.LN2 / lf.k) > 3650, stale = lf.last.date < A;
     return {text: unclear ? 'no clear change' : flat ? 'flat' : fdays(Math.LN2 / lf.k), dir: flat || unclear ? 'flat' : lf.k > 0 ? 'up' : 'down', weak: lf.weak && !unclear, stale,
@@ -300,7 +309,8 @@
     L.forEach(l => { const pts = ptsOf(l.id).map(p => Object.assign({field: p.m.field}, p)), o = AN.date ? onScan(l.id, AN.date) : null, lf = o && !o.state ? latest(l.id, AN.date) : null;
       h += `<tr><td><b style="color:${LCOL[l.id]}" title="${LNAME[l.id]}">${l.id}</b></td>` + PERIODS.map(P => cell(periodFit(pts, P), P.t.lesions.includes(l.id) && !P.wb).replace('<td', '<td' + sh(P))).join('') +
         (lf ? `<td class="${upCls(lf.k)}"${lf.weak ? ' style="opacity:.75" title="' + WARN + ' read loosely: ' + whyTxt(lf) + '"' : ''}><b>${rateTxt(lf.k)}</b>${lf.weak ? ' ' + WARN : ''}</td>`
-          : o && o.state ? `<td class="na" title="${stateTip(l.id, AN.date, o).replace(/"/g, '&quot;')}">${o.state}</td>` : '<td class="na">—</td>') + '</tr>'; });
+          : o && o.state ? `<td class="na" title="${stateTip(l.id, AN.date, o).replace(/"/g, '&quot;')}">${o.state}</td>`
+          : o ? ((b) => `<td class="na" title="${b.tip.replace(/"/g, '&quot;')}">${b.text}</td>`)(firstBadge(l.id, AN.date, o)) : '<td class="na">—</td>') + '</tr>'; });
     if (V.total) { const T = totals(L).filter(e => !e.partial);
       h += '<tr><td><b>Total</b></td>' + PERIODS.map(P => cell(fitLog(T, P.a, P.b), false)).join('') + '<td></td></tr>'; }
     body.insertAdjacentHTML('beforeend', h + '</table></div>');

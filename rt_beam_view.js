@@ -171,7 +171,14 @@ void main(){float d=abs(normalize(vn).z);
       const prism = (b, g, r, Pp, S, sv, al) => { const src = toGL(b, g, 0, 0, SAD), cs = [[r[0], r[2]], [r[1], r[2]], [r[1], r[3]], [r[0], r[3]]].map(c => toGL(b, g, c[0], c[1], 0));
         const pt = (c, s) => [src[0] + (c[0] - src[0]) * s, src[1] + (c[1] - src[1]) * s, src[2] + (c[2] - src[2]) * s];
         for (let i = 0; i < 4; i++) { const a = cs[i], d = cs[(i + 1) % 4], q = [pt(a, S0), pt(d, S0), pt(d, S1), pt(a, S0), pt(d, S1), pt(a, S1)]; for (const v of q) { Pp.push(v[0], v[1], v[2]); S.push(sv, al); } } };
-      const trail = dyn(); { const Pp = [], S = []; D.beams.forEach((b, k) => { for (let i = 0; i < b.ns; i++) { const s = at(k, i + .5), o = openings(b, s); if (!o.length || s.rate <= 0) continue;
+      const WIDE = HS > 1.5;   /* a whole-brain field: every beam overlaps every other one over the whole head */
+      const trail = dyn(); if (WIDE) { const Pp = [], S = [];
+        /* hundreds of faint layers would each round to nothing on screen, so the glow is built from about 32 equal shares of the plan's dose units */
+        D.beams.forEach((b, k) => { const n = Math.max(3, Math.round(32 * b.mu / Math.max(1e-6, D.total_mu)));
+          for (let j = 0; j < n; j++) { const f = (j + .5) / n; let i = 0; while (i < b.ns - 1 && b.cps[i + 1].w < f) i++;
+            const w0 = b.cps[i].w, w1 = b.cps[i + 1].w, pp = i + (w1 > w0 ? Math.max(0, Math.min(1, (f - w0) / (w1 - w0))) : 0), s = at(k, pp), o = openings(b, s); if (!o.length) continue;
+            prism(b, s.g, [Math.min(...o.map(q => q[0])), Math.max(...o.map(q => q[1])), Math.min(...o.map(q => q[2])), Math.max(...o.map(q => q[3]))], Pp, S, b.off + pp, 1); } }); fill(trail, Pp, S); }
+      else { const Pp = [], S = []; D.beams.forEach((b, k) => { for (let i = 0; i < b.ns; i++) { const s = at(k, i + .5), o = openings(b, s); if (!o.length || s.rate <= 0) continue;
         const r = [Math.min(...o.map(q => q[0])), Math.max(...o.map(q => q[1])), Math.min(...o.map(q => q[2])), Math.max(...o.map(q => q[3]))]; prism(b, s.g, r, Pp, S, b.off + i + 1, s.rate / maxRate); } }); fill(trail, Pp, S); }
       const tracks = D.beams.map(b => { const o = dyn(), Pp = [], S = []; for (const c of b.cps) { const v = toGL(b, c.g, 0, 0, RD); Pp.push(v[0], v[1], v[2]); S.push(0, 1); } fill(o, Pp, S); return o; });
       const cur = dyn(), head = dyn(), leaves = dyn();
@@ -235,8 +242,8 @@ void main(){float d=abs(normalize(vn).z);
         if (st.dose) { const ds = D.doses || []; [[1, .35, .15, .7, 2, .1], [1, .6, .2, .5, 2.5, .05], [.5, .4, 1, .4, 3, .03]].forEach((c, i) => { if (ds[i] != null) { setU(c.slice(0, 4), 1, c[4], c[5]); drawMesh(G['dose' + ds[i]]); } }); }
         if (st.skull) { setU([.9, .86, .78, .34], 1, 2.2, 0); drawMesh(G.skull); }
         if (st.skin) { setU([.5, .68, .95, .42], 1, 3, 0); drawMesh(G.skin); }
-        if (st.trail) { setU([.16, .42, 1, (st.dose ? .01 : .028) / HS], 2); /* wide fields overlap far more, so their glow is turned down */ gl.bindVertexArray(trail.vao); gl.vertexAttrib3f(1, 0, 0, 1); gl.drawArrays(gl.TRIANGLES, 0, trail.n); }
-        if (on) { const Pp = [], S = []; for (const r of ops) prism(b, s.g, r, Pp, S, 0, 1); fill(cur, Pp, S); setU([.56, .89, 1, .05 + .11 * s.rate / maxRate], 2); drawDyn(cur, gl.TRIANGLES); }
+        if (st.trail) { setU([.16, .42, 1, WIDE ? (st.dose ? .007 : .016) : (st.dose ? .01 : .028)], 2); gl.bindVertexArray(trail.vao); gl.vertexAttrib3f(1, 0, 0, 1); gl.drawArrays(gl.TRIANGLES, 0, trail.n); }
+        if (on) { const Pp = [], S = []; for (const r of ops) prism(b, s.g, r, Pp, S, 0, 1); fill(cur, Pp, S); setU([.56, .89, 1, WIDE ? .02 + .018 * Math.min(1, s.rate / maxRate) : .05 + .11 * s.rate / maxRate], 2); /* a wide field is dozens of leaf openings side by side: kept faint so the head stays visible */ drawDyn(cur, gl.TRIANGLES); }
         let mu = 0; for (let m = 0; m < k; m++) mu += D.beams[m].mu; mu += s.w * b.mu;
         hud.textContent = done ? 'All ' + NA + ' ' + WD + 's done' : cap(WD) + ' ' + (k + 1) + ' of ' + NA + ' · couch ' + Math.round(b.couch) + '°';
         const sm = el('small', '', 'Machine head ' + deg(s.g) + '° · beam ' + (on ? 'on' : 'off') + ' · ' + Math.round(mu) + ' of ' + Math.round(D.total_mu) + ' dose units (MU)'); hud.appendChild(sm);
@@ -326,8 +333,12 @@ void main(){float d=abs(normalize(vn).z);
         ctx.fillStyle = 'rgba(255,93,93,.55)'; for (const p of o.gtv || []) { poly(ctx, p, fx, fy); ctx.fill(); }
         ctx.strokeStyle = '#ffc34d'; ctx.lineWidth = lw; for (const p of o.ptv || []) { poly(ctx, p, fx, fy); ctx.stroke(); }
         ctx.fillStyle = 'rgba(255,255,255,.9)'; for (const p of o.boost || []) { poly(ctx, p, fx, fy); ctx.fill(); } };
-      function updateTrail(k, p) { const b = D.beams[k]; if (trailArc !== k || p < trailSeg) { tc.clearRect(0, 0, S, S); trailArc = k; trailSeg = 0; }
+      const WIDE2 = HB > 60; let trailP = 0, trailAcc = 0;
+      function updateTrail(k, p) { const b = D.beams[k]; if (trailArc !== k || p < (WIDE2 ? trailP : trailSeg)) { tc.clearRect(0, 0, S, S); trailArc = k; trailSeg = 0; trailP = 0; trailAcc = 0; }
         tc.globalCompositeOperation = 'lighter';
+        if (WIDE2) { /* whole-brain beams all overlap: the glow grows with the dose units given so far in this beam and stops short of hiding the picture */
+          while (trailP < p) { const q = Math.min(p, trailP + 1), s0 = at(k, trailP), s1 = at(k, q); trailAcc += .55 * Math.max(0, s1.w - s0.w); trailP = q;
+            if (trailAcc >= .02) { const e = extent(b, openings(b, s1)); if (e) { tc.fillStyle = 'rgba(60,170,255,' + trailAcc.toFixed(4) + ')'; beamPath(tc, s1.g, e); tc.fill(); } trailAcc = 0; } } return; }
         while (trailSeg + 1 <= p && trailSeg < b.ns) { const s = at(k, trailSeg + .5), e = extent(b, openings(b, s)); if (e && s.rate > 0) { tc.fillStyle = 'rgba(60,170,255,' + (0.05 * 26 / HB * s.rate / maxRate).toFixed(4) + ')'; beamPath(tc, s.g, e); tc.fill(); } trailSeg++; } }
       /* colour scale for the dose wash: the builder's own colour stops, labelled in cGy (page text, so it stays readable at any size) */
       const ds = D.dose_scale;
@@ -341,7 +352,7 @@ void main(){float d=abs(normalize(vn).z);
         if (imgs[k].c.complete && imgs[k].c.naturalWidth) rc.drawImage(imgs[k].c, 0, 0, S, S);
         if (st2.dose && imgs[k].d.complete && imgs[k].d.naturalWidth) rc.drawImage(imgs[k].d, 0, 0, S, S);
         if (st2.trail) { updateTrail(k, p); rc.drawImage(trailCv, 0, 0); }
-        const e = extent(b, ops); if (on && e) { rc.fillStyle = 'rgba(143,227,255,' + (0.2 + 0.5 * s.rate / maxRate).toFixed(3) + ')'; beamPath(rc, s.g, e); rc.fill(); }
+        const e = extent(b, ops); if (on && e) { rc.fillStyle = 'rgba(143,227,255,' + (WIDE2 ? 0.1 + 0.1 * Math.min(1, s.rate / maxRate) : 0.2 + 0.5 * s.rate / maxRate).toFixed(3) + ')'; beamPath(rc, s.g, e); rc.fill(); }
         outl(rc, b.room, x => c + x * RS, y => c + y * RS, 1.5);
         rc.strokeStyle = 'rgba(120,140,165,.5)'; rc.lineWidth = 2; rc.setLineDash([4, 6]); rc.beginPath(); rc.arc(c, c, S * .43, 0, 7); rc.stroke(); rc.setLineDash([]);
         const a = s.g * RAD; rc.save(); rc.translate(c + Math.sin(a) * S * .43, c - Math.cos(a) * S * .43); rc.rotate(a);

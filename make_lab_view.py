@@ -1479,6 +1479,13 @@ if os.path.exists(img_json):
     if os.path.exists(rt_json):
         imgjs += ("\nconst RT_DATA=" + open(rt_json).read().strip().replace("</", "<\\/") + ";\n"
                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rt_beam_view.js")).read())
+    # Radiation dose (its own Library section after Radiation treatment; body_dose_view.js, after rt_beam_view.js): only if
+    # local/imaging/dose/bodydose.json exists (made outside this repo: every treatment and scan added up on one 3D body model;
+    # the points and doses are in local/imaging/dose/body_dose.rtplan.json, fetched by the panel when it opens)
+    dose_json = os.path.join(os.path.dirname(out), "imaging", "dose", "bodydose.json")
+    if os.path.exists(dose_json):
+        imgjs += ("\nconst BODYDOSE_DATA=" + open(dose_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "body_dose_view.js")).read())
 # Procedures (Library → Procedures): only if local/procedures/procedures.json exists. It is made outside this repo
 # (procedures, devices, hospital stays, visits, radiation fractions, with their sources); drawn by procedures_view.js.
 proc_json = os.path.join(os.path.dirname(out), "procedures", "procedures.json")

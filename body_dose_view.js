@@ -1,0 +1,294 @@
+/* Radiation dose (its own section in the Library, right after Radiation treatment) of the lab viewer (labs.html). Loaded after
+   rt_beam_view.js by make_lab_view.py, only when local/imaging/dose/bodydose.json exists (made outside this repo from a whole-body
+   CT, radiation dose files and the recorded doses of each scan). Everything about the patient, including every sentence about
+   what a number rests on, comes from BODYDOSE_DATA and the data file, never from this code.
+   Panel:
+     rdose:body = one 3D model of the whole body (a cloud of points: skin, soft tissue, bone, lungs, a denser set in the head) with
+                  every radiation treatment and every scan that uses ionizing radiation added up as a glow. Blue = the lowest dose
+                  now in view, white = the highest; the scale re-fits to what is shown. All sources, one group, or one treatment or
+                  scan. The dose is counted up to the viewer's locked cursor date (ohd:date); with no lock, up to today. A click on
+                  the panel's own strip locks the cursor there, so every other panel follows.
+   Data: BODYDOSE_DATA = {file, mb, n, first, last, built}
+         data file (fetched once from imaging/<file>, .rtplan.json so the viewer server serves it) =
+           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, sub, note, not_drawn,
+                   sources: [{g: tx|ct|pet|nm|xr, d, end?, name, basis, key? | parts: [{k: all|band|head|label|blob|arm, d: mGy, …}]}]},
+            pos: base64 int16 (x, y, z in 1/20 mm, n points), lab: base64 uint8 (tissue 0–7 | head 8 | left arm 16 | right arm 32),
+            tx: {key: base64 uint16 (dose per point, code c: mGy = 10^((c-1)/65534*8.3-3))}}
+         The first nb points are the body, the rest the denser head set (drawn smaller).
+   Scale: below a switch-over (about a third of the highest dose shown, rounded) each step is ten times the one before; above it the
+   scale runs in even steps and takes the top 40% of the bar, so the highest spots stand apart. Each pixel shows the highest dose
+   along its line of sight (maximum blending), so spots inside the head show through.
+   The totals are plain sums of absorbed dose: a picture of exposure, not a risk estimate. */
+(() => {
+  if (typeof BODYDOSE_DATA === 'undefined' || !BODYDOSE_DATA.file) return;
+  const ID = 'rdose:body', B = BODYDOSE_DATA;
+  const PANEL = {title: 'Radiation dose · Whole body', unit: B.n + ' treatments and scans · all added up on one 3D model', h0: 600};
+  const G = {tx: ['Radiation treatment', '#ff7a3d'], ct: ['CT', '#4aa3ff'], pet: ['PET/CT', '#a58bff'], nm: ['Bone and heart scans', '#2fd3a0'], xr: ['X-ray, mammogram, lines', '#a5a39a']};
+  const st = Object.assign({grp: 'all', one: -1, spin: true}, store.get('rdose.view', {}));
+  const save = () => store.set('rdose.view', st);
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const touch = matchMedia('(hover: none)').matches;
+
+  if (!document.getElementById('bdzCss')) { const s = document.createElement('style'); s.id = 'bdzCss'; s.textContent = `
+.bdz{font-size:12.5px}
+.bdz .leg{color:var(--muted);font-size:12px}
+.bdz .lbar{height:14px;border-radius:4px;margin-top:3px;background:linear-gradient(90deg,#1e5bff 0%,#17b6ff 18%,#19d9a0 36%,#b6e11f 52%,#ffd21f 66%,#ff7a1a 78%,#f0242e 88%,#ffb199 95%,#fff 100%);box-shadow:inset 0 0 0 1px var(--line)}
+.bdz .ticks{position:relative;height:18px;font-size:11px;color:var(--ink2)}
+.bdz .ticks span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
+.bdz .ticks span.e0{transform:none;color:var(--accent);font-weight:600}.bdz .ticks span.e1{transform:translateX(-100%);font-weight:600;color:var(--ink)}
+.bdz .ticks span.kn{font-weight:600;color:var(--ink)}
+.bdz .ticks i{position:absolute;top:-14px;width:1px;height:14px;background:rgba(0,0,0,.45)}
+.bdz .chips{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.bdz .chips button,.bdz .views button{font:inherit;font-size:12px;padding:2px 9px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.bdz .chips button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.bdz .main{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px}
+.bdz .stage{position:relative;border-radius:8px;overflow:hidden;background:#000;color:#e6edf3;min-height:260px}
+.bdz .stage canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:pan-y}
+.bdz .stage .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:#b8c4d0}
+.bdz .stage .hint{position:absolute;left:9px;bottom:7px;font-size:11px;color:#8b98a8;pointer-events:none}
+.bdz .stage .zoom{position:absolute;right:8px;top:8px;display:flex;gap:4px}
+.bdz .stage .zoom button{background:rgba(27,36,48,.9);color:#e6edf3;border:1px solid #33415a;border-radius:7px;cursor:pointer;font:inherit;min-width:26px;line-height:22px;padding:0 7px}
+.bdz .views{display:flex;flex-wrap:wrap;gap:5px 6px;margin-top:8px;align-items:center}
+.bdz .views label{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--muted);cursor:pointer}
+.bdz .side .big{font-size:21px;font-weight:600;color:var(--ink)}
+.bdz .side .m{color:var(--muted);font-size:12px}
+.bdz .side select{width:100%;margin:3px 0 8px;font-size:12px}
+.bdz .side .basis{font-size:12px;color:var(--ink2);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin-bottom:10px;min-height:48px}
+.bdz .side .row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line)}
+.bdz .side .row b{font-weight:600;text-align:right}
+.bdz .tl{position:relative;height:54px;margin-top:4px;border:1px solid var(--line);border-radius:8px;cursor:pointer;overflow:hidden;background:#111113}
+.bdz .tl .t{position:absolute;width:3px;margin-left:-1px;border-radius:1px}
+.bdz .tl .cur{position:absolute;top:0;bottom:0;width:2px;background:#fff;z-index:3}
+.bdz .tl .shade{position:absolute;top:0;bottom:0;right:0;background:rgba(0,0,0,.6);z-index:2}
+.bdz .years{position:relative;height:16px;font-size:11px;color:var(--muted)}.bdz .years span{position:absolute;transform:translateX(-50%)}
+.bdz .key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--ink2);margin-top:2px}
+.bdz .key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+.bdz .note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5}.bdz .note b{color:var(--ink2);font-weight:600}
+@media (max-width:760px){.bdz .main{grid-template-columns:minmax(0,1fr)}}`; document.head.appendChild(s); }
+
+  /* ---- built once and moved into whichever panel body is current (one WebGL context for the life of the page) ---- */
+  let R = null;
+  function build() {
+    const root = el('div', 'bdz');
+    const leg = el('div', 'leg', 'Total dose up to the chosen date. Blue = lowest dose now in view, white = highest.');
+    const lbar = el('div', 'lbar'), ticks = el('div', 'ticks'), stretch = el('div', 'leg');
+    const chips = el('div', 'chips'), main = el('div', 'main'), left = el('div'), stage = el('div', 'stage'), cv = el('canvas');
+    cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Whole-body radiation dose in 3D');
+    const msg = el('div', 'msg', 'Loading the body model' + (B.mb ? ' (' + B.mb + ' MB)…' : '…'));
+    const hint = el('div', 'hint', 'Drag to turn · ' + (touch ? 'pinch or + − to zoom' : '+ − or ctrl + scroll to zoom'));
+    const zoom = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−');
+    zin.title = 'Zoom in'; zout.title = 'Zoom out'; zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out'); zoom.append(zin, zout);
+    stage.append(cv, hint, zoom, msg);
+    const views = el('div', 'views'), vb = el('button', '', 'Whole body'), vh = el('button', '', 'Head close-up'), vc = el('button', '', 'Chest close-up'), play = el('button', '', '▶ Play the timeline'), today = el('button', '', 'Up to today');
+    today.title = 'Unlock the cursor: count every treatment and scan up to today';
+    const spinL = el('label'), spin = el('input'); spin.type = 'checkbox'; spin.checked = !!st.spin; spinL.append(spin, 'turn slowly');
+    views.append(vb, vh, vc, play, today, spinL); left.append(stage, views);
+    const side = el('div', 'side'), dateEl = el('div', 'big'), countEl = el('div', 'm'), one = el('select'), basis = el('div', 'basis');
+    one.setAttribute('aria-label', 'Show one treatment or scan'); countEl.style.marginBottom = '8px';
+    const AN = ['Head and neck', 'Chest', 'Belly and pelvis', 'Thighs', 'Arms (raised, as scanned)'], ANAME = ['head or neck', 'chest', 'belly or pelvis', 'thigh', 'arm'];
+    const aEl = AN.map(n => { const r = el('div', 'row'), b = el('b'); r.append(el('span', '', n), b); return [r, b]; });
+    const hotR = el('div', 'row'), hot = el('b'); hotR.style.cssText = 'border:0;margin-top:4px'; hotR.append(el('span', '', 'Hottest point'), hot);
+    side.append(el('div', 'm', 'Dose counted up to'), dateEl, countEl, el('div', 'm', 'Show one treatment or scan'), one, basis, el('div', 'm', 'By area: typical · highest point'), ...aEl.map(a => a[0]), hotR);
+    main.append(left, side);
+    const tlLab = el('div', 'leg', 'Click the strip to lock the date here and on every chart. Top row: treatment courses; bottom row: scans.'); tlLab.style.marginTop = '10px';
+    const tl = el('div', 'tl'), cur = el('div', 'cur'), shade = el('div', 'shade'), years = el('div', 'years'), key = el('div', 'key'), note = el('div', 'note');
+    tl.append(cur, shade);
+    root.append(leg, lbar, ticks, stretch, chips, main, tlLab, tl, years, key, note);
+    R = {root, stage};
+
+    const D = s => new Date(s + 'T12:00:00').getTime();
+    const b2a = (s, T) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new T(u.buffer); };
+    const fmt = v => v <= 0 ? 'none' : v < 0.01 ? '<0.01 mGy' : v < 1 ? v.toPrecision(2) + ' mGy' : v < 100 ? v.toFixed(1) + ' mGy' : v < 1000 ? Math.round(v) + ' mGy' : (v / 1000).toFixed(v < 1e5 ? 1 : 0) + ' Gy';
+    const fail = t => { msg.textContent = t; msg.style.display = ''; };
+
+    fetch('imaging/' + B.file).then(r => { if (!r.ok) throw 0; return r.json(); }).then(start).catch(e => { console.error(e); fail('The body model could not be loaded.'); R = null; });
+
+    function start(DATA) {
+      const M = DATA.meta, N = M.n;
+      const pi = b2a(DATA.pos, Int16Array), lab = b2a(DATA.lab, Uint8Array);
+      const X = new Float32Array(N), Y = new Float32Array(N), Z = new Float32Array(N), pos = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) { X[i] = pi[3 * i] / 20; Y[i] = pi[3 * i + 1] / 20; Z[i] = pi[3 * i + 2] / 20; pos[3 * i] = X[i]; pos[3 * i + 1] = Y[i]; pos[3 * i + 2] = Z[i]; }
+      const TXD = {}; for (const k in DATA.tx) { const c = b2a(DATA.tx[k], Uint16Array), a = new Float32Array(N); for (let i = 0; i < N; i++) a[i] = Math.pow(10, (c[i] - 1) / 65534 * 8.3 - 3); TXD[k] = a; }
+      const S = M.sources.map(s => Object.assign({}, s, {t: D(s.d), e: s.end ? D(s.end) : null, cache: null}));
+      const T0 = D(M.t0 || B.first), T1 = Math.max(Date.now(), D(B.last) + 864e5);
+      /* one source's dose at every point (mGy): a stored array for treatments, simple shapes for scans */
+      function arr(s) { if (s.cache) return s.cache; if (s.key) return s.cache = TXD[s.key]; const a = new Float32Array(N);
+        for (const p of s.parts) {
+          if (p.k === 'all') for (let i = 0; i < N; i++) a[i] += p.d;
+          else if (p.k === 'band') for (let i = 0; i < N; i++) { const z = Z[i], q = z < p.z0 ? p.z0 - z : z > p.z1 ? z - p.z1 : 0; a[i] += q ? p.d * 0.05 * Math.exp(-q / 60) : p.d; }
+          else if (p.k === 'head') for (let i = 0; i < N; i++) { const z = Z[i]; a[i] += ((lab[i] & 8) && z >= p.z0) ? p.d : p.d * 0.05 * Math.exp(-Math.max(0, p.z0 - z) / 60); }
+          else if (p.k === 'label') for (let i = 0; i < N; i++) { if ((lab[i] & 7) === p.l) a[i] += p.d; }
+          else if (p.k === 'blob') { const c = p.c, r2 = 2 * p.r * p.r; for (let i = 0; i < N; i++) { const q = (X[i] - c[0]) ** 2 + (Y[i] - c[1]) ** 2 + (Z[i] - c[2]) ** 2; if (q < r2 * 9) a[i] += p.d * Math.exp(-q / r2); } }
+          else if (p.k === 'arm') { const bit = p.side === 'L' ? 16 : 32; for (let i = 0; i < N; i++) a[i] += (lab[i] & bit) ? p.d : p.d * 0.01; }
+        } return s.cache = a; }
+      const area = new Uint8Array(N); for (let i = 0; i < N; i++) { const l = lab[i], z = Z[i]; area[i] = (l & 8) ? 0 : (l & 48) ? 4 : z > M.z.apex + 25 ? 0 : z >= M.z.low ? 1 : z >= M.z.hips - 60 ? 2 : 3; }
+      if (st.one >= S.length) st.one = -1; if (st.grp !== 'all' && !G[st.grp]) st.grp = 'all';
+      let T = T1, playing = null; const tot = new Float32Array(N), ld = new Float32Array(N);
+      const lockNow = () => { const t = typeof window.lockT === 'function' ? window.lockT() : null; return t == null ? T1 : Math.min(T1, t); };
+      T = lockNow();
+
+      [['all', 'All sources']].concat(Object.keys(G).filter(g => S.some(s => s.g === g)).map(k => [k, G[k][0]])).forEach(c => { const b = el('button', '', c[1]); b.dataset.g = c[0]; b.onclick = () => { st.grp = c[0]; st.one = -1; one.value = '-1'; save(); sync(); }; chips.appendChild(b); });
+      const o0 = el('option', '', 'All in the group chosen above'); o0.value = '-1'; one.appendChild(o0);
+      Object.keys(G).forEach(g => { const og = document.createElement('optgroup'); og.label = G[g][0]; S.forEach((s, i) => { if (s.g !== g) return; const o = el('option', '', s.d + ' · ' + s.name); o.value = i; og.appendChild(o); }); if (og.children.length) one.appendChild(og); });
+      one.value = String(st.one); one.onchange = () => { st.one = +one.value; save(); sync(); };
+      const pc = t => Math.max(0, Math.min(100, (t - T0) / (T1 - T0) * 100));
+      const marks = S.map(s => { const d = el('div', 't'); d.title = s.d + ' ' + s.name; d.style.background = (G[s.g] || G.xr)[1]; d.style.left = pc(s.t) + '%';
+        if (s.g === 'tx') { d.style.top = '6px'; d.style.height = '18px'; d.style.width = 'max(5px,' + (pc(s.e || s.t) - pc(s.t)) + '%)'; d.style.marginLeft = '0'; } else { d.style.top = '30px'; d.style.height = '18px'; } tl.appendChild(d); return d; });
+      for (let y = new Date(T0).getFullYear() + 1; y <= new Date(T1).getFullYear(); y++) { const e = el('span', '', y); e.style.left = pc(D(y + '-01-01')) + '%'; years.appendChild(e); }
+      Object.keys(G).forEach(k => { if (!S.some(s => s.g === k)) return; const sp = el('span'), i = el('i'); i.style.background = G[k][1]; sp.append(i, G[k][0]); key.appendChild(sp); });
+      note.append(el('b', '', 'What each part rests on. '), (M.sub ? M.sub + ' ' : '') + (M.note || '') + ' ');
+      if (M.not_drawn) note.append(el('b', '', 'Not drawn: '), M.not_drawn + '. ');
+      note.append('MRI, ultrasound and echo use no ionizing radiation. Treatment dose and scan dose are added as plain absorbed dose: a picture of exposure, not a risk estimate.');
+      const stopPlay = () => { if (playing) { clearTimeout(playing); playing = null; play.textContent = '▶ Play the timeline'; } };
+      tl.onclick = e => { stopPlay(); const r = tl.getBoundingClientRect(), t = T0 + (T1 - T0) * Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        if (typeof window.setLock === 'function') window.setLock(t); else { T = t; sync(); } };
+      today.onclick = () => { stopPlay(); if (typeof window.setLock === 'function' && window.lockT() != null) window.setLock(null); else { T = T1; sync(); } };
+      play.onclick = () => { if (playing) { stopPlay(); T = lockNow(); sync(); return; }
+        const t0 = performance.now(); play.textContent = '■ Stop'; const step = () => { const f = Math.min(1, (performance.now() - t0) / 24000); T = T0 + (T1 - T0) * f; sync(); if (f < 1) playing = setTimeout(step, 50); else { playing = null; play.textContent = '▶ Play the timeline'; } }; playing = setTimeout(step, 0); };
+      document.addEventListener('ohd:date', e => { if (playing) return; const t = e.detail && e.detail.t; T = t == null ? T1 : Math.min(T1, t); if (root.isConnected) sync(); else stale = true; });
+      let stale = false, lmin = 0, lmax = 1, bLd = null;
+      R.fresh = () => { chipsOn(); one.value = String(st.one); if (stale || true) { if (!playing) T = lockNow(); sync(); stale = false; } };
+      R.setGrp = g => { st.grp = g; st.one = -1; one.value = '-1'; save(); if (root.isConnected) sync(); };
+      const chipsOn = () => chips.querySelectorAll('button').forEach(b => b.classList.toggle('on', st.one < 0 && b.dataset.g === st.grp));
+
+      function sync() {
+        chipsOn(); tot.fill(0); let n = 0, m = 0; const single = st.one, grp = st.grp;
+        S.forEach((s, i) => { const inF = single >= 0 ? i === single : (grp === 'all' || s.g === grp); marks[i].style.opacity = inF ? 1 : 0.18; if (!inF) return; m++; if (T < s.t) return; n++;
+          const fr = s.e ? Math.min(1, Math.max(0.03, (T - s.t) / (s.e - s.t))) : 1, a = arr(s); for (let k = 0; k < N; k++) tot[k] += a[k] * fr; });
+        let mn = Infinity, mx = 0, im = -1; const amax = [0, 0, 0, 0, 0], bins = [[], [], [], [], []];
+        for (let k = 0; k < N; k++) { const v = tot[k]; if (v > 0) { if (v < mn) mn = v; if (v > mx) { mx = v; im = k; } } const a = area[k]; if (v > amax[a]) amax[a] = v; if (k % 7 === 0) bins[a].push(v); }
+        if (mx <= 0) { mn = 1; mx = 10; } if (mx / mn < 1.5) mn = mx / 1.5; lmin = Math.log10(mn); lmax = Math.log10(mx);
+        /* the switch-over from "ten times per step" to even steps: about a third of the highest dose, rounded to 1, 2, 3 or 5 */
+        const e10 = Math.pow(10, Math.floor(Math.log10(0.3 * mx))), mm = 0.3 * mx / e10; let knee = (mm < 1.5 ? 1 : mm < 2.5 ? 2 : mm < 4 ? 3 : mm < 7.5 ? 5 : 10) * e10, KF = 0.6; if (knee <= mn * 1.2 || knee >= mx * 0.9) { knee = mn; KF = 0; }
+        const lk = Math.log10(knee), posf = v => v <= knee ? (KF ? KF * (Math.log10(v) - lmin) / (lk - lmin) : 0) : KF + (1 - KF) * (v - knee) / (mx - knee);
+        for (let k = 0; k < N; k++) { const v = tot[k]; ld[k] = v > 0 ? Math.max(0, Math.min(1, posf(v))) : -100; }
+        aEl.forEach((a, i) => { const b = bins[i].sort((p, q) => p - q); a[1].textContent = amax[i] > 0 ? fmt(b[b.length >> 1]) + ' · ' + fmt(amax[i]) : 'none'; });
+        hot.textContent = im < 0 || n === 0 ? 'none' : fmt(mx) + ', ' + ANAME[area[im]];
+        dateEl.textContent = new Date(T).toLocaleDateString('en-US', {year: 'numeric', month: 'short', day: 'numeric'}) + (T >= T1 ? ' (today)' : '');
+        countEl.textContent = n + ' of ' + m + ' selected treatments and scans counted';
+        cur.style.left = pc(T) + '%'; shade.style.left = pc(T) + '%';
+        basis.textContent = '';
+        if (single >= 0) { const s = S[single]; basis.append(el('b', '', s.name), el('br'), s.d + (s.end ? ' to ' + s.end : ''), el('br'), s.basis || ''); }
+        else basis.textContent = grp === 'all' ? 'Everything added together. Pick a group or one item to see what its numbers rest on.' : 'All ' + G[grp][0].toLowerCase() + ' added together.';
+        ticks.textContent = '';
+        const tk = (v, c, left) => { const f = left != null ? left : posf(v); if (left == null) { const i = el('i'); i.style.left = f * 100 + '%'; ticks.appendChild(i); } const sp = el('span', c || '', fmt(v)); sp.style.left = f * 100 + '%'; ticks.appendChild(sp); };
+        if (n === 0) { stretch.textContent = 'Nothing in this selection had happened yet on this date.'; }
+        else { tk(mn, 'e0', 0); tk(mx, 'e1', 1);
+          if (KF) { for (let p = Math.ceil(lmin); p < lk - 0.25; p++) { if (posf(Math.pow(10, p)) > 0.09) tk(Math.pow(10, p)); } tk(knee, 'kn'); }
+          const sp = (mx - knee) / 3.2, es = Math.pow(10, Math.floor(Math.log10(sp))), ms = sp / es, stp = (ms < 1.5 ? 1 : ms < 3.5 ? 2 : ms < 7.5 ? 5 : 10) * es;
+          for (let v = knee + stp; v < mx; v += stp) { const f = posf(v); if (f > 0.09 && f < 0.92) tk(v); }
+          stretch.textContent = KF ? 'Below ' + fmt(knee) + ' each step is ten times the one before; above it the scale runs in even steps, so the highest spots stand apart.' : 'This range is narrow, so the scale runs in even steps.'; }
+        if (gl && bLd) { gl.bindBuffer(gl.ARRAY_BUFFER, bLd); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ld); }
+      }
+
+      const gl = cv.getContext('webgl2', {antialias: false});
+      if (!gl) { fail('This browser has no WebGL2, so the model cannot be drawn. The numbers at the side still work.'); sync(); return; }
+      msg.style.display = 'none';
+      const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(o)); return o; };
+      const prog = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, v)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, f)); gl.linkProgram(p); return p; };
+      /* pass 1: every point as a round sprite, kept by maximum (red = position on the scale, green = faint body and bone shading) */
+      const P1 = prog(`#version 300 es
+in vec3 aPos;in float aLd;in float aLab;uniform vec3 uC;uniform vec2 uRot;uniform float uZoom;uniform vec2 uView;out float vT;out float vG;
+void main(){vec3 p=aPos-uC;float c=cos(uRot.x),s=sin(uRot.x);float x=p.x*c+p.y*s,y=-p.x*s+p.y*c;c=cos(uRot.y);s=sin(uRot.y);float z=p.z*c-y*s;y=p.z*s+y*c;
+gl_Position=vec4(x*uZoom*2./uView.x,z*uZoom*2./uView.y,0.,1.);float tis=mod(aLab,8.);bool nat=aLab>=64.;
+gl_PointSize=max(2.,(nat?2.6:6.2)*uZoom);vT=aLd<-50.?0.:0.03+0.97*clamp(aLd,0.,1.);
+vG=(tis==2.?.95:tis==3.?.12:.38)*(.3+.7*clamp(.5-y/520.,0.,1.));}`, `#version 300 es
+precision highp float;in float vT;in float vG;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;float f=1.-.45*r;o=vec4(vT*f,vG*f,0.,1.);}`);
+      /* pass 2: colour ramp, the faint body where there is no dose, and a small glow around the very top of the scale */
+      const P2 = prog(`#version 300 es
+in vec2 aQ;out vec2 uv;void main(){uv=aQ*.5+.5;gl_Position=vec4(aQ,0.,1.);}`, `#version 300 es
+precision highp float;in vec2 uv;uniform sampler2D uT;uniform vec2 uPx;out vec4 o;
+vec3 ramp(float t){const int n=9;float st[9]=float[9](0.,.18,.36,.52,.66,.78,.88,.95,1.);
+vec3 c[9]=vec3[9](vec3(.118,.357,1.),vec3(.09,.714,1.),vec3(.098,.851,.627),vec3(.714,.882,.122),vec3(1.,.824,.122),vec3(1.,.478,.102),vec3(.941,.141,.18),vec3(1.,.694,.6),vec3(1.));
+for(int i=1;i<n;i++)if(t<=st[i])return mix(c[i-1],c[i],(t-st[i-1])/(st[i]-st[i-1]));return c[8];}
+void main(){vec4 s=texture(uT,uv);float t=s.r;vec3 col=t>.012?ramp((t-.03)/.97)*(.6+.4*t):vec3(0.);
+col+=vec3(.42,.52,.72)*s.g*.3*(1.-smoothstep(0.,.2,t));float g=0.;
+for(int i=0;i<16;i++){float a=float(i)*.3927;float r=(mod(float(i),2.)==0.?3.:7.);g+=max(0.,texture(uT,uv+vec2(cos(a),sin(a))*r*uPx).r-.86);}
+col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
+      const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+      const buf = (d, loc, sz, usage) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, usage || gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); return b; };
+      buf(pos, gl.getAttribLocation(P1, 'aPos'), 3);
+      const lf = new Float32Array(N); for (let i = 0; i < N; i++) lf[i] = lab[i] + (i >= M.nb ? 64 : 0); buf(lf, gl.getAttribLocation(P1, 'aLab'), 1);
+      bLd = buf(ld, gl.getAttribLocation(P1, 'aLd'), 1, gl.DYNAMIC_DRAW);
+      const vq = gl.createVertexArray(); gl.bindVertexArray(vq); buf(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.getAttribLocation(P2, 'aQ'), 2);
+      const tex = gl.createTexture(), fbo = gl.createFramebuffer(); let W = 0, Hh = 0;
+      function size() { const d = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d); if (!w || !h) return false; if (w === W && h === Hh) return true; W = w; Hh = h; cv.width = w; cv.height = h;
+        gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0); return true; }
+      const len = M.z.top - M.z.bottom;
+      const V = {body: {c: [0, 0, (M.z.top + M.z.bottom) / 2], mm: len + 50}, head: {c: M.headc, mm: 270}, chest: {c: [0, 0, (M.z.apex + M.z.low) / 2 + 20], mm: 430}};
+      const cam = {c: V.body.c.slice(), mm: V.body.mm, yaw: 0.45, pitch: 0.05}; let goal = null;
+      const go = k => { goal = {c: V[k].c.slice(), mm: V[k].mm}; }; vb.onclick = () => go('body'); vh.onclick = () => go('head'); vc.onclick = () => go('chest');
+      const zoomBy = f => { goal = null; cam.mm = Math.max(60, Math.min(1400, cam.mm * f)); }; zin.onclick = () => zoomBy(0.8); zout.onclick = () => zoomBy(1.25);
+      spin.onchange = () => { st.spin = spin.checked; save(); };
+      const ptr = new Map(); let pinch = 0;
+      cv.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY]); cv.setPointerCapture(e.pointerId); if (spin.checked) { spin.checked = st.spin = false; save(); } pinch = 0; };
+      cv.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return;
+        if (ptr.size === 1) { cam.yaw += (e.clientX - p[0]) * 0.01; cam.pitch = Math.max(-1.3, Math.min(1.3, cam.pitch + (e.clientY - p[1]) * 0.01)); }
+        ptr.set(e.pointerId, [e.clientX, e.clientY]);
+        if (ptr.size === 2) { const a = [...ptr.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pinch && d) zoomBy(pinch / d); pinch = d; } };
+      cv.onpointerup = cv.onpointercancel = e => { ptr.delete(e.pointerId); pinch = 0; };
+      cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0015)); }, {passive: false});
+      cv.ondblclick = () => { go('body'); cam.pitch = 0.05; };
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) spin.checked = false;
+      let vis = true; if (window.IntersectionObserver) new IntersectionObserver(es => { vis = es[es.length - 1].isIntersecting; }).observe(stage);
+      const U = n => gl.getUniformLocation(P1, n), uC = U('uC'), uRot = U('uRot'), uZoom = U('uZoom'), uView = U('uView'), uT = gl.getUniformLocation(P2, 'uT'), uPx = gl.getUniformLocation(P2, 'uPx');
+      function frame() { requestAnimationFrame(frame); if (!vis || !root.isConnected || !size()) return; if (spin.checked) cam.yaw += 0.005;
+        if (goal) { let d = 0; for (let i = 0; i < 3; i++) { cam.c[i] += (goal.c[i] - cam.c[i]) * 0.12; d += Math.abs(goal.c[i] - cam.c[i]); } cam.mm += (goal.mm - cam.mm) * 0.12; if (d < 0.5 && Math.abs(goal.mm - cam.mm) < 1) goal = null; }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.viewport(0, 0, W, Hh); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE);
+        gl.useProgram(P1); gl.bindVertexArray(vao); gl.uniform3fv(uC, cam.c); gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uZoom, Hh / cam.mm); gl.uniform2f(uView, W, Hh);
+        gl.drawArrays(gl.POINTS, 0, N);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); gl.disable(gl.BLEND); gl.useProgram(P2); gl.bindVertexArray(vq); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(uT, 0); gl.uniform2f(uPx, 1 / W, 1 / Hh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+      R.test = {cam, go, S, frame, get T() { return T; }};   // for checks from the console
+      sync(); requestAnimationFrame(frame);
+    }
+    return R;
+  }
+  function mount(body, h) {
+    if (!R) build();
+    body.innerHTML = ''; R.stage.style.height = Math.max(260, h) + 'px'; body.appendChild(R.root); if (R.fresh) R.fresh();
+  }
+  window.__bodyDose = () => R;
+
+  /* ================= plug into the viewer's hooks (after rt_beam_view.js) ================= */
+  const o = {isId: MRD.isId, title: MRD.title, unit: MRD.unit, h0: MRD.h0, panel: MRD.panel, refresh: MRD.refresh, section: MRD.section};
+  const mine = id => id === ID; let BODY = null;
+  MRD.isId = id => mine(id) || o.isId(id);
+  MRD.title = id => mine(id) ? PANEL.title : o.title(id);
+  MRD.unit = id => mine(id) ? PANEL.unit : o.unit(id);
+  MRD.h0 = id => mine(id) ? PANEL.h0 : o.h0(id);
+  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODY = body; mount(body, hOf(ID, PANEL.h0)); };
+  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); if (BODY && BODY.isConnected) mount(BODY, hOf(ID, PANEL.h0)); };
+
+  /* Library: its own section, "Radiation dose", right after Radiation treatment (or after Imaging). One row for the panel and one
+     row per group of sources; each has its own "only". */
+  MRD.section = (elx, q) => {
+    o.section(elx, q);
+    if (q && !'radiation dose exposure whole body 3d model glow total cumulative treatment ct pet bone scan muga x-ray xray mammogram mgy gray'.includes(q)) return;
+    const SEC = section(elx, 'rdose', 'Radiation dose', B.n + ' sources', false, 'sec', q);
+    const titled = t => [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC && d.querySelector(':scope>summary .st') && d.querySelector(':scope>summary .st').textContent === t);
+    const after = titled('Radiation treatment') || titled('Imaging');
+    if (after && after.nextSibling !== SEC) elx.insertBefore(SEC, after.nextSibling);
+    panelBtns(SEC, 'Radiation dose panel', 'grp:rdose', [ID], 'Radiation dose');
+    const row = (label, count, tip, key, grp) => {
+      const d = document.createElement('div'); d.className = 't';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID) && (grp == null || (st.grp === grp && st.one < 0)); cb.setAttribute('aria-label', 'Show ' + PANEL.title + (grp ? ': ' + G[grp][0] + ' only' : ''));
+      const pick = () => { if (grp != null) { st.grp = grp; st.one = -1; save(); if (R && R.setGrp) R.setGrp(grp); } };
+      const tog = on => { if (grp != null && on) pick(); if (grp != null && !on) { st.grp = 'all'; save(); if (R && R.setGrp) R.setGrp('all'); if (sel.includes(ID)) { list(); return; } } setLabSel([ID], grp != null ? true : on); };
+      cb.onclick = e => { e.stopPropagation(); tog(cb.checked); };
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip; if (grp != null) nm.style.paddingLeft = '14px';
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
+      const only = onlyBtn('Show only ' + PANEL.title + (grp ? ', ' + G[grp][0] + ' only' : '') + ' (deselect the others)', () => { pick(); if (grp == null) { st.grp = 'all'; st.one = -1; save(); if (R && R.setGrp) R.setGrp('all'); } onlyLab(key, [ID], grp ? 'Radiation dose · ' + G[grp][0] : PANEL.title); }, soloLab && soloLab.key === key);
+      d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; tog(cb.checked); };
+      SEC.appendChild(d);
+    };
+    row('Whole-body 3D model', B.n, 'Every radiation treatment and every scan that uses ionizing radiation, added up as a glow on one 3D model of the body; follows the locked cursor date', 'id:' + ID, null);
+    Object.keys(G).forEach(g => row(G[g][0] + ' only', '', 'The same model counting only this group', 'item:rdose:' + g, g));
+  };
+
+  const saved = store.get('selected', []);
+  if (saved.some(mine)) { sel = saved.filter(id => BYID[id] || MRD.isId(id)); }
+  updateBar(); list(); render();
+})();

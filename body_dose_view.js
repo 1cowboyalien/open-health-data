@@ -75,9 +75,10 @@
     const chips = el('div', 'chips'), main = el('div', 'main'), left = el('div'), stage = el('div', 'stage'), cv = el('canvas');
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Whole-body radiation dose in 3D');
     const msg = el('div', 'msg', 'Loading the body model' + (B.mb ? ' (' + B.mb + ' MB)…' : '…'));
-    const hint = el('div', 'hint', 'Drag to turn · ' + (touch ? 'pinch or + − to zoom' : '+ − or ctrl + scroll to zoom'));
-    const zoom = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−');
-    zin.title = 'Zoom in'; zout.title = 'Zoom out'; zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out'); zoom.append(zin, zout);
+    const hint = el('div', 'hint', 'Drag to turn · ' + (touch ? 'pinch or + − to zoom · ▲ ▼ to move' : '+ − or ctrl + scroll to zoom · ▲ ▼ or shift + drag to move up and down'));
+    const zoom = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−'), pup = el('button', '', '▲'), pdn = el('button', '', '▼');
+    pup.title = 'Move the picture up'; pdn.title = 'Move the picture down'; pup.setAttribute('aria-label', 'Move the picture up'); pdn.setAttribute('aria-label', 'Move the picture down');
+    zin.title = 'Zoom in'; zout.title = 'Zoom out'; zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out'); zoom.append(zin, zout, pup, pdn);
     stage.append(cv, hint, zoom, msg);
     const views = el('div', 'views'), vb = el('button', '', 'Whole body'), vh = el('button', '', 'Head close-up'), vc = el('button', '', 'Chest close-up'), play = el('button', '', '▶ Play the timeline'), today = el('button', '', 'Up to today');
     today.title = 'Unlock the cursor: count every treatment and scan up to today';
@@ -221,12 +222,17 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
       const cam = {c: V.body.c.slice(), mm: V.body.mm, yaw: 0.45, pitch: 0.05}; let goal = null;
       const go = k => { goal = {c: V[k].c.slice(), mm: V[k].mm}; }; vb.onclick = () => go('body'); vh.onclick = () => go('head'); vc.onclick = () => go('chest');
       const zoomBy = f => { goal = null; cam.mm = Math.max(60, Math.min(1400, cam.mm * f)); }; zin.onclick = () => zoomBy(0.8); zout.onclick = () => zoomBy(1.25);
+      /* move the picture up or down: px = screen pixels, positive = picture goes down */
+      const shiftBy = px => { goal = null; const h = cv.clientHeight || 1; cam.c[2] = Math.max(M.z.bottom, Math.min(M.z.top, cam.c[2] + px * cam.mm / h)); };
+      pup.onclick = () => shiftBy(-0.15 * (cv.clientHeight || 1)); pdn.onclick = () => shiftBy(0.15 * (cv.clientHeight || 1));
       spin.onchange = () => { st.spin = spin.checked; save(); };
       const ptr = new Map(); let pinch = 0;
-      cv.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY]); cv.setPointerCapture(e.pointerId); if (spin.checked) { spin.checked = st.spin = false; save(); } pinch = 0; };
+      cv.oncontextmenu = e => e.preventDefault();
+      cv.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY, e.shiftKey || e.button === 2]); cv.setPointerCapture(e.pointerId); if (spin.checked) { spin.checked = st.spin = false; save(); } pinch = 0; };
       cv.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return;
-        if (ptr.size === 1) { cam.yaw += (e.clientX - p[0]) * 0.01; cam.pitch = Math.max(-1.3, Math.min(1.3, cam.pitch + (e.clientY - p[1]) * 0.01)); }
-        ptr.set(e.pointerId, [e.clientX, e.clientY]);
+        if (ptr.size === 1 && p[2]) shiftBy(e.clientY - p[1]);
+        else if (ptr.size === 1) { cam.yaw += (e.clientX - p[0]) * 0.01; cam.pitch = Math.max(-1.3, Math.min(1.3, cam.pitch + (e.clientY - p[1]) * 0.01)); }
+        ptr.set(e.pointerId, [e.clientX, e.clientY, p[2]]);
         if (ptr.size === 2) { const a = [...ptr.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pinch && d) zoomBy(pinch / d); pinch = d; } };
       cv.onpointerup = cv.onpointercancel = e => { ptr.delete(e.pointerId); pinch = 0; };
       cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0015)); }, {passive: false});
@@ -241,7 +247,7 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
         gl.drawArrays(gl.POINTS, 0, N);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); gl.disable(gl.BLEND); gl.useProgram(P2); gl.bindVertexArray(vq); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.uniform1i(uT, 0); gl.uniform2f(uPx, 1 / W, 1 / Hh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-      R.test = {cam, go, S, frame, get T() { return T; }};   // for checks from the console
+      R.test = {cam, go, shiftBy, S, frame, get T() { return T; }};   // for checks from the console
       sync(); requestAnimationFrame(frame);
     }
     return R;

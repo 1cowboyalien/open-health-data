@@ -56,7 +56,7 @@ function renderConcern(){const cv=$('msc');if(!cv)return;msControls();const TK=t
    plugins:{legend:{display:false},tooltip:{enabled:false,external:({chart,tooltip})=>{const el=$('mtip');if(!tooltip.opacity||!tooltip.dataPoints||!tooltip.dataPoints.length){el.classList.add('hide');return}
      const m=tooltip.dataPoints[0].raw.m;el.innerHTML='';const h=document.createElement('b');h.textContent=m.concern+' · '+m.title;h.style.color=msCol(m.concern);el.appendChild(h);
      [m.date+(m.end?' → '+m.end:'')+(m.good?' · ✓ good news':''),m.note?(m.note.length>220?m.note.slice(0,219)+'…':m.note):'',m.why?'Why '+m.concern+': '+m.why:'',
-      (m.rated_by==='family'?'family rating':'draft rating')+((m.links||[]).length?' · '+m.links.length+' linked reading'+(m.links.length>1?'s':''):'')+((m.sources||[]).length?' · '+m.sources.length+' record source'+(m.sources.length>1?'s':''):''),
+      (m.rated_by==='family'?'family rating':'draft rating')+((m.links||[]).length?' · '+m.links.length+' linked item'+(m.links.length>1?'s':''):'')+((m.sources||[]).length?' · '+m.sources.length+' record source'+(m.sources.length>1?'s':''):''),
       'click: go there · double-click: open the keyframe']
       .filter(Boolean).forEach(t=>{const d=document.createElement('div');d.textContent=t;el.appendChild(d)});
      const r=chart.canvas.getBoundingClientRect();el.style.left=Math.min(r.left+tooltip.caretX+12,innerWidth-330)+'px';el.style.top=(r.top+tooltip.caretY+14)+'px';el.classList.remove('hide')}}},

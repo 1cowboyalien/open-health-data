@@ -364,7 +364,7 @@ function renderMomentTrack(){const cv=$('mtrackc');if(!cv)return;momentControls(
   groups.forEach(g=>{g.x=g.ms.reduce((s,m)=>s+xv(m),0)/g.ms.length;
    g.rep=g.ms.find(m=>m.id===momCur)||(isRated(g.ms[0])?g.ms.reduce((a,b)=>b.concern>a.concern?b:a):g.ms[0])})}
  const gTxt=g=>{const m=g.rep,n=(m.links||[]).length,t0=(isRated(m)?m.concern+' · ':'')+(m.title.length>36?m.title.slice(0,35)+'…':m.title);
-  return g.ms.length>1?t0+'  +'+(g.ms.length-1)+' more':t0+(n?'  ·  '+n+' reading'+(n>1?'s':''):'')};
+  return g.ms.length>1?t0+'  +'+(g.ms.length-1)+' more':t0+(n?'  ·  '+n+' link'+(n>1?'s':''):'')};
  /* title labels: a tinted pill beside the mark; when that line is taken, a slimmer one on a second line (above the top row,
     below the lower row). The keyframe you stepped to is always named, drawn last and solid (cur = true). */
  const kfLabels=(ctx,A,x,y,cur)=>{const end={},end2={};ctx.textAlign='left';
@@ -408,7 +408,7 @@ function renderMomentTrack(){const cv=$('mtrackc');if(!cv)return;momentControls(
    onClick:(e,els,c)=>{if(e.y>c.chartArea.bottom)return;const xv=c.scales.x.getValueForPixel(e.x);const ne=e.native;setTimeout(()=>{if(els[0]){const d=c.data.datasets[0].data[els[0].index];if(d.g.ms.length>1)kfListOpen(d.g,ne);else openMoment(d.m)}else if(xv>=0&&xv<=100)openMoment(null,{date:localStamp(unpos(xv)).slice(0,10)})},0)},
    plugins:{legend:{display:false},tooltip:{enabled:false,external:({chart,tooltip})=>{const el=$('mtip');if(!tooltip.opacity||!tooltip.dataPoints||!tooltip.dataPoints.length){el.classList.add('hide');return}
      const raw=tooltip.dataPoints[0].raw,m=raw.m,G=raw.g&&raw.g.ms.length>1?raw.g:null;el.innerHTML='';const b=document.createElement('b');b.textContent=G?G.ms.length+' keyframes close together':(isRated(m)?m.concern+' · ':'')+m.title;if(!G&&isRated(m))b.style.color=msCol(m.concern);el.appendChild(b);
-     (G?G.ms.slice(0,8).map(q=>q.date+' · '+(isRated(q)?q.concern+' · ':'')+q.title).concat(G.ms.length>8?['… and '+(G.ms.length-8)+' more']:[],['click for the list']):[m.date+(m.time?' '+m.time:'')+(m.end?' → '+m.end:'')+(m.group?' · '+m.group:''),m.note?m.note.slice(0,140):'',isRated(m)&&m.why?'Why '+m.concern+': '+m.why:'',(m.links||[]).length?(m.links.length+' linked reading'+(m.links.length>1?'s':'')):'','click to edit'])
+     (G?G.ms.slice(0,8).map(q=>q.date+' · '+(isRated(q)?q.concern+' · ':'')+q.title).concat(G.ms.length>8?['… and '+(G.ms.length-8)+' more']:[],['click for the list']):[m.date+(m.time?' '+m.time:'')+(m.end?' → '+m.end:'')+(m.group?' · '+m.group:''),m.note?m.note.slice(0,140):'',isRated(m)&&m.why?'Why '+m.concern+': '+m.why:'',(m.links||[]).length?(m.links.length+' linked item'+(m.links.length>1?'s':'')):'','click to edit'])
       .filter(Boolean).forEach(t=>{const d=document.createElement('div');d.textContent=t;el.appendChild(d)});
      const r=chart.canvas.getBoundingClientRect();el.style.left=Math.min(r.left+tooltip.caretX+12,innerWidth-270)+'px';el.style.top=(r.top+tooltip.caretY+16)+'px';el.classList.remove('hide')}}},
    scales:{x:{type:'linear',min:0,max:100,afterFit:tEdge,afterBuildTicks:a=>{a.ticks=TK.map(k=>({value:k.value}))},ticks:{display:false},grid:{color:c=>{const k=TK[c.index];return k&&(k.year||k.brk)?(k.brk?css('--ink2'):css('--line')):'transparent'}},border:{display:false}},
@@ -610,11 +610,15 @@ function setPick(on){pickMode=!!on&&!!editingMoment;document.body.classList.togg
 function toggleLink(link){const ls=editingMoment.links=editingMoment.links||[],i=ls.findIndex(l=>l.test===link.test&&l.t===link.t);
  if(i>=0)ls.splice(i,1);else ls.push(link);drawLinks();charts.forEach(c=>c.draw())}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickMode)setPick(false)});
+/* a keyframe link is a reading on a chart ({test,t,name,text,src}) or a row of another panel ({panel,id,name,text,t}):
+   panel 'proc' = a procedure, course or stay (procedures_view.js PROC_SHOW), 'dec' = a Treatment decisions step by its date (DEC_SHOW) */
+const PLINK={proc:id=>window.PROC_SHOW&&window.PROC_SHOW(id),dec:id=>window.DEC_SHOW&&window.DEC_SHOW(id)};
+function openPanelLink(l){const f=PLINK[l.panel];if(f)f(l.id)}
 function drawLinks(){const L=$('mLinks');if(!L||!editingMoment)return;L.innerHTML='';const ls=editingMoment.links||[];
- const n=$('mLinkN');if(n)n.textContent='Linked readings ('+ls.length+'):';
+ const n=$('mLinkN'),np=ls.filter(l=>l.panel).length;if(n)n.textContent='Linked readings ('+(ls.length-np)+')'+(np?' · panel rows ('+np+')':'')+':';
  if(!ls.length){L.innerHTML='<span class="sub">none yet — press “◎ Pick readings” and click readings on any chart, or hover a reading and click “★ Link”</span>';return}
- ls.forEach((l,i)=>{const c=document.createElement('span');c.className='chip';const s=document.createElement('span');s.textContent=l.name+': '+l.text+' · '+localStamp(l.t).slice(2);
-  const go=btn('↗',()=>{let len=W.b-W.a;if(len>60*DAYMS)len=3*DAYMS;shiftWin(l.t-len/2,len)});go.title='Jump to this reading';
+ ls.forEach((l,i)=>{const c=document.createElement('span');c.className='chip';const s=document.createElement('span');s.textContent=l.panel?l.name+': '+l.text:l.name+': '+l.text+' · '+localStamp(l.t).slice(2);
+  const go=l.panel?btn('↗ Open',()=>openPanelLink(l)):btn('↗',()=>{let len=W.b-W.a;if(len>60*DAYMS)len=3*DAYMS;shiftWin(l.t-len/2,len)});go.title=l.panel?'Open this row in the '+l.name+' panel':'Jump to this reading';
   const x=btn('×',()=>{ls.splice(i,1);drawLinks();charts.forEach(c=>c.draw())});x.title='Unlink';c.append(s,go,x);L.appendChild(c)})}
 function openMoment(m,pre){const isNew=!m;if(isNew&&!canEdit())return;m=m||Object.assign({id:'mo'+Date.now().toString(36),title:'',group:'',date:'',time:'',end:'',note:'',color:'red',line:true,on:true,links:[]},pre||{});
  if(isNew&&!pre)m.date=localStamp(Math.min(Date.now(),(W.a+W.b)/2)).slice(0,10);

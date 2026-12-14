@@ -41,6 +41,11 @@
     document.head.append(st); }
 
   const key = (i, j) => i + (j == null ? '' : '.' + j);
+  /* open one step's box from outside (a keyframe's panel-row link, med_timeline.js): the step is named by its date */
+  window.DEC_SHOW = date => { const i = D.steps.findIndex(s => s.date === date); if (i < 0) return; const k = key(i);
+    if (!V.open.includes(k)) V.open = V.open.concat(k); save();
+    if (!sel.includes(ID)) setLabSel([ID], true); else redraw();
+    setTimeout(() => { const c = document.querySelector('.dec-c[data-k="' + k + '"]'); if (c) c.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 120); };
   function card(o, kind, k, isBranch) {
     const on = V.open.includes(k);
     const src = (o.src || []).map(s => '<div>' + esc(s.label) + ': <code>' + esc(s.path) + '</code>' + (s.line ? ' · line ' + s.line : '') + '</div>').join('');

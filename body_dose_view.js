@@ -10,7 +10,7 @@
                   the panel's own strip locks the cursor there, so every other panel follows.
    Data: BODYDOSE_DATA = {file, mb, n, first, last, built}
          data file (fetched once from imaging/<file>, .rtplan.json so the viewer server serves it) =
-           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, sub, note, not_drawn,
+           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, sub, note, not_drawn, outline_note, outlines: [{key, est, targets: [{loops: [[x,y,z,…mm]]}]}],
                    sources: [{g: tx|ct|pet|nm|xr, d, end?, name, basis, key? | parts: [{k: all|band|head|label|blob|arm, d: mGy, …}]}]},
             pos: base64 int16 (x, y, z in 1/20 mm, n points), lab: base64 uint8 (tissue 0–7 | head 8 | left arm 16 | right arm 32),
             tx: {key: base64 uint16 (dose per point, code c: mGy = 10^((c-1)/65534*8.3-3))}}
@@ -24,7 +24,7 @@
   const ID = 'rdose:body', B = BODYDOSE_DATA;
   const PANEL = {title: 'Radiation dose · Whole body', unit: B.n + ' treatments and scans · all added up on one 3D model', h0: 600};
   const G = {tx: ['Radiation treatment', '#ff7a3d'], ct: ['CT', '#4aa3ff'], pet: ['PET/CT', '#a58bff'], nm: ['Bone and heart scans', '#2fd3a0'], xr: ['X-ray, mammogram, lines', '#a5a39a']};
-  const st = Object.assign({grp: 'all', one: -1, spin: true}, store.get('rdose.view', {}));
+  const st = Object.assign({grp: 'all', one: -1, spin: true, out: true}, store.get('rdose.view', {}));
   const save = () => store.set('rdose.view', st);
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const touch = matchMedia('(hover: none)').matches;
@@ -75,14 +75,16 @@
     const chips = el('div', 'chips'), main = el('div', 'main'), left = el('div'), stage = el('div', 'stage'), cv = el('canvas');
     cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Whole-body radiation dose in 3D');
     const msg = el('div', 'msg', 'Loading the body model' + (B.mb ? ' (' + B.mb + ' MB)…' : '…'));
-    const hint = el('div', 'hint', 'Drag to turn · ' + (touch ? 'pinch or + − to zoom' : '+ − or ctrl + scroll to zoom'));
-    const zoom = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−');
-    zin.title = 'Zoom in'; zout.title = 'Zoom out'; zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out'); zoom.append(zin, zout);
+    const hint = el('div', 'hint', 'Drag to turn · ' + (touch ? 'pinch or + − to zoom · ▲ ▼ to move' : '+ − or ctrl + scroll to zoom · ▲ ▼ or shift + drag to move up and down'));
+    const zoom = el('div', 'zoom'), zin = el('button', '', '+'), zout = el('button', '', '−'), pup = el('button', '', '▲'), pdn = el('button', '', '▼');
+    pup.title = 'Move the picture up'; pdn.title = 'Move the picture down'; pup.setAttribute('aria-label', 'Move the picture up'); pdn.setAttribute('aria-label', 'Move the picture down');
+    zin.title = 'Zoom in'; zout.title = 'Zoom out'; zin.setAttribute('aria-label', 'Zoom in'); zout.setAttribute('aria-label', 'Zoom out'); zoom.append(zin, zout, pup, pdn);
     stage.append(cv, hint, zoom, msg);
     const views = el('div', 'views'), vb = el('button', '', 'Whole body'), vh = el('button', '', 'Head close-up'), vc = el('button', '', 'Chest close-up'), play = el('button', '', '▶ Play the timeline'), today = el('button', '', 'Up to today');
     today.title = 'Unlock the cursor: count every treatment and scan up to today';
     const spinL = el('label'), spin = el('input'); spin.type = 'checkbox'; spin.checked = !!st.spin; spinL.append(spin, 'turn slowly');
-    views.append(vb, vh, vc, play, today, spinL); left.append(stage, views);
+    const outL = el('label'), outC = el('input'); outC.type = 'checkbox'; outC.checked = st.out !== false; outL.append(outC, 'treated areas'); outL.style.display = 'none'; spinL.style.marginLeft = '10px';
+    views.append(vb, vh, vc, play, today, outL, spinL); left.append(stage, views);
     const side = el('div', 'side'), dateEl = el('div', 'big'), countEl = el('div', 'm'), one = el('select'), basis = el('div', 'basis');
     one.setAttribute('aria-label', 'Show one treatment or scan'); countEl.style.marginBottom = '8px';
     const AN = ['Head and neck', 'Chest', 'Belly and pelvis', 'Thighs', 'Arms (raised, as scanned)'], ANAME = ['head or neck', 'chest', 'belly or pelvis', 'thigh', 'arm'];
@@ -137,6 +139,7 @@
       for (let y = new Date(T0).getFullYear() + 1; y <= new Date(T1).getFullYear(); y++) { const e = el('span', '', y); e.style.left = pc(D(y + '-01-01')) + '%'; years.appendChild(e); }
       Object.keys(G).forEach(k => { if (!S.some(s => s.g === k)) return; const sp = el('span'), i = el('i'); i.style.background = G[k][1]; sp.append(i, G[k][0]); key.appendChild(sp); });
       note.append(el('b', '', 'What each part rests on. '), (M.sub ? M.sub + ' ' : '') + (M.note || '') + ' ');
+      if (M.outline_note) note.append(el('b', '', 'Outlines. '), M.outline_note + ' ');
       if (M.not_drawn) note.append(el('b', '', 'Not drawn: '), M.not_drawn + '. ');
       note.append('MRI, ultrasound and echo use no ionizing radiation. Treatment dose and scan dose are added as plain absorbed dose: a picture of exposure, not a risk estimate.');
       const stopPlay = () => { if (playing) { clearTimeout(playing); playing = null; play.textContent = '▶ Play the timeline'; } };
@@ -221,18 +224,43 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
       const cam = {c: V.body.c.slice(), mm: V.body.mm, yaw: 0.45, pitch: 0.05}; let goal = null;
       const go = k => { goal = {c: V[k].c.slice(), mm: V[k].mm}; }; vb.onclick = () => go('body'); vh.onclick = () => go('head'); vc.onclick = () => go('chest');
       const zoomBy = f => { goal = null; cam.mm = Math.max(60, Math.min(1400, cam.mm * f)); }; zin.onclick = () => zoomBy(0.8); zout.onclick = () => zoomBy(1.25);
+      /* move the picture up or down: px = screen pixels, positive = picture goes down */
+      const shiftBy = px => { goal = null; const h = cv.clientHeight || 1; cam.c[2] = Math.max(M.z.bottom, Math.min(M.z.top, cam.c[2] + px * cam.mm / h)); };
+      pup.onclick = () => shiftBy(-0.15 * (cv.clientHeight || 1)); pdn.onclick = () => shiftBy(0.15 * (cv.clientHeight || 1));
       spin.onchange = () => { st.spin = spin.checked; save(); };
       const ptr = new Map(); let pinch = 0;
-      cv.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY]); cv.setPointerCapture(e.pointerId); if (spin.checked) { spin.checked = st.spin = false; save(); } pinch = 0; };
+      cv.oncontextmenu = e => e.preventDefault();
+      cv.onpointerdown = e => { ptr.set(e.pointerId, [e.clientX, e.clientY, e.shiftKey || e.button === 2]); cv.setPointerCapture(e.pointerId); if (spin.checked) { spin.checked = st.spin = false; save(); } pinch = 0; };
       cv.onpointermove = e => { const p = ptr.get(e.pointerId); if (!p) return;
-        if (ptr.size === 1) { cam.yaw += (e.clientX - p[0]) * 0.01; cam.pitch = Math.max(-1.3, Math.min(1.3, cam.pitch + (e.clientY - p[1]) * 0.01)); }
-        ptr.set(e.pointerId, [e.clientX, e.clientY]);
+        if (ptr.size === 1 && p[2]) shiftBy(e.clientY - p[1]);
+        else if (ptr.size === 1) { cam.yaw += (e.clientX - p[0]) * 0.01; cam.pitch = Math.max(-1.3, Math.min(1.3, cam.pitch + (e.clientY - p[1]) * 0.01)); }
+        ptr.set(e.pointerId, [e.clientX, e.clientY, p[2]]);
         if (ptr.size === 2) { const a = [...ptr.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pinch && d) zoomBy(pinch / d); pinch = d; } };
       cv.onpointerup = cv.onpointercancel = e => { ptr.delete(e.pointerId); pinch = 0; };
       cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomBy(Math.exp(e.deltaY * 0.0015)); }, {passive: false});
       cv.ondblclick = () => { go('body'); cam.pitch = 0.05; };
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) spin.checked = false;
       let vis = true; if (window.IntersectionObserver) new IntersectionObserver(es => { vis = es[es.length - 1].isIntersecting; }).observe(stage);
+      /* outlines of treated areas: line loops from the data file, drawn over the finished picture (dark edge, then white) */
+      const OL = []; let olBuf = null, vol = null;
+      { const seg = [];
+        (M.outlines || []).forEach(o => { const si = S.findIndex(s => s.key === o.key); if (si < 0) return; const first = seg.length / 3;
+          (o.targets || []).forEach(t => (t.loops || []).forEach(l => { const n = l.length / 3; for (let j = 0; j < n; j++) { if (o.est && j % 5 > 2) continue; const k = (j + 1) % n; seg.push(l[3 * j], l[3 * j + 1], l[3 * j + 2], l[3 * k], l[3 * k + 1], l[3 * k + 2]); } }));
+          if (seg.length / 3 > first) OL.push({si, first, count: seg.length / 3 - first}); });
+        if (OL.length) { vol = gl.createVertexArray(); gl.bindVertexArray(vol); olBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, olBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(seg), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+          outL.style.display = ''; if (M.outline_note) outL.title = M.outline_note; outC.onchange = () => { st.out = outC.checked; save(); }; } }
+      const P3 = prog(`#version 300 es
+layout(location=0) in vec3 aPos;uniform vec3 uC;uniform vec2 uRot;uniform float uZoom;uniform vec2 uView;uniform vec2 uOff;
+void main(){vec3 p=aPos-uC;float c=cos(uRot.x),s=sin(uRot.x);float x=p.x*c+p.y*s,y=-p.x*s+p.y*c;c=cos(uRot.y);s=sin(uRot.y);float z=p.z*c-y*s;
+gl_Position=vec4((x*uZoom+uOff.x)*2./uView.x,(z*uZoom+uOff.y)*2./uView.y,0.,1.);}`, `#version 300 es
+precision mediump float;uniform vec4 uCol;out vec4 o;void main(){o=uCol;}`);
+      const U3 = n => gl.getUniformLocation(P3, n), u3 = {C: U3('uC'), R: U3('uRot'), Z: U3('uZoom'), V: U3('uView'), O: U3('uOff'), K: U3('uCol')};
+      const olShown = o => { const s = S[o.si]; return (st.one >= 0 ? o.si === st.one : (st.grp === 'all' || s.g === st.grp)) && T >= s.t; };
+      function drawOutlines() { if (!OL.length || !outC.checked) return; const on = OL.filter(olShown); if (!on.length) return;
+        gl.useProgram(P3); gl.bindVertexArray(vol); gl.uniform3fv(u3.C, cam.c); gl.uniform2f(u3.R, cam.yaw, cam.pitch); gl.uniform1f(u3.Z, Hh / cam.mm); gl.uniform2f(u3.V, W, Hh);
+        const px = Math.max(1, Math.round(window.devicePixelRatio || 1));
+        const pass = (offs, col) => { gl.uniform4fv(u3.K, col); for (const f of offs) { gl.uniform2f(u3.O, f[0] * px, f[1] * px); for (const o of on) gl.drawArrays(gl.LINES, o.first, o.count); } };
+        pass([[-1, -1], [2, -1], [-1, 2], [2, 2], [-1, 0.5], [2, 0.5], [0.5, -1], [0.5, 2]], [0, 0, 0, 1]); pass([[0, 0], [1, 0], [0, 1], [1, 1]], [1, 1, 1, 1]); }
       const U = n => gl.getUniformLocation(P1, n), uC = U('uC'), uRot = U('uRot'), uZoom = U('uZoom'), uView = U('uView'), uT = gl.getUniformLocation(P2, 'uT'), uPx = gl.getUniformLocation(P2, 'uPx');
       function frame() { requestAnimationFrame(frame); if (!vis || !root.isConnected || !size()) return; if (spin.checked) cam.yaw += 0.005;
         if (goal) { let d = 0; for (let i = 0; i < 3; i++) { cam.c[i] += (goal.c[i] - cam.c[i]) * 0.12; d += Math.abs(goal.c[i] - cam.c[i]); } cam.mm += (goal.mm - cam.mm) * 0.12; if (d < 0.5 && Math.abs(goal.mm - cam.mm) < 1) goal = null; }
@@ -240,8 +268,8 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
         gl.useProgram(P1); gl.bindVertexArray(vao); gl.uniform3fv(uC, cam.c); gl.uniform2f(uRot, cam.yaw, cam.pitch); gl.uniform1f(uZoom, Hh / cam.mm); gl.uniform2f(uView, W, Hh);
         gl.drawArrays(gl.POINTS, 0, N);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); gl.disable(gl.BLEND); gl.useProgram(P2); gl.bindVertexArray(vq); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.uniform1i(uT, 0); gl.uniform2f(uPx, 1 / W, 1 / Hh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-      R.test = {cam, go, S, frame, get T() { return T; }};   // for checks from the console
+        gl.uniform1i(uT, 0); gl.uniform2f(uPx, 1 / W, 1 / Hh); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); drawOutlines(); }
+      R.test = {cam, go, shiftBy, S, frame, OL, olShown, get T() { return T; }};   // for checks from the console
       sync(); requestAnimationFrame(frame);
     }
     return R;

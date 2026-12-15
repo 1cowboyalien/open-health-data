@@ -7,7 +7,7 @@
                       doubling/halving labels and a table; hover = change and rate since the previous scan
      view 'periods' = doubling or halving time of each lesion in each treatment period
      'Before first scan' (volume view) = each first-scan lesion carried backwards at the doubling times measured later, to estimate when
-                      it became visible; 'Projection' = each lesion on the latest scan carried forward 1-3 months at its latest rate,
+                      it became visible; 'Projection' = each lesion on the latest scan carried forward 1-24 months at its latest rate,
                       with how that did on the past scans (both computed by imaging/volumetry/growth_model.py: IMG_DATA.growth).
                       The projection is drawn on the chart itself, on the shared time axis. Its switch and its dates (+1, +2, +3
                       months: amber date lines in every panel) are shared with the other imaging panels (projection_dates.js);
@@ -39,6 +39,10 @@
   delete V.view; delete V.proj;   // Projection on/off is one switch for all imaging panels since 2026-11-18 (projection_dates.js), not kept here
   const PON = () => !!(PJ && window.Projection && Projection.on);
   const save = () => store.set('img.trends', V);
+  /* one rate choice for the projection (Dan, 2026-12-10: picking "half the latest rate" in the slice viewer did not change this chart):
+     the slice viewer's rate menu and this panel's scenario buttons tell each other through ohd:projsc */
+  document.addEventListener('ohd:projsc', e => { const sc = e.detail && e.detail.sc; if (e.detail.from === 'trends' || !PJ || sc === V.psc || !PJ.scenarios.some(q => q.key === sc)) return;
+    V.psc = sc; save(); if (document.querySelector('.ltr-bar')) setTimeout(() => redraw(), 0); });
   let SEL = null;                                   // the panel's shared lesion selection (set on each draw); without it the choice is kept here
   const setHidden = h => { V.hidden = h; if (SEL) SEL.set(h); save(); };
   const LCOL = Object.fromEntries(LS.lesions.map(l => [l.id, 'rgb(' + l.rgb + ')']));
@@ -262,7 +266,7 @@
     const tog = (key, label, tip) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ltr-b' + (V[key] ? ' on' : ''); b.textContent = label; b.title = tip;
       b.onclick = () => { V[key] = !V[key]; save(); redraw(); }; bar.append(b); };
     if (view !== 'periods' && BC) tog('back', 'Before first scan', 'Estimate of the growth before the first scan with lesions: each lesion carried backwards at the doubling times measured later, down to the size a scan can show. Dotted = an estimate, not a measurement.');
-    if (view !== 'periods' && PJ && window.Projection) bar.append(Projection.button('What each lesion on the latest scan would measure in 1, 2 and 3 months if its latest rate carried on, and how that kind of projection did on the past scans. A scenario, not a forecast.'));
+    if (view !== 'periods' && PJ && window.Projection) bar.append(Projection.button('What each lesion on the latest scan would measure at each projected date (1 to 24 months ahead) if its latest rate carried on, and how that kind of projection did on the past scans. A scenario, not a forecast.'));
     body.append(bar);
     const ids = LS.lesions.filter(l => LS.measured.some(m => m.lesion === l.id && !m.none)).map(l => l.id);
     body.append(LesionChips.row({ids, color: i => LCOL[i], name: i => LNAME[i], hidden: V.hidden, badge: chipBadge,
@@ -432,7 +436,7 @@
         const K = [{t: tb, v: now.v}].concat(PJ.months.map((m, i) => ({t: ms(m.date), v: cells[i] ? cells[i].v : now.v, c: cells[i], m}))), pts = [], N = 8;
         for (let i = 1; i < K.length && K[i - 1].t < end; i++) { const a = K[i - 1], b = K[i];
           for (let j = i === 1 ? 0 : 1; j <= N; j++) { const f = j / N, t = a.t + (b.t - a.t) * f, v = a.v > 0 && b.v > 0 ? a.v * Math.pow(b.v / a.v, f) : a.v + (b.v - a.v) * f;
-            pts.push(j === N ? {x: pos(t), y: v, v, t, date: b.m.date, proj: b, lesion: label, lo: b.c ? b.c.lo : null, hi: b.c ? b.c.hi : null} : {x: pos(t), y: v, fit: true});
+            pts.push(j === N ? {x: pos(t), y: Math.min(v, YCAP()), v, t, date: b.m.date, proj: b, lesion: label, lo: b.c ? b.c.lo : null, hi: b.c ? b.c.hi : null} : {x: pos(t), y: Math.min(v, YCAP()), fit: true});
             if (t >= end) break; } }
         ds.push(Object.assign({label: label + ' projected', data: pts.filter(q => !log || q.y > 0), parsing: true, borderColor: col, backgroundColor: col, borderWidth: 2, borderDash: [6, 4], tension: 0, showLine: true, clip: 0,
           pointStyle: 'circle', pointRadius: q => q.raw && q.raw.proj ? 4 : 0, pointHoverRadius: q => q.raw && q.raw.proj ? 7 : 0, pointBackgroundColor: 'rgba(0,0,0,0)', pointBorderColor: col, pointBorderWidth: 1.6}, extra));
@@ -561,9 +565,13 @@
   }
   const esc_ = t => String(t).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-  /* ---- Projection: each lesion on the latest scan carried forward 1-3 months (growth_model.py). The lines are on the main chart,
+  /* ---- Projection: each lesion on the latest scan carried forward 1-24 months (growth_model.py). The lines are on the main chart,
      on the shared time axis (switching Projection on lengthens the axis when it stops short: projection_dates.js). This box: the
      scenario buttons, how far to trust it, where it is drawn, and the table. ---- */
+  /* 2026-12-10 the projection runs to +24 months, where a steady fast doubling asks for impossible sizes (L12 at 24 d doubling: over
+     a cubic metre). Above BIG it says so instead of a number, and the chart draws it at YCAP so the scale stays readable. */
+  const BIG = 1e6, YCAP = () => PJ.max_seen_mm3 * 10;
+  const fvp = v => v > BIG ? 'over 1,000 cm³ (more than a whole brain)' : fv(v);
   const projRows = S => { const ids = new Set(S.map(l => l.id)); return PJ.lesions.filter(r => !S.length || ids.has(r.id)); };
   /* total of the lesions shown: now and per month (a lesion without a rate counts unchanged), ranges added up */
   function projTotal(rows) { const sum = f => rows.reduce((a, r) => a + f(r), 0);
@@ -571,8 +579,9 @@
       cells: PJ.months.map((m, i) => { const g = k => sum(r => r[V.psc][i] ? r[V.psc][i][k] : r.now.v); return {v: g('v'), lo: g('lo'), hi: g('hi')}; })}; }
   function projTip(r) { const c = r.proj.c, sc = PJ.scenarios.find(q => q.key === V.psc);
     if (!c) return [r.lesion + ': no rate yet (first scan with this lesion), shown unchanged'];
-    return [r.lesion + ' ' + fv(r.v) + (c.mm ? ' · about ' + c.mm + ' mm wide' : '') + ' · if ' + sc.label].concat(
-      c.hi > c.lo ? ['range ' + fv(c.lo) + ' – ' + fv(c.hi) + ' (from the likely range of the scans behind the rate)'] : [],
+    return [r.lesion + ' ' + fvp(r.v) + (c.mm && r.v <= BIG ? ' · about ' + c.mm + ' mm wide' : '') + ' · if ' + sc.label].concat(
+      r.v > YCAP() ? ['drawn at the top of the chart: the line would leave it'] : [],
+      c.hi > c.lo && c.lo <= BIG ? ['range ' + fv(c.lo) + ' – ' + fvp(c.hi) + ' (from the likely range of the scans behind the rate)'] : [],
       c.beyond ? [WARN + ' larger than any lesion measured so far: steady doubling cannot go on this long'] : [], c.below ? ['under what a scan can show'] : [],
       ['A scenario, not a forecast: ' + (PJ.backtest.short || '')]); }
   function drawProjection(body, S) {
@@ -582,22 +591,22 @@
     const head = document.createElement('div'); head.className = 'ltr-bar';
     head.innerHTML = '<b style="color:#e0a020">Projection (a scenario, not a forecast)</b> <span class="sub">from the ' + fd(PJ.base) + ' scan · if</span>';
     PJ.scenarios.forEach(s => { const b = document.createElement('button'); b.type = 'button'; b.className = 'ltr-b' + (s.key === V.psc ? ' on' : ''); b.textContent = s.label;
-      b.onclick = () => { V.psc = s.key; save(); redraw(); }; head.append(b); });
+      b.onclick = () => { V.psc = s.key; save(); redraw(); document.dispatchEvent(new CustomEvent('ohd:projsc', {detail: {sc: s.key, from: 'trends'}})); }; head.append(b); });
     wrap.append(head);
     const bt = document.createElement('div'); bt.style.cssText = 'margin:2px 0 6px'; bt.innerHTML = '<b>How far to trust it:</b> ' + esc_(PJ.backtest.text); wrap.append(bt);
     const short = d => new Date(ms(d)).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
     wrap.append(Projection.where());   // on the chart at the amber date lines, or a button that brings the timeline there
-    // table: latest rate and the three months, selected scenario
-    const cell = c => !c ? '<td class="na">—</td>' : `<td${c.beyond ? ' title="Larger than any lesion measured so far: steady doubling cannot go on this long"' : ''}><b>${fv(c.v)}</b>${c.beyond ? ' ' + WARN : ''}` +
-      `<small style="display:block;color:var(--muted);font-size:10px">${c.below ? 'under what a scan shows' : 'about ' + c.mm + ' mm wide'}${c.hi > c.lo * 1.05 ? ' · ' + fv(c.lo) + '–' + fv(c.hi) : ''}</small></td>`;
-    let h = '<div style="overflow:auto"><table class="ltr-tbl ltr-per"><tr><th>Lesion</th><th>latest rate</th><th>' + short(PJ.base) + '</th>' + PJ.months.map(m => '<th>+' + m.m + ' mo<small style="display:block;font-weight:400;color:var(--muted)">' + short(m.date) + '</small></th>').join('') + '</tr>';
+    // table: latest rate and the projected months, selected scenario
+    const cell = c => !c ? '<td class="na">—</td>' : `<td${c.beyond ? ' title="Larger than any lesion measured so far: steady doubling cannot go on this long"' : ''}><b>${c.v > BIG ? 'over 1,000 cm³' : fv(c.v)}</b>${c.beyond ? ' ' + WARN : ''}` +
+      `<small style="display:block;color:var(--muted);font-size:10px">${c.below ? 'under what a scan shows' : c.v > BIG ? 'more than a whole brain: the rate cannot go on this long' : 'about ' + c.mm + ' mm wide'}${c.hi > c.lo * 1.05 && c.v <= BIG ? ' · ' + fv(c.lo) + '–' + fvp(c.hi) : ''}</small></td>`;
+    let h = '<div style="overflow:auto"><table class="ltr-tbl ltr-per"><tr><th>Lesion</th><th>latest rate</th><th>' + short(PJ.base) + '</th>' + PJ.months.map(m => '<th>+' + m.m + ' mo<small style="display:block;font-weight:400;color:var(--muted)">' + (m.m > 3 ? new Date(ms(m.date)).toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'}) : short(m.date)) + '</small></th>').join('') + '</tr>';
     rows.forEach(r => { const q = r.rate;
       h += `<tr><td><b style="color:${LCOL[r.id]}" title="${esc_(LNAME[r.id] || '')}">${r.id}</b></td>` +
         (q ? `<td class="${q.unclear ? 'na' : upCls(q.k)}" title="${q.n} scans, ${fd(q.from)} – ${fd(q.to)}. Range from the likely range of the volumes: ${q.range_words[0]} to ${q.range_words[1]}.${q.weak ? ' ' + WARN + ' ' + q.why.join('; ') + '.' : ''}"><b>${q.unclear ? 'no clear change' : q.words}</b>${q.weak && !q.unclear ? ' ' + WARN : ''}` +
               `<small style="display:block;color:var(--muted);font-size:10px">${q.unclear ? q.words + ' at face value; the range includes no change' : q.range_words[0] === q.range_words[1] ? '' : q.range_words[0].replace(/^(doubles|halves) every /, '') + ' – ' + q.range_words[1]}</small></td>`
            : '<td class="na" title="First scan with this lesion: no rate yet">—</td>') +
         `<td><b>${fv(r.now.v)}</b><small style="display:block;color:var(--muted);font-size:10px">${r.now.mm} mm wide</small></td>` + r[V.psc].map(cell).join('') + '</tr>'; });
-    if (V.total) { const T = projTotal(rows); h += `<tr><td><b>Total</b>${rows.length < PJ.lesions.length ? ' <small style="color:var(--muted)">of the lesions shown</small>' : ''}</td><td></td><td><b>${fv(T.now.v)}</b></td>` + T.cells.map(c => `<td><b>${fv(c.v)}</b><small style="display:block;color:var(--muted);font-size:10px">${fv(c.lo)}–${fv(c.hi)}</small></td>`).join('') + '</tr>'; }
+    if (V.total) { const T = projTotal(rows); h += `<tr><td><b>Total</b>${rows.length < PJ.lesions.length ? ' <small style="color:var(--muted)">of the lesions shown</small>' : ''}</td><td></td><td><b>${fv(T.now.v)}</b></td>` + T.cells.map(c => `<td><b>${c.v > BIG ? 'over 1,000 cm³' : fv(c.v)}</b><small style="display:block;color:var(--muted);font-size:10px">${c.v > BIG ? 'more than a whole brain' : fv(c.lo) + '–' + fvp(c.hi)}</small></td>`).join('') + '</tr>'; }
     wrap.insertAdjacentHTML('beforeend', h + '</table></div><div class="sub" style="margin-top:4px">' + esc_(PJ.note) +
       ' Dashed lines and hollow points are projected; thin bars = the range the two scans behind the rate allow. "No clear change" = the likely ranges of the two volumes overlap. ' +
       'The same sizes are drawn on the images in the Slice viewer while Projection is on.</div>');

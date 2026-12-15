@@ -4,7 +4,7 @@
    the half-effect dose, the share of cells alive at the top dose and a computed brain score. Click a row for the fitted
    dose curve and notes. Buttons: which drugs to list (views), sort order, find by name.
    Library: the panel row, then one row per view (All, Scored 20 or more, Drugs the patient has had, ...); each has "only".
-   Data: DRUG_DATA = {title, unit, sample, signed, status, intro, warn, how:[[label,text]], score_help, ic50_help, viab_help,
+   Data: DRUG_DATA = {title, unit, section (the Library section heading; 'Drug test' if absent), sample, signed, status, intro, warn, how:[[label,text]], score_help, ic50_help, viab_help,
      bbb_help, curve_help, dup_help, not_tested, limits:[text], views:[[key,label,tip]], sources:[text], keywords,
      drugs:[{rank, n, dss, ic50 (mol/L), se, slope, ymin, ymax, viab (%), status, kind, bbb, mpo, taken?, note?, dup? (name of the other row when the drug is listed twice)}]},
    made outside this repo (it holds health data). View keys understood here: all, top (dss >= 20), taken, fda, brain (bbb > 4), zero, dup (listed twice). */
@@ -149,7 +149,7 @@
     o.section(el, q);
     const hay = ((D.keywords || '') + ' ' + D.title + ' ' + VIEWS.map(v => v[1]).join(' ') + ' ' + D.drugs.map(d => d.n).join(' ')).toLowerCase();
     if (q && !hay.includes(q)) return;
-    const NAME = 'Drug test';
+    const NAME = D.section || 'Drug test';
     const SEC = section(el, 'drug', NAME, D.drugs.length + ' drugs', false, 'sec', q);
     panelBtns(SEC, NAME + ' panel', 'grp:drug', [ID], NAME);
     const d = document.createElement('div'); d.className = 't';

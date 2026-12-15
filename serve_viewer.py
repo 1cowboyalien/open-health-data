@@ -10,7 +10,8 @@ Usage:
   GET /imaging/<path> from local/imaging/ only, only .nii.gz (scans, outlines, dose maps), .obj (3D lesion models)
   and .jpg (PET whole-body pictures in local/imaging/pet/, bone scan and MUGA pictures in local/imaging/nm/, CT slices in local/imaging/ct/).
   Also .rtplan.json (a radiation plan for the 3D beam playback panel, local/imaging/rt/).
-- Phone start screen: GET /phone/model.json = local/phone/model.json (make_phone_model.py), nothing else from local/phone/.
+- Phone start screen: GET /phone/model.json = local/phone/model.json (make_phone_model.py), nothing else from local/phone/ except
+  GET /phone/scan/<name> = local/phone/scan/ (meta.json, brain.png, skin.png and <date>_<letter>.jpg|png: the real-scan 3D head).
 - DNA section pictures and IGV data: GET /dna/img/<name>.png from local/dna/visuals/img/ for everyone; GET /dna/igv/<path>
   (read slices, tracks, the IGV library, the reference genome) only for this Mac and the home network, with byte ranges;
   GET /dna/access -> {"igv": true|false}.
@@ -446,6 +447,14 @@ class Handler(BaseHTTPRequestHandler):
             f = os.path.join(LOCAL, "phone", "model.json")
             if os.path.isfile(f):
                 return self.send(200, open(f, "rb").read(), "application/json")
+            return self.send(404, {"error": "not found"})
+        if path.startswith("/phone/scan/"):   # the real-scan 3D head (brain_scan_view.js): its meta.json and scan pictures only
+            name = path[len("/phone/scan/"):]
+            if re.fullmatch(r"meta\.json|brain\.png|skin\.png|\d{4}-\d{2}-\d{2}_[a-z]\.(jpg|png)", name):
+                f = os.path.join(LOCAL, "phone", "scan", name)
+                if os.path.isfile(f):
+                    ctype = "application/json" if name.endswith(".json") else "image/jpeg" if name.endswith(".jpg") else "image/png"
+                    return self.send(200, open(f, "rb").read(), ctype, cache=not name.endswith(".json"))
             return self.send(404, {"error": "not found"})
         if path.startswith("/pathology/"):   # pathology slide photos: inside local/pathology/, .jpg only
             return self.pathology_file(urllib.parse.unquote(path[len("/pathology/"):]))

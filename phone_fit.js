@@ -225,8 +225,10 @@ body.askFocus .askTarget{outline-offset:-2px!important}
       const ids = [];
       if (typeof CELL_DATA !== 'undefined' && CELL_DATA.stages) ids.push('cell:sim');
       if (typeof RT_DATA !== 'undefined' && RT_DATA.plans && RT_DATA.plans.length) ids.push('rt:beam3d');
-      if (!ids.length) return;
-      sel = ids.concat(sel.filter(x => !ids.includes(x))); store.set('selected', sel);
+      // the start screen is the 3D timelapse already: its panel is not shown a second time (it stays in the Library)
+      const dup = new URLSearchParams(location.search).get('phone') !== '0' && !location.hash ? ['img:brain:3d'] : [];
+      if (!ids.length && !sel.some(x => dup.includes(x))) return;
+      sel = ids.concat(sel.filter(x => !ids.includes(x) && !dup.includes(x))); store.set('selected', sel);
       txPos = Math.max(txPos, ids.length); store.set('txpos', txPos);
       if (kfPos != null && kfPos < ids.length) { kfPos = ids.length; store.set('kfpos', kfPos); }
       if (mode !== 'compare') setMode('compare'); else { updateBar(); list(); render(); }

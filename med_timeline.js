@@ -53,10 +53,20 @@ function saveEdits(){E.ts=Date.now();
  if(SHARED){if(canEdit())pushEdits();txStatus();return}
  if(!canEdit()){txStatus();return}
  store.set('txedits',E);txDirty=true;store.set('txdirty',true);txStatus()}
+/* Presets saved in View only are kept in this browser only (labs.mypresets; marked mine:true while in E and never sent
+   to the server); presets saved while Editing are shared with everyone. Both show in the Library, "this browser" ones
+   tagged. What a first-time visitor sees is the Start view (start_view.js); a returning visitor's browser reopens as
+   they left it, including the panel settings. */
+const MINE_KEYS=['ranges','panels','macros'];
+function addMine(){const m=store.get('mypresets',null);if(!m)return;
+ MINE_KEYS.forEach(k=>{const ids=new Set((E[k]||[]).map(x=>x.id));E[k]=(E[k]||[]).concat((m[k]||[]).filter(x=>!ids.has(x.id)).map(x=>Object.assign({},x,{mine:true})))})}
+function stripMine(e){const o=Object.assign({},e);MINE_KEYS.forEach(k=>{if(o[k])o[k]=o[k].filter(x=>!x.mine)});return o}
+function savePresets(){store.set('mypresets',Object.fromEntries(MINE_KEYS.map(k=>[k,(E[k]||[]).filter(x=>x.mine)])));if(canEdit())saveEdits();else txStatus()}
+const mineTag=o=>{if(!o.mine)return null;const t=document.createElement('span');t.className='tag';t.textContent='this browser';t.title='Saved in this browser only (View only). Switch to Editing to save presets for everyone.';return t};
 function pushEdits(){shareMsg='saving…';txStatus();
  saveQ=saveQ.then(async()=>{try{
-   const r=await fetch('/api/edits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:REV,edits:E})});const j=await r.json();
-   if(r.status===409){REV=j.rev;E=Object.assign(EMPTY_EDITS(),j.edits||{});delete E.rev;shareMsg='';txStatus();list();render();
+   const r=await fetch('/api/edits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:REV,edits:stripMine(E)})});const j=await r.json();
+   if(r.status===409){REV=j.rev;E=Object.assign(EMPTY_EDITS(),j.edits||{});delete E.rev;addMine();shareMsg='';txStatus();list();render();
     uiNote('Someone else saved a change just before you, so the newest version is now loaded.\nPlease make your last change again.');return}
    if(!r.ok)throw new Error(j.error||r.status);REV=j.rev;shareMsg='saved for everyone'}
   catch(e){shareMsg='NOT saved: the viewer server is not reachable';store.set('txedits',E)}
@@ -65,9 +75,9 @@ async function loadShared(quiet){if(!/^https?:/.test(location.protocol))return f
  try{const r=await fetch('/api/edits',{cache:'no-store'});if(!r.ok)return false;const j=await r.json();
   SHARED=true;
   if(!j.edits&&j.rev===0&&nEdits()){REV=0;pushEdits();shareMsg='your changes from this browser are now shared';txStatus();return true}   // first run: share what this browser had
-  const changed=j.rev!==REV;REV=j.rev;if(changed||!quiet){E=Object.assign(EMPTY_EDITS(),j.edits||{});delete E.rev;
+  const changed=j.rev!==REV;REV=j.rev;if(changed||!quiet){E=Object.assign(EMPTY_EDITS(),j.edits||{});delete E.rev;addMine();
    (window.momentSyncers||[]).forEach(f=>{try{f()}catch(err){console.error(err)}});   // panels re-add their generated moment lines (procedures, MRI views, pathology)
-  shareMsg='shared · everyone sees saved changes';txStatus();list();render()}
+  shareMsg='shared · everyone sees saved changes';txStatus();list();render();if(!quiet)afterPresetReload()}
   return true}catch(e){return false}}
 /* coming back to the tab: pick up other people's changes (not while an editor is open) */
 window.addEventListener('focus',()=>{if(SHARED&&!editingMoment&&$('txEdit').classList.contains('hide'))loadShared(true)});
@@ -472,47 +482,64 @@ function setActive(t,p,m){activeR={t:t===undefined?activeR.t:t,p:p===undefined?a
 const actM=()=>activeR.m&&(E.macros||[]).find(x=>x.id===activeR.m),actT=()=>activeR.t&&(E.ranges||[]).find(x=>x.id===activeR.t),actP=()=>activeR.p&&(E.panels||[]).find(x=>x.id===activeR.p);
 const winLen=len=>len>=60?Math.round(len/30.44)+' mo':len>=2?Math.round(len)+' d':Math.round(len*24)+' h';
 function useTimeline(r){setActive(r.id);setWin(r.a,r.b);list()}
-async function saveRange(){if(!canEdit())return;const dl=t=>localStamp(t).slice(0,10);
+async function saveRange(){const dl=t=>localStamp(t).slice(0,10);
  const name=await uiAsk('Name for this Timeline preset:',dl(W.a)+' to '+dl(W.b));if(name==null||!name.trim())return;
- const r={id:'r'+Date.now().toString(36),name:name.trim(),a:Math.round(W.a),b:Math.round(W.b)};
- E.ranges=(E.ranges||[]).concat([r]);setActive(r.id);saveEdits();list()}
-function delBtn(title,fn){const x=document.createElement('button');x.type='button';x.className='mini redit';x.textContent='×';x.title=title;x.onclick=e=>{e.stopPropagation();fn()};return x}
+ const r={id:'r'+Date.now().toString(36),name:name.trim(),a:Math.round(W.a),b:Math.round(W.b)};if(!canEdit())r.mine=true;
+ E.ranges=(E.ranges||[]).concat([r]);setActive(r.id);savePresets();list()}
+function delBtn(title,fn,mine){const x=document.createElement('button');x.type='button';x.className='mini'+(mine?'':' redit');x.textContent='×';x.title=title;x.onclick=e=>{e.stopPropagation();fn()};return x}
 function rangeGroup(S,q){migratePresets();queueLay();const rs=(E.ranges||[]).filter(r=>!q||r.name.toLowerCase().includes(q)||'timeline presets saved ranges'.includes(q)).sort((x,y)=>x.a-y.a);
  const G=section(S,'presets:timeline','Timeline',rs.length||'none yet',true,'grp',q),gs=G.firstChild;
- {const b=miniBtn('+ Save','Save the time window shown now (In, Out and Middle) as a Timeline preset',saveRange);b.classList.add('redit');gs.insertBefore(b,gs.lastChild)}
+ {const b=miniBtn('+ Save','Save the time window shown now (In, Out and Middle) as a Timeline preset',saveRange);gs.insertBefore(b,gs.lastChild)}
  rs.forEach(r=>{const row=document.createElement('div');row.className='t';const len=(r.b-r.a)/DAYMS;
   const nm=document.createElement('span');nm.className='nm';nm.textContent='⟷ '+r.name;const st=t=>localStamp(t).slice(0,len<2?16:10);nm.title='Click to show this time window\nIn: '+st(r.a)+'\nOut: '+st(r.b)+'\nMiddle: '+st((r.a+r.b)/2);
   const d=document.createElement('span');d.className='n';d.textContent=localStamp(r.a).slice(2,10)+(len<2?' '+localStamp(r.a).slice(11):'')+' · '+winLen(len);
   const x=delBtn('Delete this Timeline preset',async()=>{if(!await uiAsk('Delete the Timeline preset "'+r.name+'"?'+((E.macros||[]).some(m=>m.tl===r.id)?'\n'+(E.macros||[]).filter(m=>m.tl===r.id).length+' macro(s) use it and will keep only their panels and keyframes.':'')))return;
-   E.ranges=E.ranges.filter(y=>y.id!==r.id);if(activeR.t===r.id)setActive(null);saveEdits();list()});
+   E.ranges=E.ranges.filter(y=>y.id!==r.id);if(activeR.t===r.id)setActive(null);savePresets();list()},r.mine);
   if(activeR.t===r.id)row.classList.add('ract');
-  row.append(nm,d,x);row.onclick=()=>useTimeline(r);G.appendChild(row)});
+  row.append(nm,...[mineTag(r)].filter(Boolean),d,x);row.onclick=()=>useTimeline(r);G.appendChild(row)});
  panelGroup(S,q)}
 function panelGroup(S,q){const ps=(E.panels||[]).filter(l=>!q||l.name.toLowerCase().includes(q)||'panel presets layouts'.includes(q)).sort((x,y)=>x.name.localeCompare(y.name));
  const G=section(S,'presets:panels','Panel presets',ps.length||'none yet',true,'grp',q),gs=G.firstChild;
- {const b=miniBtn('+ Save','Save what the Library shows now (charts, medications, sizes and order) as a Panel preset',savePanel);b.classList.add('redit');gs.insertBefore(b,gs.lastChild)}
+ {const b=miniBtn('+ Save','Save what the Library shows now (charts, medications, sizes and order) as a Panel preset',savePanel);gs.insertBefore(b,gs.lastChild)}
  ps.forEach(l=>{const row=document.createElement('div');row.className='t'+(activeR.p===l.id?' ract':'');
   const nm=document.createElement('span');nm.className='nm';nm.textContent='▦ '+l.name;nm.title='Click to show these panels ('+layDesc(l.v)+')';
   const d=document.createElement('span');d.className='n';d.textContent=(l.v.mode==='compare'?(l.v.sel||[]).length:1)+' ch · '+(l.v.txHidden?0:(l.v.txSel||[]).length)+' med';
   const x=delBtn('Delete this Panel preset',async()=>{const used=(E.macros||[]).filter(m=>m.panel===l.id).length;
    if(!await uiAsk('Delete the Panel preset "'+l.name+'"?'+(used?'\n'+used+' macro(s) use it and will keep only their timeline and keyframes.':'')))return;
-   E.panels=E.panels.filter(y=>y.id!==l.id);if(activeR.p===l.id)setActive(undefined,null);saveEdits();list()});
-  row.append(nm,d,x);row.onclick=()=>usePanel(l);G.appendChild(row)})}
+   E.panels=E.panels.filter(y=>y.id!==l.id);if(activeR.p===l.id)setActive(undefined,null);savePresets();list()},l.mine);
+  row.append(nm,...[mineTag(l)].filter(Boolean),d,x);row.onclick=()=>usePanel(l);G.appendChild(row)})}
+/* Every Library panel module keeps its own view settings in localStorage as labs.<module>.<name> (img.disp, rt.view,
+   cell.view, path.view, proc.laneOrder, …). A Panel preset saves all of them (v.ps), so panels added later are covered
+   without a hook of their own (a per-module hook for Brain MRI was lost once when another branch rewrote its file).
+   The modules read those settings when the page loads, so applying a preset that changes them reloads the page once;
+   the macro's keyframe layer is carried over the reload in sessionStorage. Saved lists (e.g. img.views, the MRI
+   viewer's own named views) are not view settings and are left out. */
+const PS_SKIP=/^img\.(views|defaultView)$/;
+function psNow(){const o={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(!k||!k.startsWith('labs.'))continue;
+  const s=k.slice(5);if(!(s.includes('.')||s==='msrange')||PS_SKIP.test(s))continue;const val=localStorage.getItem(k);if(!val||val.length>20000)continue;
+  try{o[s]=JSON.parse(val)}catch(e){}}return o}
+const psDiffers=ps=>!!ps&&Object.keys(ps).some(k=>JSON.stringify(store.get(k,null))!==JSON.stringify(ps[k]));
+async function reloadForPanels(mon){try{sessionStorage.setItem('labs.presetReload',JSON.stringify({mon:mon||null}))}catch(e){}
+ const n=document.createElement('div');n.className='calpop pdlg';n.textContent='Applying the panels\' own settings…';document.body.appendChild(n);
+ try{await saveQ}catch(e){}location.reload()}
+function afterPresetReload(){let o=null;try{o=JSON.parse(sessionStorage.getItem('labs.presetReload')||'null');sessionStorage.removeItem('labs.presetReload')}catch(e){}
+ if(o&&o.mon){applyKf(o.mon);list();render()}}
 const modSettings=()=>typeof MRD!=='undefined'&&MRD.getSettings?JSON.parse(JSON.stringify(MRD.getSettings())):null;   // MRD + Brain MRI display settings
 function viewNow(){const v={mode,cur,sel:sel.slice(),txPos,txSel:txSel.slice(),txDose:txDose.slice(),txHidden,hlOn,hlH,heights:Object.assign({},heights),txOrder:txOrder.slice()};if(kfPos!=null)v.kfPos=kfPos;
- const ms=modSettings();if(ms)v.mods=ms;return v}
+ const ms=modSettings();if(ms)v.mods=ms;v.ps=psNow();return v}
 const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,k)=>(o[k]=x[k],o),{}):x);
-function panelChanged(l){const v=viewNow(),ref=l.v;if(!ref.txOrder)delete v.txOrder;if(!ref.mods)delete v.mods;/* presets saved before these existed */return canon(v)!==canon(Object.assign({},ref,{mon:undefined}))}
+function panelChanged(l){const v=viewNow(),ref=l.v;if(!ref.txOrder)delete v.txOrder;if(!ref.mods)delete v.mods;if(!ref.ps)delete v.ps;else v.ps=Object.fromEntries(Object.keys(ref.ps).map(k=>[k,store.get(k,null)]));/* presets saved before these existed; panel settings: only the ones the preset saved */return canon(v)!==canon(Object.assign({},ref,{mon:undefined}))}
 function layDesc(v){return (v.mode==='compare'?(v.sel||[]).length+' chart(s)':'one test')+', '+(v.txHidden?'Treatment panel hidden':(v.txSel||[]).length+' medication(s)')+((v.txDose||[]).length?', '+v.txDose.length+' dose chart(s)':'')}
 const panelId=id=>BYID[id]||(typeof MRD!=='undefined'&&MRD.isId?MRD.isId(id):D.mrd&&/^mrd:(ot|var)$/.test(id));
 function applyView(v){mode=v.mode==='compare'?'compare':'single';if(BYID[v.cur])cur=v.cur;sel=(v.sel||[]).filter(panelId);txPos=v.txPos||0;kfPos=v.kfPos??null;
  txSel=(v.txSel||[]).slice();txDose=(v.txDose||[]).slice();txHidden=!!v.txHidden;hlOn=v.hlOn!==false;hlH=v.hlH||28;heights=Object.assign({},v.heights||{});soloLab=null;soloMed=null;
  if(v.txOrder)txOrder=v.txOrder.slice();
  if(v.mods&&typeof MRD!=='undefined'&&MRD.setSettings)MRD.setSettings(v.mods);
- [['txorder',txOrder],['mode',mode],['current',cur],['selected',sel],['txpos',txPos],['kfpos',kfPos],['txsel',txSel],['txdose',txDose],['txhidden',txHidden],['hlon',hlOn],['hlh',hlH],['heights',heights],['sololab',null],['solomed',null]].forEach(([k,x])=>store.set(k,x))}
-function usePanel(l){setActive(undefined,l.id);applyView(l.v);updateBar();list();render()}
-async function savePanel(){if(!canEdit())return;const name=await uiAsk('Name for this Panel preset:','Panels '+((E.panels||[]).length+1));if(name==null||!name.trim())return;
- const l={id:'l'+Date.now().toString(36),name:name.trim(),v:viewNow()};E.panels=(E.panels||[]).concat([l]);setActive(undefined,l.id);saveEdits();list();layBar()}
+ [['txorder',txOrder],['mode',mode],['current',cur],['selected',sel],['txpos',txPos],['kfpos',kfPos],['txsel',txSel],['txdose',txDose],['txhidden',txHidden],['hlon',hlOn],['hlh',hlH],['heights',heights],['sololab',null],['solomed',null]].forEach(([k,x])=>store.set(k,x));
+ if(psDiffers(v.ps)){Object.keys(v.ps).forEach(k=>store.set(k,v.ps[k]));return true}return false}   // true: the page must reload
+function usePanel(l){setActive(undefined,l.id);if(applyView(l.v)){reloadForPanels(null);return}updateBar();list();render()}
+async function savePanel(){const name=await uiAsk('Name for this Panel preset:','Panels '+((E.panels||[]).length+1));if(name==null||!name.trim())return;
+ const l={id:'l'+Date.now().toString(36),name:name.trim(),v:viewNow()};if(!canEdit())l.mine=true;E.panels=(E.panels||[]).concat([l]);setActive(undefined,l.id);savePresets();list();layBar()}
 /* ---- Macros (E.macros: {id,name,tl,panel,mon}): one click sets a Timeline preset (tl = its id), a Panel preset
    (panel = its id) and which keyframes are shown (mon = {keyframe id: shown}). Timeline and panels are linked by id,
    so editing those presets changes every macro that uses them; any layer may be empty (null) and is then left alone.
@@ -522,28 +549,28 @@ function kfDiffers(mon){return !!mon&&(E.moments||[]).some(m=>m.id in mon&&momen
 function applyKf(mon){if(!mon)return;let ch=false;(E.moments||[]).forEach(m=>{if(m.id in mon&&momentOn(m)!==!!mon[m.id]){m.on=!!mon[m.id];ch=true}});
  if(ch&&canEdit())saveEdits()}   // keyframe visibility is shared: saved only while Editing (View only changes this screen)
 function useMacro(M){const r=M.tl&&(E.ranges||[]).find(x=>x.id===M.tl),l=M.panel&&(E.panels||[]).find(x=>x.id===M.panel);
- setActive(r?r.id:activeR.t,l?l.id:activeR.p,M.id);if(l)applyView(l.v);applyKf(M.mon);if(r){W={a:r.a,b:r.b};store.set('window',W);syncWin()}
- updateBar();list();render()}
+ setActive(r?r.id:activeR.t,l?l.id:activeR.p,M.id);const rl=l?applyView(l.v):false;applyKf(M.mon);if(r){W={a:r.a,b:r.b};store.set('window',W);syncWin()}
+ if(rl){reloadForPanels(M.mon);return}updateBar();list();render()}
 function macroChanged(M){return (M.tl||null)!==(activeR.t||null)||(M.panel||null)!==(activeR.p||null)||kfDiffers(M.mon)||(!!actP()&&panelChanged(actP()))||(!!actT()&&(Math.round(W.a)!==actT().a||Math.round(W.b)!==actT().b))}
-async function saveMacro(){if(!canEdit())return;const r=actT(),l=actP();
+async function saveMacro(){const r=actT(),l=actP();
  const name=await uiAsk('Name for this Macro.\nIt will set: '+(r?'Timeline "'+r.name+'"':'no timeline')+', '+(l?'Panels "'+l.name+'"':'no panels')+', and the keyframes shown now.\n(Pick a Timeline and a Panel preset first to include them.)',[r&&r.name,l&&l.name].filter(Boolean).join(' + ')||'Macro '+((E.macros||[]).length+1));
- if(name==null||!name.trim())return;const M={id:'m'+Date.now().toString(36),name:name.trim(),tl:r?r.id:null,panel:l?l.id:null,mon:kfNow()};
- E.macros=(E.macros||[]).concat([M]);setActive(undefined,undefined,M.id);saveEdits();list();layBar()}
-function updateMacro(M){if(!canEdit())return;M.tl=activeR.t||null;M.panel=activeR.p||null;M.mon=kfNow();saveEdits();list();layBar()}
+ if(name==null||!name.trim())return;const M={id:'m'+Date.now().toString(36),name:name.trim(),tl:r?r.id:null,panel:l?l.id:null,mon:kfNow()};if(!canEdit())M.mine=true;
+ E.macros=(E.macros||[]).concat([M]);setActive(undefined,undefined,M.id);savePresets();list();layBar()}
+function updateMacro(M){if(!M.mine&&!canEdit())return;M.tl=activeR.t||null;M.panel=activeR.p||null;M.mon=kfNow();savePresets();list();layBar()}
 function macroGroup(S,q){const nm_=M=>[M.name,((E.ranges||[]).find(x=>x.id===M.tl)||{}).name,((E.panels||[]).find(x=>x.id===M.panel)||{}).name].join(' ').toLowerCase();
  const ms=(E.macros||[]).filter(M=>!q||nm_(M).includes(q)||'macros presets'.includes(q));   // kept in your own order (↑ ↓ while Editing); keys 1-9 apply the first nine
  const G=section(S,'presets:macros','Macros',ms.length||'none yet',true,'grp',q),gs=G.firstChild;
- {const b=miniBtn('+ Save','Save the active Timeline preset, the active Panel preset and the keyframes shown now as a Macro',saveMacro);b.classList.add('redit');gs.insertBefore(b,gs.lastChild)}
+ {const b=miniBtn('+ Save','Save the active Timeline preset, the active Panel preset and the keyframes shown now as a Macro',saveMacro);gs.insertBefore(b,gs.lastChild)}
  ms.forEach(M=>{const r=M.tl&&(E.ranges||[]).find(x=>x.id===M.tl),l=M.panel&&(E.panels||[]).find(x=>x.id===M.panel);
   const row=document.createElement('div');row.className='t'+(activeR.m===M.id?' ract':'');
   const nm=document.createElement('span');nm.className='nm';nm.textContent='◆ '+M.name;nm.title='Click to set the timeline, panels and keyframes of this macro';
   const nk=M.mon?Object.keys(M.mon).filter(id=>M.mon[id]&&(E.moments||[]).some(m=>m.id===id)).length:null;
   const i=E.macros.indexOf(M),d=document.createElement('span');d.className='n';d.textContent=(i<9?'key '+(i+1)+' · ':'')+[r&&'⟷',l&&'▦',M.mon&&'★'].filter(Boolean).join(' ');
   const mv=(k,lbl,tip)=>{const b=document.createElement('button');b.type='button';b.className='mini redit';b.textContent=lbl;b.title=tip;b.disabled=i+k<0||i+k>=E.macros.length;
-   b.onclick=e=>{e.stopPropagation();const A=E.macros;[A[i],A[i+k]]=[A[i+k],A[i]];saveEdits();list()};return b};
+   b.onclick=e=>{e.stopPropagation();const A=E.macros;[A[i],A[i+k]]=[A[i+k],A[i]];savePresets();list()};return b};
   const x=delBtn('Delete this Macro (its presets stay)',async()=>{if(!await uiAsk('Delete the Macro "'+M.name+'"?\nIts Timeline and Panel presets stay.'))return;
-   E.macros=E.macros.filter(y=>y.id!==M.id);if(activeR.m===M.id)setActive(undefined,undefined,null);saveEdits();list()});
-  row.append(nm,d,mv(-1,'↑','Move up (also changes its number key)'),mv(1,'↓','Move down (also changes its number key)'),x);row.onclick=()=>useMacro(M);G.appendChild(row);
+   E.macros=E.macros.filter(y=>y.id!==M.id);if(activeR.m===M.id)setActive(undefined,undefined,null);savePresets();list()},M.mine);
+  row.append(nm,...[mineTag(M)].filter(Boolean),d,mv(-1,'↑','Move up (also changes its number key)'),mv(1,'↓','Move down (also changes its number key)'),x);row.onclick=()=>useMacro(M);G.appendChild(row);
   /* its layers: click one to apply only that layer */
   const layer=(icon,txt,tip,fn,missing)=>{const lr=document.createElement('div');lr.className='t layrow';const s_=document.createElement('span');s_.className='nm';
    s_.textContent=icon+' '+txt;s_.title=tip;if(missing)s_.style.opacity=.5;lr.appendChild(s_);if(fn)lr.onclick=e=>{e.stopPropagation();fn()};G.appendChild(lr)};
@@ -560,22 +587,22 @@ function layBar(){const bar=$('layBar'),r=actT(),L=actP(),M=actM();bar.innerHTML
  if(M){const changed=macroChanged(M);const nb=document.createElement('b');nb.textContent=M.name;nb.title=changed?'Changed since this macro was applied or saved':'Active Macro';
   bar.append(lab('◆','Macro:','Active Macro (Presets → Macros)'),nb);
   if(changed){const b=btn('↺',()=>useMacro(M),'');b.title='Apply "'+M.name+'" again (undo the changes since)';bar.appendChild(b);
-   const u=btn('Update',()=>updateMacro(M),'redit');u.title='Make "'+M.name+'" use the active Timeline and Panel presets and the keyframes shown now';bar.appendChild(u)}
+   const u=btn('Update',()=>updateMacro(M),M.mine?'':'redit');u.title='Make "'+M.name+'" use the active Timeline and Panel presets and the keyframes shown now';bar.appendChild(u)}
   const x=btn('×',()=>{setActive(undefined,undefined,null);layBar();list()},'');x.title='Leave this Macro (the view stays as it is)';bar.appendChild(x);
   const sep=document.createElement('span');sep.className='wl';sep.textContent='|';bar.appendChild(sep)}
  if(r){const moved=Math.round(W.a)!==r.a||Math.round(W.b)!==r.b;const nb=document.createElement('b');nb.textContent=r.name;
   bar.append(lab('⟷','Timeline:','Active Timeline preset (Presets → Timeline)'),nb);
   if(moved){const b=btn('↺',()=>setWin(r.a,r.b),'');b.title='Go back to the saved time window of "'+r.name+'"';bar.appendChild(b);
-   const u=btn('Update',()=>{if(!canEdit())return;r.a=Math.round(W.a);r.b=Math.round(W.b);saveEdits();list();layBar()},'redit');u.title='Save the time window shown now as "'+r.name+'"';bar.appendChild(u)}
+   const u=btn('Update',()=>{r.a=Math.round(W.a);r.b=Math.round(W.b);savePresets();list();layBar()},r.mine?'':'redit');u.title='Save the time window shown now as "'+r.name+'"';bar.appendChild(u)}
   const x=btn('×',()=>{setActive(null);layBar();list()},'');x.title='Leave this Timeline preset (the window stays as it is)';bar.appendChild(x)}
  if(L){const changed=panelChanged(L);const nb=document.createElement('b');nb.textContent=L.name;nb.title=layDesc(L.v)+(changed?' — changed since it was saved':'');
   const sep=document.createElement('span');sep.className='wl';sep.textContent=r?'·':'';bar.append(sep,lab('▦','Panels:','Active Panel preset (Presets → Panel presets)'),nb);
   if(changed){const b=btn('↺',()=>usePanel(L),'');b.title='Go back to the saved panels of "'+L.name+'"';bar.appendChild(b);
-   const u=btn('Update',()=>{if(!canEdit())return;L.v=viewNow();saveEdits();list();layBar()},'redit');u.title='Save the panels shown now as "'+L.name+'"';bar.appendChild(u)}
+   const u=btn('Update',()=>{L.v=viewNow();savePresets();list();layBar()},L.mine?'':'redit');u.title='Save the panels shown now as "'+L.name+'"';bar.appendChild(u)}
   const x=btn('×',()=>{setActive(undefined,null);layBar();list()},'');x.title='Leave this Panel preset (the panels stay as they are)';bar.appendChild(x)}
  const sp=document.createElement('span');sp.style.marginLeft='auto';bar.appendChild(sp);
- {const b=btn('＋ Panel preset',savePanel,'redit');b.title='Save the panels shown now as a new Panel preset';bar.appendChild(b)}
- {const b=btn('＋ Macro',saveMacro,'redit');b.title='Save the active Timeline and Panel presets and the keyframes shown now as a Macro';bar.appendChild(b)}}
+ {const b=btn('＋ Panel preset',savePanel,'');b.title='Save the panels shown now as a new Panel preset';bar.appendChild(b)}
+ {const b=btn('＋ Macro',saveMacro,'');b.title='Save the active Timeline and Panel presets and the keyframes shown now as a Macro';bar.appendChild(b)}}
 
 /* hovering a lab/vital reading: a small box with the reading and "★ Make keyframe" (or "★ Link to …" while a moment
    is open). Clicking a reading pins the box so the mouse can move onto the button; ×, Esc or clicking elsewhere closes it. */
@@ -970,4 +997,4 @@ function txInit(){initTxSel();
  $('txExport').onclick=exportEdits;$('txImport').onclick=()=>$('txFile').click();$('txFile').onchange=e=>{if(e.target.files[0])importEdits(e.target.files[0]);e.target.value=''};
  $('roleBtn').onclick=()=>setRole(canEdit()?'view':'edit');applyRole();
  $('txEdit').addEventListener('mouseenter',()=>$('mtip').classList.add('hide'));
- txLegend();txStatus();loadShared()}
+ addMine();txLegend();txStatus();loadShared()}

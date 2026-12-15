@@ -7,7 +7,7 @@
    Saved: window, selected tests, open panels and their heights, toggles, time zone. Never: medication edits
    (those are shared separately), the Ask name, anything typed. */
 (() => {
-  const SKIP = new Set(['txedits', 'txdirty', 'open']);
+  const SKIP = new Set(['txedits', 'txdirty', 'open', 'mypresets', 'role']);   // mypresets: presets saved in one browser only; role: Editing stays per browser
   const mine = () => Object.keys(localStorage).filter(k => k.startsWith('labs.') && !SKIP.has(k.slice(5)));
   const snapshot = () => {
     const keys = {};

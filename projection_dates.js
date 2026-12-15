@@ -38,6 +38,9 @@
   const active = () => on && SW.length > 0;
   const reaches = () => X1 >= last;                             // the time axis runs to the last projected date
   const reach = () => { if (typeof setFuture === 'function') setFuture(Math.max(FUT, futFor(last)), true); };
+  /* 2026-12-10 the projection runs to +24 months; switching it on lengthens the axis only to +3 months (the tested range), and the
+     projection box offers the rest (reach) */
+  const near = has ? (months.filter(m => m.m <= 3).pop() || months[0]).t : null;
   const subs = new Set(), onChange = fn => subs.add(fn);
   const sws = new Set(), onSwitch = fn => { sws.add(fn); return () => sws.delete(fn); };
 
@@ -52,7 +55,7 @@
 
   let switched = 0;   // when the switch was last used (a panel redrawn by that very click can tell: the 3D timelapse then starts at the latest scan)
   function set(v) { v = !!v && has; if (v === on) return; on = v; store.set('img.projOn', on); switched = Date.now();
-    if (on && !reaches() && typeof setFuture === 'function') setFuture(Math.max(FUT, futFor(last)));   // redraws every panel on the time axis
+    if (on && X1 < near && typeof setFuture === 'function') setFuture(Math.max(FUT, futFor(near)));   // redraws every panel on the time axis
     else subs.forEach(fn => fn());
     sws.forEach(fn => { try { fn(on); } catch (e) { console.error(e); } });
     sync(); }
@@ -69,7 +72,7 @@
     const d = document.createElement('div'); d.className = 'lc-row'; d.style.margin = '0 0 4px';
     const s = document.createElement('span'); s.className = 'sub'; d.append(s);
     if (!reaches()) { s.textContent = 'The timeline stops before the last projected date (' + long(months[months.length - 1].date) + '), so only the start of the dashed lines fits.';
-      d.append(LesionChips.btn('Show the dates on the timeline', false, reach, 'Lengthens the time axis of every panel so it reaches the last projected date (the same as Future in the navigation bar)')); }
+      d.append(LesionChips.btn('Show all dates (to ' + long(months[months.length - 1].date) + ')', false, reach, 'Lengthens the time axis of every panel so it reaches the last projected date (the same as Future in the navigation bar)')); }
     else if (W.b < last) { s.textContent = 'The time window ends before the last projected date (' + long(months[months.length - 1].date) + ').';
       d.append(LesionChips.btn('Show the dates', false, reach, 'Moves the end of the time window to the end of the timeline')); }
     else s.textContent = 'Drawn on the chart above: dashed lines with hollow points on the amber date lines (' + datesText() + '). The same lines mark those dates in every panel.';

@@ -315,7 +315,8 @@
     // simulated future scan: months ahead and scenario from the data (growth_model.py + make_projection.py)
     const PB = projBase();
     if (PB) { R('projbar').style.display = '';
-      const md = d => new Date(ms(d)).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'});
+      const md = d => new Date(ms(d)).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+      const tsc = (store.get('img.trends', {}) || {}).psc; if (tsc) V.proj.sc = tsc;   // the rate last picked in either panel (Lesions over time keeps it in img.trends)
       const seenM = new Set(), seenS = new Set();
       PB.proj.forEach(p => { if (!seenM.has(p.m)) { seenM.add(p.m); const o = document.createElement('option'); o.value = p.m; o.textContent = '+' + p.m + ' month' + (p.m > 1 ? 's' : '') + ' (' + md(p.date) + ')'; R('projm').appendChild(o); }
         if (!seenS.has(p.scenario)) { seenS.add(p.scenario); const o = document.createElement('option'); o.value = p.scenario; o.textContent = p.scenario_label; R('projsc').appendChild(o); } });
@@ -324,6 +325,7 @@
       /* the shared Projection switch (projection_dates.js) is the on/off: the same button as in every other Brain MRI panel.
          On = the latest measured scan is shown as its simulation; older dates stay real scans (nothing is projected for the past) */
       R('projm').onchange = R('projsc').onchange = () => { V.proj.m = +R('projm').value; V.proj.sc = R('projsc').value; store.set('img.proj', {m: V.proj.m, sc: V.proj.sc});
+        document.dispatchEvent(new CustomEvent('ohd:projsc', {detail: {sc: V.proj.sc, from: 'viewer'}}));   // Lesions over time follows the rate
         if (V.scan && V.scan.sim) load(PB.date).catch(() => {}); };
       R('projgo').onclick = () => { V.simHold = false; load(PB.date).catch(() => {}); };
       projSync(); }
@@ -807,7 +809,9 @@
     b.style.display = 'block';
     b.innerHTML = `<b style="color:#e0a020">SIMULATION, not a scan.</b> These are the ${fd(V.scan.date)} images; each outline is drawn at the size it would have on <b>${fd(s.date)}</b> ` +
       `(+${s.m} month${s.m > 1 ? 's' : ''}) if <b>${esc(s.scenario_label)}</b>. ${esc((G.backtest && (G.backtest.short || G.backtest.text)) || '')} ` +
-      `<span class="sub" title="${esc((G.backtest && G.backtest.text) || '')} ${esc(G.note || '')}">how it was tested ⓘ</span> · A scenario, not a forecast. Switch Projection off for the real outlines.`; }
+      `<span class="sub" title="${esc((G.backtest && G.backtest.text) || '')} ${esc(G.note || '')}">how it was tested ⓘ</span> · A scenario, not a forecast. Switch Projection off for the real outlines.` +
+      (s.m > 4 ? ' <b>Untested this far ahead:</b> the past scans test it only up to 4 months.' : '') +
+      ((s.lesions || []).some(l => l.capped) ? ' ' + esc((s.lesions || []).filter(l => l.capped).map(l => l.id).join(', ')) + ': drawn at 3× the largest lesion ever measured; the projected volume is bigger than a picture can sensibly show.' : ''); }
   /* ---- other series of the same scan date (data: scan.series = [{key, label, short, file, badge, note, probe}], scan.series_main = the
      measured one's label), e.g. a FLAIR, or a copy rebuilt from a hospital website. Like the simulation it is a 'scan' object with one
      thing swapped, here the picture: outlines, volumes, 3D models and layers stay those of the measured series, so everything else in
@@ -997,6 +1001,9 @@
     const s = scanOn(t); if (!s) { blank(t); return; }
     blank(null); if (!V.scan || V.scan.date !== s.date || V.scan.sim) load(s.date).catch(() => {}); }
   document.addEventListener('ohd:date', e => follow(e.detail.t));
+  /* the rate picked in Lesions over time's projection box: the slice viewer's simulation follows it */
+  document.addEventListener('ohd:projsc', e => { const PB = projBase(), sc = e.detail && e.detail.sc; if (e.detail.from === 'viewer' || !PB || !V.el || sc === V.proj.sc || !PB.proj.some(p => p.scenario === sc)) return;
+    V.proj.sc = sc; store.set('img.proj', {m: V.proj.m, sc}); V.R('projsc').value = sc; if (V.scan && V.scan.sim) load(PB.date).catch(() => {}); });
   function drawViewer(id, body) {
     const w = viewerEl(); body.innerHTML = ''; body.appendChild(w); sizeBox(id);
     /* panels are rebuilt one by one (ticking any panel redraws them all): Lesions over time may have been drawn while this viewer was

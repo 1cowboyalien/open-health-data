@@ -163,10 +163,11 @@
     const geo = o => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(o.v, 3)); g.setIndex(o.f); g.computeVertexNormals(); return g; };
     // rim-lit glass: bright where the surface turns away from the eye, clear where it faces it; fades where the scan stops
     // and where the face was cut away (M.face = [y, z] of the cut), so the cut doesn't show as a bright shelf
+    // (every smoothstep has its low edge first: with the edges swapped the result is undefined in GLSL, and a phone's graphics chip may draw nothing)
     const glass = (col, pow, str, base) => new T.ShaderMaterial({transparent: true, depthWrite: false, blending: T.AdditiveBlending,
       uniforms: {c: {value: new T.Color(col)}, p: {value: pow}, s: {value: str}, b: {value: base}, zt: {value: M.zcut[1]}, zb: {value: M.zcut[0]}, fy: {value: M.face ? M.face[0] : 999}, fz: {value: M.face ? M.face[1] : -999}},
       vertexShader: 'varying vec3 vN;varying vec3 vV;varying float vz;varying float vy;void main(){vy=position.y;vec4 mv=modelViewMatrix*vec4(position,1.);vN=normalize(normalMatrix*normal);vV=normalize(-mv.xyz);vz=position.z;gl_Position=projectionMatrix*mv;}',
-      fragmentShader: 'uniform vec3 c;uniform float p;uniform float s;uniform float b;uniform float zt;uniform float zb;uniform float fy;uniform float fz;varying vec3 vN;varying vec3 vV;varying float vz;varying float vy;void main(){float f=pow(1.-abs(dot(normalize(vN),normalize(vV))),p);float k=smoothstep(zt+2.,zt-14.,vz)*smoothstep(zb,zb+45.,vz)*(1.-smoothstep(fy-16.,fy,vy)*smoothstep(fz+16.,fz,vz));gl_FragColor=vec4(c*(f*s+b)*k,1.);}'});
+      fragmentShader: 'uniform vec3 c;uniform float p;uniform float s;uniform float b;uniform float zt;uniform float zb;uniform float fy;uniform float fz;varying vec3 vN;varying vec3 vV;varying float vz;varying float vy;void main(){float f=pow(1.-abs(dot(normalize(vN),normalize(vV))),p);float k=(1.-smoothstep(zt-14.,zt+2.,vz))*smoothstep(zb,zb+45.,vz)*(1.-smoothstep(fy-16.,fy,vy)*(1.-smoothstep(fz,fz+16.,vz)));gl_FragColor=vec4(c*(f*s+b)*k,1.);}'});
     const head = new T.Mesh(geo(M.head), glass(0x5f8fff, 2.6, .95, .012)), brain = new T.Mesh(geo(M.brain), glass(0xff9fb0, 1.6, .38, .035));
     S.add(brain, head);
     const box = new T.Box3().setFromObject(brain), C = new T.Vector3(); box.getCenter(C);   // aim at the brain

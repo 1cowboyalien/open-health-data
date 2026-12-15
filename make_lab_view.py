@@ -1592,6 +1592,12 @@ if os.path.exists(ask_json):
 phonejs = ""
 if os.path.exists(os.path.join(os.path.dirname(out), "phone", "model.json")):
     phonejs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_view.js")).read()
+    # the real-scan picture (brain_scan_view.js) takes the glass model's place when local/phone/scan/meta.json exists
+    # (served at /phone/scan/); its time stamp goes into the picture addresses so a rebuilt set is fetched afresh
+    scan_meta = os.path.join(os.path.dirname(out), "phone", "scan", "meta.json")
+    if os.path.exists(scan_meta):
+        phonejs = ("window.PHONE_SCAN_V=%d;\n" % int(os.path.getmtime(scan_meta))
+                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "brain_scan_view.js")).read() + "\n" + phonejs)
 # Concern graph in the Moments panel (milestones_view.js): draws moments that have a concern rating (1-10).
 msjs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "milestones_view.js")).read()
 open(out, "w").write(html.replace("__TXJS__", txjs).replace("__MSJS__", msjs).replace("__MRDJS__", mrdjs).replace("__DATA__", data).replace("__IMGJS__", imgjs).replace("__PROCJS__", procjs).replace("__PATHJS__", pathjs).replace("__PHOTOJS__", photojs).replace("__DNAJS__", dnajs).replace("__COSTJS__", costjs).replace("__DECJS__", decjs).replace("__ASKJS__", askjs).replace("__PHONEJS__", phonejs).replace("__PHONEFITJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_fit.js")).read()).replace("__NAVFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "navfold.js")).read()).replace("__NOTEFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "notefold.js")).read()))

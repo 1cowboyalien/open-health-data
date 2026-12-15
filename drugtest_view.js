@@ -5,9 +5,9 @@
    dose curve and notes. Buttons: which drugs to list (views), sort order, find by name.
    Library: the panel row, then one row per view (All, Scored 20 or more, Drugs the patient has had, ...); each has "only".
    Data: DRUG_DATA = {title, unit, sample, signed, status, intro, warn, how:[[label,text]], score_help, ic50_help, viab_help,
-     bbb_help, curve_help, not_tested, limits:[text], views:[[key,label,tip]], sources:[text], keywords,
-     drugs:[{rank, n, dss, ic50 (mol/L), se, slope, ymin, ymax, viab (%), status, kind, bbb, mpo, taken?, note?}]},
-   made outside this repo (it holds health data). View keys understood here: all, top (dss >= 20), taken, fda, brain (bbb > 4), zero. */
+     bbb_help, curve_help, dup_help, not_tested, limits:[text], views:[[key,label,tip]], sources:[text], keywords,
+     drugs:[{rank, n, dss, ic50 (mol/L), se, slope, ymin, ymax, viab (%), status, kind, bbb, mpo, taken?, note?, dup? (name of the other row when the drug is listed twice)}]},
+   made outside this repo (it holds health data). View keys understood here: all, top (dss >= 20), taken, fda, brain (bbb > 4), zero, dup (listed twice). */
 (() => {
   const D = DRUG_DATA, ID = 'drug:test';
   if (!D || !D.drugs || !D.drugs.length) return;
@@ -16,7 +16,7 @@
   const V = Object.assign({view: 'all', sort: 'dss', q: '', open: []}, store.get('drug.view', {}));
   const save = () => store.set('drug.view', V);
   const MAXS = Math.max(40, ...D.drugs.map(d => d.dss));
-  const TEST = {all: () => true, top: d => d.dss >= 20, taken: d => !!d.taken, fda: d => /fda approved/i.test(d.status), brain: d => d.bbb != null && d.bbb > 4, zero: d => d.dss === 0};
+  const TEST = {all: () => true, top: d => d.dss >= 20, taken: d => !!d.taken, fda: d => /fda approved/i.test(d.status), brain: d => d.bbb != null && d.bbb > 4, zero: d => d.dss === 0, dup: d => !!d.dup};
   const VIEWS = (D.views || [['all', 'All drugs', '']]).filter(v => TEST[v[0]]);
   if (!TEST[V.view] || !VIEWS.some(v => v[0] === V.view)) V.view = VIEWS[0][0];
   const count = k => D.drugs.filter(TEST[k]).length;
@@ -45,6 +45,7 @@
       '.drg-h{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);font-size:10.5px;color:var(--muted);font-weight:600;z-index:1}.drg-h span,.drg-r .num{text-align:right}' +
       '.drg-r{border-bottom:1px solid var(--line);cursor:pointer}.drg-r:hover{background:rgba(127,127,127,.09)}.drg-r .rk{color:var(--muted);font-size:11px}' +
       '.drg-r .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.drg-r.tk .nm{font-weight:700;color:#e2711d}' +
+      '.drg-r .d2{font-size:9.5px;font-weight:700;border:1px solid #b8860b;color:#b8860b;border-radius:3px;padding:0 3px;margin-right:5px;vertical-align:1px}' +
       '.drg-r .bw{height:11px;background:rgba(127,127,127,.13);border-radius:2px;overflow:hidden}.drg-r .bw i{display:block;height:100%;border-radius:2px}' +
       '.drg-r .num{font-variant-numeric:tabular-nums;white-space:nowrap}.drg-r .hi{color:#c0392b;font-weight:600}' +
       '.drg-x{border-bottom:1px solid var(--line);padding:7px 12px 10px 43px;font-size:12.5px;line-height:1.45;display:flex;flex-wrap:wrap;gap:8px 18px;background:rgba(127,127,127,.05)}' +
@@ -83,8 +84,8 @@
     if (!R.length) { const e = document.createElement('div'); e.className = 'drg-r'; e.style.cursor = 'auto'; e.innerHTML = '<span></span><span class="nm" style="grid-column:2/-1;color:var(--muted)">No drug matches.</span>'; listEl.append(e); return; }
     R.forEach(d => {
       const r = document.createElement('div'); r.className = 'drg-r' + (d.taken ? ' tk' : ''); r.tabIndex = 0; r.setAttribute('role', 'button'); r.dataset.n = d.n;
-      r.title = d.n + ' · ' + d.kind + (d.taken ? '\n' + d.taken : '') + '\nClick for the dose curve and notes';
-      r.innerHTML = '<span class="rk">' + d.rank + '</span><span class="nm">' + esc(d.n) + '</span><span class="bw"><i style="width:' + Math.max(d.dss > 0 ? 1.5 : 0, d.dss / MAXS * 100).toFixed(1) + '%;background:' + col(d) + '"></i></span>' +
+      r.title = d.n + ' · ' + d.kind + (d.taken ? '\n' + d.taken : '') + (d.dup ? '\nListed twice: also as ' + d.dup : '') + '\nClick for the dose curve and notes';
+      r.innerHTML = '<span class="rk">' + d.rank + '</span><span class="nm">' + (d.dup ? '<b class="d2" title="' + esc(D.dup_help || 'Listed twice on this panel') + '">×2</b>' : '') + esc(d.n) + '</span><span class="bw"><i style="width:' + Math.max(d.dss > 0 ? 1.5 : 0, d.dss / MAXS * 100).toFixed(1) + '%;background:' + col(d) + '"></i></span>' +
         '<span class="num">' + (+d.dss.toFixed(1)) + '</span><span class="num c5">' + dose(d.ic50) + '</span><span class="num c6">' + pct(d.viab) + '</span><span class="num c7' + (d.bbb > 4 ? ' hi' : '') + '">' + (d.bbb == null ? '–' : d.bbb.toFixed(1)) + '</span>';
       const tog = () => { V.open = V.open.includes(d.n) ? V.open.filter(n => n !== d.n) : V.open.concat(d.n); save(); fill(listEl); };
       r.onclick = tog; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tog(); } };
@@ -121,7 +122,8 @@
     if (V.open.length) bar2.append(btn('Close all', false, () => { V.open = []; save(); fill(listEl); redraw(); }));
     const leg = document.createElement('div'); leg.className = 'drg-leg';
     leg.innerHTML = '<span><i style="background:#e2711d"></i>The patient has had it</span><span><i style="background:#2f6fb0"></i>FDA approved</span><span><i style="background:#98a1ad"></i>Investigational or other</span>' +
-      '<span title="' + esc(D.bbb_help) + '">Brain score in red = above 4</span>';
+      '<span title="' + esc(D.bbb_help) + '">Brain score in red = above 4</span>' +
+      (D.drugs.some(d => d.dup) ? '<span title="' + esc(D.dup_help || '') + '"><b style="font-size:9.5px;border:1px solid #b8860b;color:#b8860b;border-radius:3px;padding:0 3px">×2</b>Listed twice on the panel</span>' : '');
     body.append(bar, bar2, leg, listEl);
     fill(listEl);
     const foot = document.createElement('div'); foot.className = 'drg-foot';

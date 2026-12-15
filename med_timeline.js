@@ -277,8 +277,7 @@ let momCur=null;
 function isRated(m){return typeof m.concern==='number'&&isFinite(m.concern)}
 /* ◀ ▶ stop only at the rows that are switched on (Keyframes / Concern buttons); rated ones also only inside the Concern range */
 function momList(){const all=(E.moments||[]).filter(m=>m.date&&rowOn(m)&&(!isRated(m)||typeof msIn!=='function'||msIn(m))),on=all.filter(momentOn);return(on.length?on:all).sort((a,b)=>momentT(a)-momentT(b))}
-function goMoment(m){if(!m)return;momCur=m.id;const t=momentT(m);let len=W.b-W.a;if(len>60*DAYMS)len=14*DAYMS;
- goToDate(t,{len})}   // centred, cursor locked on it
+function goMoment(m){if(!m)return;momCur=m.id;goToDate(momentT(m),{len:W.b-W.a})}   // centred, cursor locked on it
 function momNav(){const el=$('mNav');if(!el)return;el.innerHTML='';const L=momList(),n=L.length;if(!n)return;const mid=(W.a+W.b)/2;
  let i=L.findIndex(m=>m.id===momCur);if(i>=0&&(momentT(L[i])<W.a||momentT(L[i])>W.b))i=-1;
  let prev=i>=0?i-1:-1,next=i>=0?i+1:n;if(i<0){for(let k=0;k<n;k++){if(momentT(L[k])<mid)prev=k;else{next=k;break}}}
@@ -286,10 +285,12 @@ function momNav(){const el=$('mNav');if(!el)return;el.innerHTML='';const L=momLi
  const lab=document.createElement('span');lab.className='mnavl';
  if(i>=0){const m=L[i];lab.textContent=(i+1)+' of '+n+' · '+(m.title.length>28?m.title.slice(0,27)+'…':m.title)+' · '+m.date;lab.title='Open this keyframe';lab.onclick=()=>openMoment(m)}
  else lab.textContent=n+' keyframe'+(n>1?'s':'');
- el.append(b('⏮','First keyframe',0),b('◀','Previous keyframe',prev),lab,b('▶','Next keyframe',next),b('⏭','Last keyframe',n-1))}
+ const z=btn('🔍',()=>{const m=L[i];if(m)goToDate(momentT(m),{len:14*DAYMS})},'');z.title='Zoom in on this keyframe: two weeks around it. ◀ ▶ keep the zoom you have.';z.setAttribute('aria-label','Zoom in on this keyframe');z.disabled=i<0||W.b-W.a<=14*DAYMS+1;
+ el.append(b('⏮','First keyframe',0),b('◀','Previous keyframe',prev),lab,b('▶','Next keyframe',next),b('⏭','Last keyframe',n-1),z)}
 function momentControls(){$('mLines').textContent='Lines: '+(mLines?'on':'off');$('mLines').className=mLines?'on':'';
  {const r=mRows();if($('mRowK')){$('mRowK').className=r.kf?'on':'';$('mRowC').className=r.cc?'on':''}}momNav();
- const k=$('mKinds');if(k&&!k.childNodes.length)Object.values(MKIND).forEach(v=>{const e=document.createElement('span');e.append(shapeSvg(v.shape,css('--muted'),10),v.label.split(' /')[0].toLowerCase());k.appendChild(e)})}
+ const k=$('mKinds');if(k&&!k.childNodes.length)Object.values(MKIND).forEach(v=>{const e=document.createElement('span');e.append(shapeSvg(v.shape,css('--muted'),10),v.label.split(' /')[0].toLowerCase());k.appendChild(e)});
+ if(k&&!k.querySelector('.mkcol')){const e=document.createElement('span');e.className='mkcol';e.style.whiteSpace='nowrap';e.textContent='· rated: colour = concern';e.title='Top row: keyframes with no rating, in the colour chosen in their editor. Lower row and the Concern graph: rated keyframes, green (1) to red (10) by their concern rating.';k.appendChild(e)}}
 function setMomentsOn(ids,on){(E.moments||[]).forEach(m=>{if(ids.includes(m.id))m.on=on});saveEdits();list();render()}
 /* jump: centre the window on the moment, keeping its length (3 days if the window is over ~2 months) */
 function jumpMoment(m){if(!m.date){openMoment(m);return}let len=W.b-W.a;if(len>60*DAYMS)len=3*DAYMS;if(!momentOn(m)){m.on=true;saveEdits()}
@@ -331,15 +332,51 @@ const rulerPlugin={id:'ruler',afterDraw(c){const{ctx,chartArea:A,scales:{x}}=c,U
   ctx.font='600 11px system-ui';const t=cursorText(unpos(hoverX),U.minor),w=ctx.measureText(t).width+12,bx=Math.max(A.left-YW+2,Math.min(px-w/2,A.right-w));
   ctx.fillStyle=css('--ink');ctx.beginPath();ctx.roundRect(bx,y0+5,w,17,8);ctx.fill();ctx.fillStyle=css('--bg');ctx.fillText(t,bx+w/2,y0+17)}
  ctx.restore()}};
+/* the list behind a numbered mark: every keyframe in it (click one to open it) and a button that zooms in until they stand apart */
+function kfListOpen(g,ev){let box=$('kfList');
+ if(!box){box=document.createElement('div');box.id='kfList';box.setAttribute('role','dialog');box.setAttribute('aria-label','Keyframes close together');
+  box.style.cssText='position:fixed;z-index:9998;width:min(340px,calc(100vw - 16px));max-height:min(60vh,420px);overflow:auto;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.35;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.45)';
+  document.body.appendChild(box);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')box.style.display='none'});
+  document.addEventListener('pointerdown',e=>{if(box.style.display!=='none'&&!box.contains(e.target))box.style.display='none'},true)}
+ const close=()=>{box.style.display='none'},ts=g.ms.map(momentT),a=Math.min(...ts),b=Math.max(...g.ms.map(m=>m.end?dms(m.end):momentT(m)));
+ box.innerHTML='';const h=document.createElement('b');h.textContent=g.ms.length+' keyframes close together';box.appendChild(h);
+ if(b-a>=DAYMS){const pad=Math.max((b-a)*.6,3*DAYMS),z=btn('🔍 Zoom in to separate them',()=>{close();setWin(a-pad,b+pad)},'');z.style.cssText='display:block;margin:6px 0 2px';box.appendChild(z)}
+ else{const s=document.createElement('div');s.className='sub';s.textContent='All on the same day, so zooming cannot separate them.';box.appendChild(s)}
+ g.ms.forEach(m=>{const r=document.createElement('button');r.type='button';r.style.cssText='display:block;width:100%;text-align:left;margin-top:5px;white-space:normal';
+  const d=document.createElement('span');d.className='sub';d.textContent=m.date+(m.end?' → '+m.end:'')+'  ';const t=document.createElement('span');t.textContent=(isRated(m)?m.concern+' · ':'')+m.title;if(isRated(m))t.style.color=msCol(m.concern);
+  r.append(d,t);r.title='Open this keyframe';r.onclick=()=>{close();momCur=m.id;openMoment(m)};box.appendChild(r)});
+ box.style.display='block';const w=box.offsetWidth,hh=box.offsetHeight,x0=ev&&ev.clientX!=null?ev.clientX:innerWidth/2,y0=ev&&ev.clientY!=null?ev.clientY:120;
+ box.style.left=Math.max(8,Math.min(x0-20,innerWidth-w-8))+'px';box.style.top=Math.max(8,Math.min(y0+14,innerHeight-hh-8))+'px'}
 function renderMomentTrack(){const cv=$('mtrackc');if(!cv)return;momentControls();const TK=ticks();
  if(charts.has('mtrack')){charts.get('mtrack').destroy();charts.delete('mtrack')}   // also redrawn alone (Concern range)
  /* row 1: plain keyframes; row 2 (under it): rated keyframes, the same marks as the Concern graph (its colours, and its 1–10 range) */
  const R=mRows(),two=(E.moments||[]).some(isRated),inW=m=>m.date&&(m.end?dms(m.end):momentT(m))>=W.a&&momentT(m)<=W.b;
  const shown=(E.moments||[]).filter(m=>momentOn(m)&&inW(m)&&(!isRated(m)||typeof msIn!=='function'||msIn(m)));   // a row that is off stays, greyed out
- cv.parentNode.style.height=Math.round((two?100:64)*(heights.__kf||100)/100)+'px';   // × the panel's size (− / + on its bar)
+ cv.parentNode.style.height=Math.round((two?120:64)*(heights.__kf||100)/100)+'px';   // × the panel's size (− / + on its bar)
  const rowV=m=>two?(isRated(m)?-.5:.5):0,colOf=m=>!rowOn(m)?css('--muted'):isRated(m)?msCol(m.concern):MCOL[m.color]||MCOL.red,shp=m=>isRated(m)?'circle':mShape(m),
   rad=m=>isRated(m)?3+m.concern/2.5:mShape(m)==='star'?10:8;
  const band=(y,m)=>{const v=rowV(m);return two?[y.getPixelForValue(v+.5),y.getPixelForValue(v-.5)]:[y.getPixelForValue(1),y.getPixelForValue(-1)]};
+ /* marks closer than 14 px in the same row are drawn as one numbered mark; a click on it lists them (kfListOpen) */
+ const PW=plotPx(),xv=m=>pos(Math.max(momentT(m),W.a)),groups=[];
+ {const by={k:[],c:[]};shown.slice().sort((a,b)=>momentT(a)-momentT(b)).forEach(m=>by[isRated(m)?'c':'k'].push(m));
+  Object.values(by).forEach(L=>{let g=null;L.forEach(m=>{const p=xv(m)/100*PW;if(g&&p-g.p0<14)g.ms.push(m);else groups.push(g={p0:p,ms:[m]})})});
+  groups.forEach(g=>{g.x=g.ms.reduce((s,m)=>s+xv(m),0)/g.ms.length;
+   g.rep=g.ms.find(m=>m.id===momCur)||(isRated(g.ms[0])?g.ms.reduce((a,b)=>b.concern>a.concern?b:a):g.ms[0])})}
+ const gTxt=g=>{const m=g.rep,n=(m.links||[]).length,t0=(isRated(m)?m.concern+' · ':'')+(m.title.length>36?m.title.slice(0,35)+'…':m.title);
+  return g.ms.length>1?t0+'  +'+(g.ms.length-1)+' more':t0+(n?'  ·  '+n+' link'+(n>1?'s':''):'')};
+ /* title labels: a tinted pill beside the mark; when that line is taken, a slimmer one on a second line (above the top row,
+    below the lower row). The keyframe you stepped to is always named, drawn last and solid (cur = true). */
+ const kfLabels=(ctx,A,x,y,cur)=>{const end={},end2={};ctx.textAlign='left';
+  groups.forEach(g=>{const m=g.rep;if(!rowOn(m))return;const isCur=g.ms.some(q=>q.id===momCur);if(isCur!==cur)return;
+   const rk=isRated(m)?'c':'k',px=x.getPixelForValue(g.x),cy=y.getPixelForValue(rowV(m)),colr=colOf(m),off=g.ms.length>1?14:12,txt=gTxt(g);
+   ctx.font='600 11px system-ui';const w=ctx.measureText(txt).width+12;let lx=px+off;
+   if(cur){if(lx+w>A.right)lx=Math.max(A.left,px-off-w);ctx.beginPath();ctx.roundRect(lx,cy-9,w,18,9);ctx.fillStyle=css('--card');ctx.fill();ctx.globalAlpha=.28;ctx.fillStyle=colr;ctx.fill();ctx.globalAlpha=1;
+    ctx.lineWidth=1;ctx.strokeStyle=colr;ctx.stroke();ctx.fillStyle=colr;ctx.fillText(txt,lx+6,cy+4);return}
+   if(end[rk]==null)end[rk]=end2[rk]=A.left;
+   if(lx>end[rk]&&lx+w<A.right){ctx.globalAlpha=.2;ctx.fillStyle=colr;ctx.beginPath();ctx.roundRect(lx,cy-9,w,18,9);ctx.fill();ctx.globalAlpha=1;ctx.fillStyle=colr;ctx.fillText(txt,lx+6,cy+4);end[rk]=lx+w+6;return}
+   if(!two)return;ctx.font='600 9.5px system-ui';const w2=ctx.measureText(txt).width+10,dy=rk==='k'?-15:15;
+   if(lx>end2[rk]&&lx+w2<A.right){ctx.globalAlpha=.2;ctx.fillStyle=colr;ctx.beginPath();ctx.roundRect(lx,cy+dy-6.5,w2,13,6.5);ctx.fill();ctx.globalAlpha=1;ctx.fillStyle=colr;ctx.fillText(txt,lx+5,cy+dy+3.5);end2[rk]=lx+w2+6}})};
  const titles={id:'mtitles',beforeDatasetsDraw(c){const{ctx,chartArea:A,scales:{x,y}}=c;ctx.save();
    const last={};ctx.font='9px system-ui';
    if(two){ctx.fillStyle=css('--muted');ctx.textAlign='right';ctx.fillText('keyframes',A.left-6,y.getPixelForValue(.5)+3);ctx.fillText('concern',A.left-6,y.getPixelForValue(-.5)+3);ctx.textAlign='left';
@@ -349,26 +386,29 @@ function renderMomentTrack(){const cv=$('mtrackc');if(!cv)return;momentControls(
     if(te&&te>t){const p2=x.getPixelForValue(pos(Math.min(te,W.b)));ctx.globalAlpha=.16;ctx.fillStyle=colr;ctx.fillRect(px,T,Math.max(2,p2-px),B-T);
      ctx.globalAlpha=.7;ctx.fillRect(px,B-4,Math.max(2,p2-px),4);ctx.globalAlpha=1}
     if(t>=W.a){ctx.strokeStyle=colr;ctx.globalAlpha=.6;ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px,T);ctx.lineTo(px,B);ctx.stroke();ctx.globalAlpha=1}
-    /* title label: a tinted pill to the right of the shape, with the number of linked readings (rated: the rating first) */
-    ctx.font='600 11px system-ui';const n=(m.links||[]).length,txt0=(isRated(m)?m.concern+' · ':'')+(m.title.length>36?m.title.slice(0,35)+'…':m.title),txt=txt0+(n?'  ·  '+n+' reading'+(n>1?'s':''):''),w=ctx.measureText(txt).width+12;
-    const lx=px+12;if(lx>last[rk]&&lx+w<A.right){ctx.globalAlpha=.2;ctx.fillStyle=colr;ctx.beginPath();ctx.roundRect(lx,cy-9,w,18,9);ctx.fill();ctx.globalAlpha=1;
-     ctx.fillStyle=colr;ctx.fillText(txt,lx+6,cy+4);last[rk]=lx+w+6}});
+    });
+   kfLabels(ctx,A,x,y,false);
    ctx.restore()},
   afterDatasetsDraw(c){const{ctx,chartArea:A,scales:{x,y}}=c;ctx.save();
-   shown.forEach(m=>{const px=x.getPixelForValue(pos(Math.max(momentT(m),W.a))),sh=shp(m),cy=y.getPixelForValue(rowV(m));
-    if(m.id===momCur&&rowOn(m)){ctx.beginPath();ctx.arc(px,cy,13,0,7);ctx.lineWidth=2;ctx.strokeStyle=colOf(m);ctx.stroke()}
-    ctx.globalAlpha=rowOn(m)?1:.35;drawShape(ctx,sh,px,cy,rad(m));ctx.fillStyle=colOf(m);ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=css('--card');ctx.stroke();ctx.globalAlpha=1});ctx.font='10px system-ui';
+   groups.forEach(g=>{const m=g.rep,n=g.ms.length,px=x.getPixelForValue(g.x),cy=y.getPixelForValue(rowV(m)),on=rowOn(m);
+    if(on&&g.ms.some(q=>q.id===momCur)){ctx.beginPath();ctx.arc(px,cy,14,0,7);ctx.lineWidth=2;ctx.strokeStyle=colOf(m);ctx.stroke()}
+    ctx.globalAlpha=on?1:.35;
+    if(n>1){ctx.beginPath();ctx.arc(px,cy,10,0,7);ctx.fillStyle=colOf(m);ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=css('--card');ctx.stroke();
+     ctx.fillStyle=css('--card');ctx.font='700 11px system-ui';ctx.textAlign='center';ctx.fillText(String(n),px,cy+4);ctx.textAlign='left'}
+    else{drawShape(ctx,shp(m),px,cy,rad(m));ctx.fillStyle=colOf(m);ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=css('--card');ctx.stroke()}
+    ctx.globalAlpha=1});
+   kfLabels(ctx,A,x,y,true);ctx.font='10px system-ui';ctx.textAlign='left';
    if(!shown.length){ctx.fillStyle=css('--muted');ctx.fillText((E.moments||[]).length?'no shown keyframes in this window':'click here or “+ Keyframe” to add one; or click a reading on a chart and choose ★ Make keyframe',A.left+4,A.top+12)}
    ctx.restore()}};
- charts.set('mtrack',new Chart(cv,{type:'scatter',plugins:[titles,rulerPlugin],data:{datasets:[{data:shown.map(m=>({x:pos(Math.max(momentT(m),W.a)),y:rowV(m),m})),
-   pointStyle:shown.map(shp),pointRadius:shown.map(rad),pointHoverRadius:shown.map(m=>rad(m)+2),
+ charts.set('mtrack',new Chart(cv,{type:'scatter',plugins:[titles,rulerPlugin],data:{datasets:[{data:groups.map(g=>({x:g.x,y:rowV(g.rep),m:g.rep,g})),
+   pointStyle:groups.map(g=>g.ms.length>1?'circle':shp(g.rep)),pointRadius:groups.map(g=>g.ms.length>1?10:rad(g.rep)),pointHoverRadius:groups.map(g=>(g.ms.length>1?10:rad(g.rep))+2),
    pointBackgroundColor:'transparent',pointBorderColor:'transparent',clip:false}]},   // the shapes are drawn filled by the titles plugin (Chart.js draws stars as outlines only)
   options:{responsive:true,maintainAspectRatio:false,animation:false,parsing:false,layout:{autoPadding:false,padding:{top:3,right:8,bottom:RULERH}},
    onHover:(e,els,c)=>{const xv=c.scales.x.getValueForPixel(e.x);setHover(xv>=0&&xv<=100?xv:null)},
-   onClick:(e,els,c)=>{if(e.y>c.chartArea.bottom)return;const xv=c.scales.x.getValueForPixel(e.x);setTimeout(()=>{if(els[0])openMoment(c.data.datasets[0].data[els[0].index].m);else if(xv>=0&&xv<=100)openMoment(null,{date:localStamp(unpos(xv)).slice(0,10)})},0)},
+   onClick:(e,els,c)=>{if(e.y>c.chartArea.bottom)return;const xv=c.scales.x.getValueForPixel(e.x);const ne=e.native;setTimeout(()=>{if(els[0]){const d=c.data.datasets[0].data[els[0].index];if(d.g.ms.length>1)kfListOpen(d.g,ne);else openMoment(d.m)}else if(xv>=0&&xv<=100)openMoment(null,{date:localStamp(unpos(xv)).slice(0,10)})},0)},
    plugins:{legend:{display:false},tooltip:{enabled:false,external:({chart,tooltip})=>{const el=$('mtip');if(!tooltip.opacity||!tooltip.dataPoints||!tooltip.dataPoints.length){el.classList.add('hide');return}
-     const m=tooltip.dataPoints[0].raw.m;el.innerHTML='';const b=document.createElement('b');b.textContent=(isRated(m)?m.concern+' · ':'')+m.title;if(isRated(m))b.style.color=msCol(m.concern);el.appendChild(b);
-     [m.date+(m.time?' '+m.time:'')+(m.end?' → '+m.end:'')+(m.group?' · '+m.group:''),m.note?m.note.slice(0,140):'',isRated(m)&&m.why?'Why '+m.concern+': '+m.why:'',(m.links||[]).length?(m.links.length+' linked reading'+(m.links.length>1?'s':'')):'','click to edit']
+     const raw=tooltip.dataPoints[0].raw,m=raw.m,G=raw.g&&raw.g.ms.length>1?raw.g:null;el.innerHTML='';const b=document.createElement('b');b.textContent=G?G.ms.length+' keyframes close together':(isRated(m)?m.concern+' · ':'')+m.title;if(!G&&isRated(m))b.style.color=msCol(m.concern);el.appendChild(b);
+     (G?G.ms.slice(0,8).map(q=>q.date+' · '+(isRated(q)?q.concern+' · ':'')+q.title).concat(G.ms.length>8?['… and '+(G.ms.length-8)+' more']:[],['click for the list']):[m.date+(m.time?' '+m.time:'')+(m.end?' → '+m.end:'')+(m.group?' · '+m.group:''),m.note?m.note.slice(0,140):'',isRated(m)&&m.why?'Why '+m.concern+': '+m.why:'',(m.links||[]).length?(m.links.length+' linked item'+(m.links.length>1?'s':'')):'','click to edit'])
       .filter(Boolean).forEach(t=>{const d=document.createElement('div');d.textContent=t;el.appendChild(d)});
      const r=chart.canvas.getBoundingClientRect();el.style.left=Math.min(r.left+tooltip.caretX+12,innerWidth-270)+'px';el.style.top=(r.top+tooltip.caretY+16)+'px';el.classList.remove('hide')}}},
    scales:{x:{type:'linear',min:0,max:100,afterFit:tEdge,afterBuildTicks:a=>{a.ticks=TK.map(k=>({value:k.value}))},ticks:{display:false},grid:{color:c=>{const k=TK[c.index];return k&&(k.year||k.brk)?(k.brk?css('--ink2'):css('--line')):'transparent'}},border:{display:false}},
@@ -570,11 +610,15 @@ function setPick(on){pickMode=!!on&&!!editingMoment;document.body.classList.togg
 function toggleLink(link){const ls=editingMoment.links=editingMoment.links||[],i=ls.findIndex(l=>l.test===link.test&&l.t===link.t);
  if(i>=0)ls.splice(i,1);else ls.push(link);drawLinks();charts.forEach(c=>c.draw())}
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pickMode)setPick(false)});
+/* a keyframe link is a reading on a chart ({test,t,name,text,src}) or a row of another panel ({panel,id,name,text,t}):
+   panel 'proc' = a procedure, course or stay (procedures_view.js PROC_SHOW), 'dec' = a Treatment decisions step by its date (DEC_SHOW) */
+const PLINK={proc:id=>window.PROC_SHOW&&window.PROC_SHOW(id),dec:id=>window.DEC_SHOW&&window.DEC_SHOW(id)};
+function openPanelLink(l){const f=PLINK[l.panel];if(f)f(l.id)}
 function drawLinks(){const L=$('mLinks');if(!L||!editingMoment)return;L.innerHTML='';const ls=editingMoment.links||[];
- const n=$('mLinkN');if(n)n.textContent='Linked readings ('+ls.length+'):';
+ const n=$('mLinkN'),np=ls.filter(l=>l.panel).length;if(n)n.textContent='Linked readings ('+(ls.length-np)+')'+(np?' · panel rows ('+np+')':'')+':';
  if(!ls.length){L.innerHTML='<span class="sub">none yet — press “◎ Pick readings” and click readings on any chart, or hover a reading and click “★ Link”</span>';return}
- ls.forEach((l,i)=>{const c=document.createElement('span');c.className='chip';const s=document.createElement('span');s.textContent=l.name+': '+l.text+' · '+localStamp(l.t).slice(2);
-  const go=btn('↗',()=>{let len=W.b-W.a;if(len>60*DAYMS)len=3*DAYMS;shiftWin(l.t-len/2,len)});go.title='Jump to this reading';
+ ls.forEach((l,i)=>{const c=document.createElement('span');c.className='chip';const s=document.createElement('span');s.textContent=l.panel?l.name+': '+l.text:l.name+': '+l.text+' · '+localStamp(l.t).slice(2);
+  const go=l.panel?btn('↗ Open',()=>openPanelLink(l)):btn('↗',()=>{let len=W.b-W.a;if(len>60*DAYMS)len=3*DAYMS;shiftWin(l.t-len/2,len)});go.title=l.panel?'Open this row in the '+l.name+' panel':'Jump to this reading';
   const x=btn('×',()=>{ls.splice(i,1);drawLinks();charts.forEach(c=>c.draw())});x.title='Unlink';c.append(s,go,x);L.appendChild(c)})}
 function openMoment(m,pre){const isNew=!m;if(isNew&&!canEdit())return;m=m||Object.assign({id:'mo'+Date.now().toString(36),title:'',group:'',date:'',time:'',end:'',note:'',color:'red',line:true,on:true,links:[]},pre||{});
  if(isNew&&!pre)m.date=localStamp(Math.min(Date.now(),(W.a+W.b)/2)).slice(0,10);

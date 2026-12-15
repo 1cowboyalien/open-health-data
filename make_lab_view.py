@@ -439,6 +439,12 @@ Chart.register({id:'futureTint',beforeDatasetsDraw(c){const L=futureLay(c);c.$fu
   g.restore()}});
 const MINW=DAY/2;   // shortest window: 12 hours (hospital stays with readings every few hours)
 let W=store.get('window',{a:X0,b:X1});if(W&&W.b>X1&&W.a>=X0&&X1-W.a>=MINW)W.b=X1;   // saved while the Future setting was longer
+/* A window that ran to the end of the data keeps running to the end when newer data arrives (the Start view too: it is
+   saved with fixed dates). 'xd' = the end this browser last saw. Views saved before 'xd' existed: an end that falls on
+   the 1st of a month, as a data end always does, is taken as "to the end" once. */
+{const pxd=store.get('xd',null),first=t=>!(t%DAY)&&new Date(t).getUTCDate()===1;
+ if(W&&W.a>=X0&&W.b<X1&&(pxd!=null?pxd<X1&&W.b>=pxd-DAY:first(W.b)&&X1-W.b<400*DAY)){W={a:W.a,b:X1};store.set('window',W)}
+ store.set('xd',X1)}
 if(!(W.a>=X0&&W.b<=X1&&W.b-W.a>=MINW))W={a:X0,b:X1};
 let mode=store.get('mode','single');
 /* Library (left bar): hide/show, remembered; Chart.js resizes the charts on its own */
@@ -786,11 +792,12 @@ function kfDraw(){keepScroll(()=>{renderMomentTrack();if(typeof renderConcern===
 function kfResize(d){heights.__kf=Math.max(50,Math.min(250,(heights.__kf||100)+d));if(heights.__kf===100)delete heights.__kf;store.set('heights',heights);kfSize();kfDraw()}
 function kfFold(){if(heights.__kffold)delete heights.__kffold;else heights.__kffold=1;store.set('heights',heights);kfSize();minAllSync();if(!heights.__kffold)kfDraw()}
 /* put the card in its place: back in the top bar, or before the Stage element at kfPos (cards are already in order) */
-function placeKf(){const k=$('kfCard'),pin=kfPos==null;k.classList.toggle('unpinned',!pin);
+const kfPhone=()=>innerWidth<=760&&!document.documentElement.classList.contains('fitwide');
+function placeKf(){const k=$('kfCard'),pin=kfPos==null&&!kfPhone();k.classList.toggle('unpinned',!pin);
  if(pin){$('findBar').after(k)}
  else{const els=mode==='compare'?[...$('cmpList').children].filter(c=>c.classList.contains('cmp')||c.id==='txCard')
    :[$('txCard'),MRD.active()?$('mrd'):$('single')].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
-  const i=Math.min(kfPos,els.length);if(i<els.length)els[i].before(k);else els[els.length-1].after(k)}
+  const i=Math.min(kfPos==null?0:kfPos,els.length);if(i<els.length)els[i].before(k);else els[els.length-1].after(k)}
  const o=stageOrder(),i=o.indexOf('__kf');$('kfTop').disabled=$('kfUp').disabled=pin;$('kfBottom').disabled=$('kfDown').disabled=!pin&&i>=o.length-1}
 /* redraws keep the page where it is: hold main's height while the charts are rebuilt, then restore the scroll */
 function keepScroll(f){const se=document.scrollingElement,y=se.scrollTop,m=document.querySelector('main');m.style.minHeight=m.offsetHeight+'px';
@@ -1479,6 +1486,13 @@ if os.path.exists(img_json):
     if os.path.exists(rt_json):
         imgjs += ("\nconst RT_DATA=" + open(rt_json).read().strip().replace("</", "<\\/") + ";\n"
                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rt_beam_view.js")).read())
+    # Radiation dose (its own Library section after Radiation treatment; body_dose_view.js, after rt_beam_view.js): only if
+    # local/imaging/dose/bodydose.json exists (made outside this repo: every treatment and scan added up on one 3D body model;
+    # the points and doses are in local/imaging/dose/body_dose.rtplan.json, fetched by the panel when it opens)
+    dose_json = os.path.join(os.path.dirname(out), "imaging", "dose", "bodydose.json")
+    if os.path.exists(dose_json):
+        imgjs += ("\nconst BODYDOSE_DATA=" + open(dose_json).read().strip().replace("</", "<\\/") + ";\n"
+                  + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "body_dose_view.js")).read())
 # Procedures (Library → Procedures): only if local/procedures/procedures.json exists. It is made outside this repo
 # (procedures, devices, hospital stays, visits, radiation fractions, with their sources); drawn by procedures_view.js.
 proc_json = os.path.join(os.path.dirname(out), "procedures", "procedures.json")
@@ -1578,6 +1592,12 @@ if os.path.exists(ask_json):
 phonejs = ""
 if os.path.exists(os.path.join(os.path.dirname(out), "phone", "model.json")):
     phonejs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_view.js")).read()
+    # the real-scan picture (brain_scan_view.js) takes the glass model's place when local/phone/scan/meta.json exists
+    # (served at /phone/scan/); its time stamp goes into the picture addresses so a rebuilt set is fetched afresh
+    scan_meta = os.path.join(os.path.dirname(out), "phone", "scan", "meta.json")
+    if os.path.exists(scan_meta):
+        phonejs = ("window.PHONE_SCAN_V=%d;\n" % int(os.path.getmtime(scan_meta))
+                   + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "brain_scan_view.js")).read() + "\n" + phonejs)
 # Concern graph in the Moments panel (milestones_view.js): draws moments that have a concern rating (1-10).
 msjs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "milestones_view.js")).read()
 open(out, "w").write(html.replace("__TXJS__", txjs).replace("__MSJS__", msjs).replace("__MRDJS__", mrdjs).replace("__DATA__", data).replace("__IMGJS__", imgjs).replace("__PROCJS__", procjs).replace("__PATHJS__", pathjs).replace("__PHOTOJS__", photojs).replace("__DNAJS__", dnajs).replace("__COSTJS__", costjs).replace("__DECJS__", decjs).replace("__ASKJS__", askjs).replace("__PHONEJS__", phonejs).replace("__PHONEFITJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_fit.js")).read()).replace("__NAVFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "navfold.js")).read()).replace("__NOTEFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "notefold.js")).read()))

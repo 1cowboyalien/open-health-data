@@ -42,6 +42,10 @@ function renderConcern(){const cv=$('msc');if(!cv)return;msControls();const TK=t
   afterDatasetsDraw(c){const{ctx,chartArea:A,scales:{x,y}}=c;ctx.save();
    shown.forEach(m=>{if(m.id!==momCur)return;const px=x.getPixelForValue(pos(momentT(m))),py=y.getPixelForValue(m.concern);if(px<A.left||px>A.right)return;
     ctx.beginPath();ctx.arc(px,py,9,0,7);ctx.lineWidth=2;ctx.strokeStyle=msCol(m.concern);ctx.stroke()});
+   /* keyframes with no rating: small hollow marks under the 1 line, so a stretch with events but no ratings does not look empty */
+   {const un=(E.moments||[]).filter(m=>m.date&&!(typeof m.concern==='number'&&isFinite(m.concern))&&momentOn(m)&&(typeof rowOn!=='function'||rowOn(m))&&momentT(m)>=W.a&&momentT(m)<=W.b);
+    if(un.length){const py=y.getPixelForValue(-.75);ctx.strokeStyle=css('--muted');ctx.lineWidth=1.2;un.forEach(m=>{const px=x.getPixelForValue(pos(momentT(m)));ctx.beginPath();ctx.arc(px,py,2.5,0,7);ctx.stroke()});
+     ctx.fillStyle=css('--muted');ctx.font='9px system-ui';ctx.textAlign='right';ctx.fillText('no rating',A.left-6,py+3)}}
    if(hoverX!=null){const px=x.getPixelForValue(hoverX);if(px>=A.left&&px<=A.right){ctx.setLineDash([3,3]);ctx.strokeStyle=css('--ink2');ctx.beginPath();ctx.moveTo(px,A.top);ctx.lineTo(px,A.bottom);ctx.stroke()}}
    ctx.restore()}};
  const ch=new Chart(cv,{type:'scatter',plugins:[deco,momentPlugin],data:{datasets:[{data:pts,showLine:true,borderColor:css('--muted')+'55',borderWidth:1,
@@ -52,12 +56,12 @@ function renderConcern(){const cv=$('msc');if(!cv)return;msControls();const TK=t
    plugins:{legend:{display:false},tooltip:{enabled:false,external:({chart,tooltip})=>{const el=$('mtip');if(!tooltip.opacity||!tooltip.dataPoints||!tooltip.dataPoints.length){el.classList.add('hide');return}
      const m=tooltip.dataPoints[0].raw.m;el.innerHTML='';const h=document.createElement('b');h.textContent=m.concern+' · '+m.title;h.style.color=msCol(m.concern);el.appendChild(h);
      [m.date+(m.end?' → '+m.end:'')+(m.good?' · ✓ good news':''),m.note?(m.note.length>220?m.note.slice(0,219)+'…':m.note):'',m.why?'Why '+m.concern+': '+m.why:'',
-      (m.rated_by==='family'?'family rating':'draft rating')+((m.links||[]).length?' · '+m.links.length+' linked reading'+(m.links.length>1?'s':''):'')+((m.sources||[]).length?' · '+m.sources.length+' record source'+(m.sources.length>1?'s':''):''),
+      (m.rated_by==='family'?'family rating':'draft rating')+((m.links||[]).length?' · '+m.links.length+' linked item'+(m.links.length>1?'s':''):'')+((m.sources||[]).length?' · '+m.sources.length+' record source'+(m.sources.length>1?'s':''):''),
       'click: go there · double-click: open the keyframe']
       .filter(Boolean).forEach(t=>{const d=document.createElement('div');d.textContent=t;el.appendChild(d)});
      const r=chart.canvas.getBoundingClientRect();el.style.left=Math.min(r.left+tooltip.caretX+12,innerWidth-330)+'px';el.style.top=(r.top+tooltip.caretY+14)+'px';el.classList.remove('hide')}}},
    scales:{x:{type:'linear',min:0,max:100,afterFit:tEdge,afterBuildTicks:a=>{a.ticks=TK.map(k=>({value:k.value}))},ticks:{display:false},grid:{color:c=>{const k=TK[c.index];return k&&(k.year||k.brk)?(k.brk?css('--ink2'):css('--line')):'transparent'}},border:{display:false}},
-    y:{min:0,max:10.8,afterFit:s=>{s.width=YW},ticks:{display:false},grid:{display:false},border:{display:false}}}}});
+    y:{min:-1.5,max:10.8,afterFit:s=>{s.width=YW},ticks:{display:false},grid:{display:false},border:{display:false}}}}});
  charts.set('msc',ch);
  cv.ondblclick=e=>{const el=ch.getElementsAtEventForMode(e,'nearest',{intersect:true},false)[0];if(el){$('mtip').classList.add('hide');openMoment(ch.data.datasets[0].data[el.index].m)}};
  cv.parentNode.onmouseleave=()=>{setHover(null);$('mtip').classList.add('hide')}}

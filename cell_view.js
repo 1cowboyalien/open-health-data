@@ -6,12 +6,13 @@
                 It follows one receptor gene from its copies in the nucleus to the membrane (reading, export, ribosomes, Golgi)
                 and the signal back in (relay chains, cell response). The panel opens with a short row of settings (play,
                 copy-number presets) and an "Expand settings" button; expanded, it adds direction, build-up, copies slider,
-                where the copies sit, drug overlays, show toggles, rough model cards, the seven steps and the gene-group layers,
+                where the copies sit, drug overlays (three of her drugs, and four that block a step of the protein factory: HDAC,
+                gene reading, HSP90, proteasome), show toggles, rough model cards, the seven steps and the gene-group layers,
                 each with what the data shows. "☢ Radiation" (short row) and "Add radiation" (expanded) play one session of a
                 radiation course onto the cell: photons, the electrons they knock loose, DNA breaks and their repair, with counts
                 scaled to that course's dose per session. The choice is kept in the `cell.view` setting.
    Data: CELL_DATA = {unit, count, short, copies: {start, max, presets: [{n, label, tag}]}, where_note,
-           overview: {h, items: [text], s}, stages: [{e: [text], s}] (7, in step order), drugs: {ab, adc, tki: text},
+           overview: {h, items: [text], s}, stages: [{e: [text], s}] (7, in step order), drugs: {ab, adc, tki, hdac, read, fold, clear: text},
            labels: {key: text}, marks: {trunk: [name], branch: [{n, where}]},
            layers: {partners|repair|division|stress|marks|other: {t, e: [text], s}},
            rad: {start, courses: [{k, label, name, per (Gy per session), fx, e: [text], s}], caveat: [text]} (optional), note}
@@ -116,6 +117,9 @@
   for (let i = 0; i < 130; i++) rTrk.push({tf: rnd(), trk: walk(add(disc(0.95), sc(BD, -1.15)), nrm(add(BD, onS(0.35))), 38, 0.065)});
   for (let i = 0; i < 400; i++) rDsb.push({p: add(NC, inS(RN * 0.92)), tf: rnd(), fix: rnd(), keep: i % 25 === 7});
   for (let i = 0; i < 300; i++) rSsb.push({p: add(NC, inS(RN * 0.95)), ph: rnd()});
+  const pile = [], shred = [];   // waste protein piling up, and the shredders (proteasomes), for the "clear" overlay
+  while (pile.length < 170) { const q = inS(0.92); if (Math.hypot(q[0] - NC[0], q[1] - NC[1], q[2] - NC[2]) > RN + 0.06) pile.push({p: q, q: rnd()}); }
+  for (let i = 0; i < 16; i++) shred.push(pile[i * 9].p);
   const stops = [[30, 14, 80], [125, 24, 115], [222, 62, 52], [250, 160, 32], [255, 246, 205]];
   const ramp = h => { h = Math.max(0, Math.min(1, h)) * 4; const i = Math.min(3, Math.floor(h)), t = h - i, a = stops[i], b = stops[i + 1]; return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; };
   const TEAL = [60, 215, 200], GREEN = [120, 235, 130], BLUE = [130, 190, 255];
@@ -133,7 +137,11 @@
     none: {fire: 1, name: 'None', g: ''},
     ab: {fire: 0.25, name: 'Trastuzumab + pertuzumab', g: 'Trastuzumab + pertuzumab (teal dots outside the cell): antibodies that sit on the outer part of HER2 and keep receptors from pairing; they also flag the cell for the immune system (not drawn). The gene copies and the factory keep running; the signal dims. How the drugs work is general knowledge; the size of the dimming here is simulated.'},
     adc: {fire: 0.3, name: 'Enhertu', g: 'Enhertu (trastuzumab deruxtecan): the antibody docks on HER2, the cell pulls it inside, and the attached chemotherapy is cut loose and travels to the DNA in the nucleus (teal dots moving inward). More receptors means more drug carried in. Mechanism is general knowledge; amounts here are simulated.'},
-    tki: {fire: 0.08, name: 'Neratinib', g: 'Neratinib (teal dots just inside the membrane): a pill that enters the cell and blocks the inner, enzyme part of HER2, so the signal is not passed on. Mechanism is general knowledge; the dimming here is simulated.'}};
+    tki: {fire: 0.08, name: 'Neratinib', g: 'Neratinib (teal dots just inside the membrane): a pill that enters the cell and blocks the inner, enzyme part of HER2, so the signal is not passed on. Mechanism is general knowledge; the dimming here is simulated.'},
+    hdac: {fire: 0.55, name: 'HDAC blocker', g: 'HDAC blockers (teal dots on the DNA): DNA is wound on protein spools, and enzymes called HDACs keep it wound tight. Blocking them loosens the winding across the whole genome, so the cell reads genes it should not, among them ones that stop division or start cell death. There is no single route by which this kills a tumor cell. Mechanism is general knowledge; the dimming here is simulated.'},
+    read: {fire: 0.5, rd: 0.15, rc: 0.5, name: 'Gene-reading blocker', g: 'Gene-reading blockers (teal dots on the gene copies): these stop the machine that copies genes into messages. Some block the switches that start it (CDK7, CDK9); others jam it on the DNA. Messages and proteins that are used up fast run out first, so a cell that needs a constant heavy supply of a few proteins may be hit harder. Mechanism is general knowledge; the drop in messages and receptors here is simulated.'},
+    fold: {fire: 0.3, rc: 0.35, name: 'HSP90 blocker', g: 'HSP90 blockers (teal dots at the protein factories): HSP90 is a helper that holds certain proteins in their working shape. HER2 is among the proteins that depend on it most; without it HER2 is tagged and broken down, so fewer receptors reach or stay at the surface. Mechanism is general knowledge; the receptor drop here is simulated.'},
+    clear: {fire: 0.7, name: 'Proteasome blocker', g: 'Proteasome blockers (teal dots on the shredders): the proteasome is the cell shredder for worn-out and misfolded protein. Block it and waste protein piles up (violet dots), which sets off the stress alarm. A cell that makes protein at a high rate makes more waste. Mechanism is general knowledge; the pile-up here is simulated.'}};
   const LAYG = {
     partners: 'HER2 has no known signal molecule of its own; it works by pairing. Its strongest partner is HER3 (gene ERBB3), the main on-ramp to the PI3K chain. Pertuzumab sits on the spot HER2 uses to pair with HER3. EGFR is another family member HER2 can pair with. GAB1 is a docking protein just under the membrane that collects the signal and passes it to both chains. On the map: lavender dots are HER3, blue dots are EGFR, and the warm dots just under the membrane are GAB1.',
     repair: 'DNA breaks all the time, and more so under chemotherapy. ATM is the alarm that senses a break, CHEK2 passes the alarm on, TP53 decides whether the cell pauses to repair or dies, and BRCA1 does one kind of accurate repair. TOP1 is the enzyme that unwinds DNA so it can be read and copied; the chemotherapy part of Enhertu traps TOP1 on the DNA, which causes breaks. Turn on Enhertu to see the drug arrive where this crew works.',
@@ -299,7 +307,8 @@
       ...tmarks.map(t => [t.n + ' · trunk', t.p, () => L('marks')]),
       ...BR.slice(0, 2).map((b, i) => [b.n + ' · branch' + (b.where ? ' (' + b.where + ')' : ''), brPts[i], () => L('marks')]),
       [LB.tnfaip3, TNF, () => L('other')], [LB.ctcfl, CTC, () => L('other')],
-      ['lysosome: drug cut loose', LYS, () => st.drug === 'adc']
+      ['lysosome: drug cut loose', LYS, () => st.drug === 'adc'],
+      ['waste protein piling up', [0.55, 0.3, -0.5], () => st.drug === 'clear']
     ].filter(l => l[0]);
 
     function frame(now) {
@@ -315,7 +324,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       dimF = R ? 0.5 : 1; if (R) { rt += dt; if (rt > 25) rt = 0; }
-      const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), fire = DRUG[drug].fire, resp = 0.35 + 0.65 * fire;
+      const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), DG = DRUG[drug] || DRUG.none, fire = DG.fire, rd = DG.rd == null ? 1 : DG.rd, rc = DG.rc == null ? 1 : DG.rc, resp = 0.35 + 0.65 * fire;
       for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
       for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
       for (const p of rodA) dot(p, 2.2, [95, 85, 150], 0.5);
@@ -324,18 +333,22 @@
       for (let i = 0; i < copies; i++) { const r = rings[i], c = ringC(i); for (let k = 0; k < 8; k++) { const a = k * 0.785 + T * 0.4 + r.ph; hot(add(c, add(sc(r.u, rr * Math.cos(a)), sc(r.v, rr * Math.sin(a)))), 0.3 + 0.2 * f, 1.5, v); } }
       v = vis(1);
       for (let i = 0; i < copies; i++) { const r = rings[i], c = ringC(i), a = T * 3 + r.ph; hot(add(c, add(sc(r.u, rr * Math.cos(a)), sc(r.v, rr * Math.sin(a)))), 0.55 + 0.4 * f, 2.2, v); }
-      const nm = Math.min(360, Math.round(copies * (st.nb ? 6 : 4)));
+      const nm = Math.min(360, Math.round(copies * (st.nb ? 6 : 4) * rd));
       for (let i = 0; i < nm; i++) { const m = mrna[i]; hot(path(ringC(m.r % copies), m.b, m.c, m.sp, m.ph, T), 0.38, 1.5, v); }
       if (st.nb) for (const p of med) hot(p, 0.35 + 0.3 * f, 1.8, v);
       v = vis(2);
-      for (const r of ribo) { if (r.q < 0.08 + f * 0.62 * (0.6 + 0.4 * resp)) hot(r.p, 0.6 + 0.38 * f + 0.06 * Math.sin(T * 5 + r.q * 40), 1.8, v); else dot(r.p, 1.1, [60, 50, 95], 0.4); }
+      for (const r of ribo) { if (r.q < 0.08 + f * 0.62 * (0.6 + 0.4 * resp) * (0.3 + 0.7 * rd)) hot(r.p, 0.6 + 0.38 * f + 0.06 * Math.sin(T * 5 + r.q * 40), 1.8, v); else dot(r.p, 1.1, [60, 50, 95], 0.4); }
       v = vis(3);
       for (const p of golgi) hot(p, 0.3 + 0.42 * f + (st.nb ? 0.08 : 0), 1.7, v);
-      for (let i = 0; i < Math.min(180, copies * 3); i++) { const m = ves[i]; hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.5, 2.1, v); }
+      for (let i = 0; i < Math.min(180, Math.round(copies * 3 * rd * rc)); i++) { const m = ves[i]; hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.5, 2.1, v); }
       if (st.nb) for (const p of endo) hot(p, 0.25 + 0.4 * f, 2.6, v);
-      v = vis(4); const nrec = Math.min(NREC, 40 + copies * 16), thr = 1 - (0.015 + 0.45 * f) * fire;
+      v = vis(4); const nrec = Math.min(NREC, Math.round((40 + copies * 16) * rc)), thr = 1 - (0.015 + 0.45 * f) * fire;
       for (let i = 0; i < nrec; i++) { const fr = Math.sin(T * 2.2 + i * 1.7) > thr; dot(rec[i], 1.0, [110, 100, 150], 0.5 * v); hot(sc(rec[i], 1.035), fr ? 1 : 0.34, fr ? 2.4 : 1.4, v); }
       if (drug === 'ab' || drug === 'adc') for (let i = 0; i < nrec; i++) if (i % 10 < 7) dot(sc(rec[i], 1.085), 1.5, TEAL, 0.75);
+      if (drug === 'hdac') { for (let i = 0; i < rodA.length; i += 2) { dot(rodA[i], 2.4, TEAL, 0.8); dot(rodB[i], 2.4, TEAL, 0.8); } for (let i = 0; i < copies; i++) dot(ringC(i), 2, TEAL, 0.55 + 0.25 * Math.sin(T * 2 + i)); }
+      if (drug === 'read') for (let i = 0; i < copies; i++) dot(ringC(i), 2.6, TEAL, 0.85);
+      if (drug === 'fold') for (let i = 0; i < NRIBO; i += 5) dot(ribo[i].p, 1.8, TEAL, 0.8);
+      if (drug === 'clear') { const up = 0.5 + 0.5 * Math.sin(T * 0.5 - 1.57); for (const m of pile) if (m.q < 0.25 + 0.75 * up) dot(m.p, 1.9, [200, 125, 255], 0.75); for (const q of shred) dot(q, 2.8, TEAL, 0.9); for (const m of stress) hot(path(m.a, m.b, m.c, m.sp, m.ph, T), 0.58, 1.8, 1); }
       if (drug === 'tki') for (let i = 0; i < nrec; i++) if (i % 10 < 8) dot(sc(rec[i], 0.955), 1.4, TEAL, 0.75);
       if (drug === 'adc') { for (let i = 0; i < Math.min(70, 10 + copies * 2); i++) { const m = adc[i]; dot(path(m.a, m.b, m.c, m.sp, m.ph, T), 2.2, TEAL, 0.85); } for (let i = 0; i < 34; i += 2) dot(genes[i], 2.4, TEAL, 0.4 + 0.3 * Math.sin(T * 2 + i)); for (const k of [-1, 0, 1]) dot(add(LYS, [k * 0.03, 0, 0]), 4, [40, 120, 115], 0.6); }
       v = vis(5);

@@ -18,6 +18,8 @@ Usage:
 - Pathology slide photos: GET /pathology/<path> from local/pathology/ only, only .jpg (plus <case>/spots/*.json, the automatic
   nucleus spots, and <case>/masks/*.json, the automatic tissue maps).
 - Media (media_view.js): GET /media/web/<name>.(mp4|mov|m4a|mp3) with byte ranges and /media/poster/<name>.jpg from local/media/ only.
+  Requests for /media/web/ may reuse their connection (HTTP/1.1 keep-alive, idle limit 60 s): a player asks for a video in many
+  small byte ranges. Every other answer closes its connection as before.
 - Photos (photo story panels, photos_view.js): GET /photos/thumb/<id>.jpg and /photos/web/<id>.(jpg|mov|mp4) from local/photos/ only
   (website copies made by local/photos/build_web.py, with location and camera data removed). Videos answer byte ranges
   (Safari needs them to play). GET /photos/stories.json = every story in local/photos/stories/<id>.json; a story with
@@ -256,9 +258,23 @@ class Handler(BaseHTTPRequestHandler):
         self._bytes = getattr(self, "_bytes", 0) + len(data)
         self.wfile.write(data)
 
+    # Video and sound for the Media panel are asked for in many small pieces (Safari: dozens of 64 KB byte ranges).
+    # Those requests may reuse one connection (HTTP/1.1 keep-alive) so each piece does not pay for a new connection
+    # and secure handshake. Every other answer still closes its connection, as before, and says so.
+    protocol_version = "HTTP/1.1"
+    KEEP_IDLE = 60   # seconds a kept-open video connection may sit idle before it is dropped
+
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok and not (self.command in ("GET", "HEAD") and self.path.split("?")[0].startswith("/media/web/")):
+            self.close_connection = True
+        return ok
+
     def send_response(self, code, message=None):
         self._status = code
         super().send_response(code, message)
+        if self.close_connection:
+            self.send_header("Connection", "close")
 
     # ---- usage logging around every request ----
     def logged(self, fn):
@@ -343,6 +359,7 @@ class Handler(BaseHTTPRequestHandler):
         if ext == ".jpg":
             return self.send(200, open(f, "rb").read(), "image/jpeg", cache=True)
         size = os.path.getsize(f)
+        self.connection.settimeout(None)   # sending waits for the player as long as it likes (a paused video stops reading)
         m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
         a, b = 0, size - 1
         if m and (m.group(1) or m.group(2)):
@@ -351,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 a = max(0, size - int(m.group(2)))
             if a > b:
-                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.send_header("Content-Length", "0"); self.end_headers(); return
         self.send_response(206 if m else 200)
         self.send_header("Content-Type", types[ext])
         self.send_header("Accept-Ranges", "bytes")
@@ -367,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not chunk:
                     break
                 self.wfile.write(chunk); left -= len(chunk); self._bytes += len(chunk)
+        self.wfile.flush()
+        self.connection.settimeout(self.KEEP_IDLE)   # only the wait for the next request on this connection is limited
 
     def photos(self, rel):
         base = os.path.realpath(os.path.join(LOCAL, "photos"))

@@ -10,7 +10,7 @@
                   the panel's own strip locks the cursor there, so every other panel follows.
    Data: BODYDOSE_DATA = {file, mb, n, first, last, built}
          data file (fetched once from imaging/<file>, .rtplan.json so the viewer server serves it) =
-           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, sub, note, not_drawn, outline_note, outlines: [{key, est, targets: [{loops: [[x,y,z,…mm]]}]}],
+           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, top_from_gy, top_note, sub, note, not_drawn, outline_note, outlines: [{key, est, targets: [{loops: [[x,y,z,…mm]]}]}],
                    sources: [{g: tx|ct|pet|nm|xr, d, end?, name, basis, key? | parts: [{k: all|band|head|label|blob|arm, d: mGy, …}]}]},
             pos: base64 int16 (x, y, z in 1/20 mm, n points), lab: base64 uint8 (tissue 0–7 | head 8 | left arm 16 | right arm 32),
             tx: {key: base64 uint16 (dose per point, code c: mGy = 10^((c-1)/65534*8.3-3))}}
@@ -32,7 +32,7 @@
   if (!document.getElementById('bdzCss')) { const s = document.createElement('style'); s.id = 'bdzCss'; s.textContent = `
 .bdz{font-size:12.5px}
 .bdz .leg{color:var(--muted);font-size:12px}
-.bdz .lbar{height:14px;border-radius:4px;margin-top:3px;background:linear-gradient(90deg,#1e5bff 0%,#17b6ff 18%,#19d9a0 36%,#b6e11f 52%,#ffd21f 66%,#ff7a1a 78%,#f0242e 88%,#ffb199 95%,#fff 100%);box-shadow:inset 0 0 0 1px var(--line)}
+.bdz .lbar{height:14px;border-radius:4px;margin-top:3px;background:linear-gradient(90deg,#1e5bff 0%,#17b6ff 18%,#19d9a0 36%,#b6e11f 52%,#ffd21f 62%,#ff7a1a 70%,#e6141e 77.5%,#ff38c0 79.5%,#ffa6e6 90%,#fff 100%);box-shadow:inset 0 0 0 1px var(--line)}
 .bdz .ticks{position:relative;height:18px;font-size:11px;color:var(--ink2)}
 .bdz .ticks span{position:absolute;top:2px;transform:translateX(-50%);white-space:nowrap}
 .bdz .ticks span.e0{transform:none;color:var(--accent);font-weight:600}.bdz .ticks span.e1{transform:translateX(-100%);font-weight:600;color:var(--ink)}
@@ -163,7 +163,9 @@
         if (mx <= 0) { mn = 1; mx = 10; } if (mx / mn < 1.5) mn = mx / 1.5; lmin = Math.log10(mn); lmax = Math.log10(mx);
         /* the switch-over from "ten times per step" to even steps: about a third of the highest dose, rounded to 1, 2, 3 or 5 */
         const e10 = Math.pow(10, Math.floor(Math.log10(0.3 * mx))), mm = 0.3 * mx / e10; let knee = (mm < 1.5 ? 1 : mm < 2.5 ? 2 : mm < 4 ? 3 : mm < 7.5 ? 5 : 10) * e10, KF = 0.6; if (knee <= mn * 1.2 || knee >= mx * 0.9) { knee = mn; KF = 0; }
-        const lk = Math.log10(knee), posf = v => v <= knee ? (KF ? KF * (Math.log10(v) - lmin) / (lk - lmin) : 0) : KF + (1 - KF) * (v - knee) / (mx - knee);
+        /* a second switch-over named by the data file (meta.top_from_gy): everything above it gets the pink-to-white end of the scale */
+        const TOPF = 0.785; let k2 = M.top_from_gy ? M.top_from_gy * 1000 : 0; if (!KF || k2 < knee * 1.15 || k2 > mx * 0.97) k2 = 0;
+        const lk = Math.log10(knee), posf = v => v <= knee ? (KF ? KF * (Math.log10(v) - lmin) / (lk - lmin) : 0) : !k2 ? KF + (1 - KF) * (v - knee) / (mx - knee) : v <= k2 ? KF + (TOPF - KF) * (v - knee) / (k2 - knee) : TOPF + (1 - TOPF) * (v - k2) / (mx - k2);
         for (let k = 0; k < N; k++) { const v = tot[k]; ld[k] = v > 0 ? Math.max(0, Math.min(1, posf(v))) : -100; }
         aEl.forEach((a, i) => { const b = bins[i].sort((p, q) => p - q); a[1].textContent = amax[i] > 0 ? fmt(b[b.length >> 1]) + ' · ' + fmt(amax[i]) : 'none'; });
         hot.textContent = im < 0 || n === 0 ? 'none' : fmt(mx) + ', ' + ANAME[area[im]];
@@ -179,8 +181,8 @@
         else { tk(mn, 'e0', 0); tk(mx, 'e1', 1);
           if (KF) { for (let p = Math.ceil(lmin); p < lk - 0.25; p++) { if (posf(Math.pow(10, p)) > 0.09) tk(Math.pow(10, p)); } tk(knee, 'kn'); }
           const sp = (mx - knee) / 3.2, es = Math.pow(10, Math.floor(Math.log10(sp))), ms = sp / es, stp = (ms < 1.5 ? 1 : ms < 3.5 ? 2 : ms < 7.5 ? 5 : 10) * es;
-          for (let v = knee + stp; v < mx; v += stp) { const f = posf(v); if (f > 0.09 && f < 0.92) tk(v); }
-          stretch.textContent = KF ? 'Below ' + fmt(knee) + ' each step is ten times the one before; above it the scale runs in even steps, so the highest spots stand apart.' : 'This range is narrow, so the scale runs in even steps.'; }
+          if (k2) tk(k2, 'kn'); for (let v = knee + stp; v < mx; v += stp) { const f = posf(v); if (f > 0.09 && f < 0.92 && !(k2 && Math.abs(f - TOPF) < 0.06)) tk(v); }
+          stretch.textContent = KF ? 'Below ' + fmt(knee) + ' each step is ten times the one before; above it the scale runs in even steps, so the highest spots stand apart.' + (k2 ? ' ' + (M.top_note || 'Above ' + fmt(k2) + ' the scale turns pink, then white.') : '') : 'This range is narrow, so the scale runs in even steps.'; }
         if (gl && bLd) { gl.bindBuffer(gl.ARRAY_BUFFER, bLd); gl.bufferSubData(gl.ARRAY_BUFFER, 0, ld); }
       }
 
@@ -201,9 +203,9 @@ precision highp float;in float vT;in float vG;out vec4 o;void main(){vec2 q=gl_P
       const P2 = prog(`#version 300 es
 in vec2 aQ;out vec2 uv;void main(){uv=aQ*.5+.5;gl_Position=vec4(aQ,0.,1.);}`, `#version 300 es
 precision highp float;in vec2 uv;uniform sampler2D uT;uniform vec2 uPx;out vec4 o;
-vec3 ramp(float t){const int n=9;float st[9]=float[9](0.,.18,.36,.52,.66,.78,.88,.95,1.);
-vec3 c[9]=vec3[9](vec3(.118,.357,1.),vec3(.09,.714,1.),vec3(.098,.851,.627),vec3(.714,.882,.122),vec3(1.,.824,.122),vec3(1.,.478,.102),vec3(.941,.141,.18),vec3(1.,.694,.6),vec3(1.));
-for(int i=1;i<n;i++)if(t<=st[i])return mix(c[i-1],c[i],(t-st[i-1])/(st[i]-st[i-1]));return c[8];}
+vec3 ramp(float t){const int n=10;float st[10]=float[10](0.,.18,.36,.52,.62,.70,.775,.795,.90,1.);
+vec3 c[10]=vec3[10](vec3(.118,.357,1.),vec3(.09,.714,1.),vec3(.098,.851,.627),vec3(.714,.882,.122),vec3(1.,.824,.122),vec3(1.,.478,.102),vec3(.902,.078,.118),vec3(1.,.22,.753),vec3(1.,.65,.9),vec3(1.));
+for(int i=1;i<n;i++)if(t<=st[i])return mix(c[i-1],c[i],(t-st[i-1])/(st[i]-st[i-1]));return c[9];}
 void main(){vec4 s=texture(uT,uv);float t=s.r;vec3 col=t>.012?ramp((t-.03)/.97)*(.6+.4*t):vec3(0.);
 col+=vec3(.42,.52,.72)*s.g*.3*(1.-smoothstep(0.,.2,t));float g=0.;
 for(int i=0;i<16;i++){float a=float(i)*.3927;float r=(mod(float(i),2.)==0.?3.:7.);g+=max(0.,texture(uT,uv+vec2(cos(a),sin(a))*r*uPx).r-.86);}

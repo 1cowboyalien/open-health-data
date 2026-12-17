@@ -17,6 +17,7 @@ Usage:
   GET /dna/access -> {"igv": true|false}.
 - Pathology slide photos: GET /pathology/<path> from local/pathology/ only, only .jpg (plus <case>/spots/*.json, the automatic
   nucleus spots, and <case>/masks/*.json, the automatic tissue maps).
+- Media (media_view.js): GET /media/web/<name>.(mp4|mov|m4a|mp3) with byte ranges and /media/poster/<name>.jpg from local/media/ only.
 - Photos (photo story panels, photos_view.js): GET /photos/thumb/<id>.jpg and /photos/web/<id>.(jpg|mov|mp4) from local/photos/ only
   (website copies made by local/photos/build_web.py, with location and camera data removed). Videos answer byte ranges
   (Safari needs them to play). GET /photos/stories.json = every story in local/photos/stories/<id>.json; a story with
@@ -328,6 +329,45 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
+    def media_file(self, rel):
+        """Media panel (media_view.js): /media/web/<name> (video or sound, with byte ranges so the player can seek)
+        and /media/poster/<name>.jpg, from local/media/ only."""
+        types = {".mp4": "video/mp4", ".mov": "video/quicktime", ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".jpg": "image/jpeg"}
+        sub, _, name = rel.partition("/")
+        ext = os.path.splitext(name)[1].lower()
+        base = os.path.realpath(os.path.join(LOCAL, "media"))
+        f = os.path.join(base, sub, name)
+        if (sub not in ("web", "poster") or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or ext not in types
+                or (ext == ".jpg") != (sub == "poster") or not os.path.isfile(f)):
+            return self.send(404, {"error": "not found"})
+        if ext == ".jpg":
+            return self.send(200, open(f, "rb").read(), "image/jpeg", cache=True)
+        size = os.path.getsize(f)
+        m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
+        a, b = 0, size - 1
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                a = int(m.group(1)); b = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                a = max(0, size - int(m.group(2)))
+            if a > b:
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers(); return
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", types[ext])
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(b - a + 1))
+        if m:
+            self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
+        self.send_header("Cache-Control", "private, max-age=86400")
+        self.end_headers()
+        with open(f, "rb") as fh:
+            fh.seek(a); left = b - a + 1
+            while left > 0:
+                chunk = fh.read(min(262144, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk); left -= len(chunk); self._bytes += len(chunk)
+
     def photos(self, rel):
         base = os.path.realpath(os.path.join(LOCAL, "photos"))
         if rel == "edits.json":
@@ -470,6 +510,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, open(SLIDES_JS, "rb").read(), "text/javascript; charset=utf-8")
         if path in ("/review", "/review/"):   # the review page's first address
             return self.review_moved()
+        if path.startswith("/media/"):   # Media panel: videos, sound and preview pictures in local/media/{web,poster}/ only
+            return self.media_file(urllib.parse.unquote(path[len("/media/"):]))
         if path.startswith("/photos/"):   # photo story: website copies in local/photos/{thumb,web}/, and the stories
             return self.photos(urllib.parse.unquote(path[len("/photos/"):]))
         if path == "/story" or path.startswith("/story/"):

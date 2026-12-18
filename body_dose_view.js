@@ -10,7 +10,7 @@
                   the panel's own strip locks the cursor there, so every other panel follows.
    Data: BODYDOSE_DATA = {file, mb, n, first, last, built}
          data file (fetched once from imaging/<file>, .rtplan.json so the viewer server serves it) =
-           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, top_from_gy, top_note, sub, note, not_drawn, outline_note, outlines: [{key, est, targets: [{label, at: [mm], r, loops: [[x,y,z,…mm]]}]}],
+           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, top_from_gy, top_note, sub, note, not_drawn, outline_note, peak_keys: [source key], outlines: [{key, est, targets: [{label, peak: {'<keys joined by +>': Gy}, at: [mm], r, loops: [[x,y,z,…mm]]}]}],
                    sources: [{g: tx|ct|pet|nm|xr, d, end?, name, basis, key? | parts: [{k: all|band|head|label|blob|arm, d: mGy, …}]}]},
             pos: base64 int16 (x, y, z in 1/20 mm, n points), lab: base64 uint8 (tissue 0–7 | head 8 | left arm 16 | right arm 32),
             tx: {key: base64 uint16 (dose per point, code c: mGy = 10^((c-1)/65534*8.3-3))}}
@@ -255,13 +255,15 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
         if (OL.length) { vol = gl.createVertexArray(); gl.bindVertexArray(vol); olBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, olBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(seg), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
           outL.style.display = ''; if (M.outline_note) outL.title = M.outline_note; outC.onchange = () => { st.out = outC.checked; save(); }; } }
       /* lesion numbers beside the targets: text from the data file, placed over the picture each frame */
-      const TL = []; (M.outlines || []).forEach(o => { const si = S.findIndex(s => s.key === o.key); if (si < 0) return; (o.targets || []).forEach(t => { if (!t.label || !t.at) return; const d = el('div', 'tlab', t.label); d.style.display = 'none'; stage.appendChild(d); TL.push({si, at: t.at, r: t.r || 0, d}); }); });
+      const TL = []; (M.outlines || []).forEach(o => { const si = S.findIndex(s => s.key === o.key); if (si < 0) return; (o.targets || []).forEach(t => { if (!t.label || !t.at) return; const d = el('div', 'tlab', t.label); d.style.display = 'none'; stage.appendChild(d); TL.push({si, at: t.at, r: t.r || 0, d, label: t.label, peak: t.peak || null, pk: ''}); }); });
+      const PK = (M.peak_keys || []).map(k => [k, S.findIndex(s => s.key === k)]).filter(a => a[1] >= 0);   // courses the labels' highest-dose numbers are split by
       if (TL.length) { labL.style.display = ''; labC.onchange = () => { st.lab = labC.checked; save(); }; }
-      function placeLabels() { if (!TL.length) return; const w = cv.clientWidth, h = cv.clientHeight, z = h / cam.mm, on = labC.checked && z >= 1, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), used = [];
+      function placeLabels() { if (!TL.length) return; const w = cv.clientWidth, h = cv.clientHeight, z = h / cam.mm, on = labC.checked && z >= 1, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), used = [], pk = on ? PK.filter(a => olShown({si: a[1]})).map(a => a[0]).join('+') : '';
         for (const t of TL) { let show = on && olShown(t), X = 0, Y = 0;
-          if (show) { const px = t.at[0] - cam.c[0], py = t.at[1] - cam.c[1], pz = t.at[2] - cam.c[2], x = px * cy + py * sy, y = -px * sy + py * cy, zz = pz * cp - y * sp;
+          if (show && t.peak && t.pk !== pk) { t.pk = pk; const v = t.peak[pk]; t.d.textContent = v == null ? t.label : t.label + ' · ' + (v >= 10 ? Math.round(v) : v) + ' Gy'; }
+          if (show) { const tw = t.d.textContent.length * 6.4 + 6, px = t.at[0] - cam.c[0], py = t.at[1] - cam.c[1], pz = t.at[2] - cam.c[2], x = px * cy + py * sy, y = -px * sy + py * cy, zz = pz * cp - y * sp;
             X = w / 2 + x * z + t.r * z * 0.75 + 4; Y = h / 2 - zz * z - t.r * z * 0.75 - 15;
-            show = X > 2 && Y > 2 && X < w - 30 && Y < h - 14 && !used.some(u => (Math.abs(u[0] - X) < 34 && Math.abs(u[1] - Y) < 13) || (u[2] === t.d.textContent && Math.hypot(u[0] - X, u[1] - Y) < 90)); if (show) used.push([X, Y, t.d.textContent]); }
+            show = X > 2 && Y > 2 && X < w - 30 && Y < h - 14 && !used.some(u => (X < u[0] + u[3] && u[0] < X + tw && Math.abs(u[1] - Y) < 13) || (u[2] === t.d.textContent && Math.hypot(u[0] - X, u[1] - Y) < 90)); if (show) used.push([X, Y, t.d.textContent, tw]); }
           t.d.style.display = show ? '' : 'none'; if (show) t.d.style.transform = 'translate(' + X.toFixed(1) + 'px,' + Y.toFixed(1) + 'px)'; } }
       const P3 = prog(`#version 300 es
 layout(location=0) in vec3 aPos;uniform vec3 uC;uniform vec2 uRot;uniform float uZoom;uniform vec2 uView;uniform vec2 uOff;

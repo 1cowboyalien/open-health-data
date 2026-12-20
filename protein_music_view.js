@@ -48,6 +48,7 @@
       '.pm-play{width:28px;height:24px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;font-size:11px}' +
       '.pm-play.on{background:var(--ink);color:var(--bg)}.pm-play:disabled{opacity:.35;cursor:default}' +
       '.pm-eff{font-size:11px;color:var(--ink2)}.pm-pct{display:inline-block;height:6px;border-radius:3px;background:#3a7bd5;opacity:.55;margin-left:5px;vertical-align:1px}' +
+      '.pm-vis{margin:0 0 10px}.pm-cv{display:block;width:100%;height:260px;border-radius:10px;background:#04060d}.pm-vnote{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4;max-width:110ch}' +
       '.pm-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4;max-width:100ch}' +
       '.pm-now{overflow-x:auto}@media (max-width:760px){.pm-seq{font-size:11.5px}.pm-big .pm-seq{font-size:11.5px}.pm-big .pm-seq span{width:.92em}.pm-seq .lab{min-width:3.6em}.pm-t{font-size:11.5px}.pm-hide-n{display:none}}';
     document.head.append(st); }
@@ -85,7 +86,7 @@
   function stopAll() {
     LIVE.forEach(o => { try { o.stop(); } catch (e) {} }); LIVE = [];
     if (RUN && RUN.timer) clearInterval(RUN.timer);
-    RUN = null; paint(); mark();
+    RUN = null; paint(); mark(); if (typeof visDraw === 'function') visDraw();
   }
   function start(rows) {
     stopAll(); if (!rows.length || !ctx()) return;
@@ -96,7 +97,7 @@
     const r = RUN.rows[RUN.idx]; if (!r) { stopAll(); return; }
     const p = plan(r), t0 = AC.currentTime + 0.08;
     p.steps.forEach(s => { if (s.m != null) tone(t0 + s.t, s.m, s.i === r.mark); });
-    Object.assign(RUN, {r, p, t0, cur: null});
+    Object.assign(RUN, {r, p, t0, cur: null}); VIS.last = r;
     if (RUN.timer) clearInterval(RUN.timer);
     RUN.timer = setInterval(tick, 40);
     mark(); paint(); follow();
@@ -113,6 +114,225 @@
     }
   }
   const hooks = [];   // extra drawings that follow playback (visuals)
+
+  /* ---------- visuals that follow the sound (one canvas; Letters, Voices, Chain, Cloud, or all four) ----------
+     Inspired by a short film about turning proteins into music: letters typed out as they play, four coloured voice
+     lines, a glowing thread for the chain, and a cloud of points. Here the four voices are the four note ranges of the
+     map (each a group of five amino acids, from oily to charged); the thread is a drawing, not a real fold. */
+  const VIS = {view: V.vis || 'voices', hov: null, last: null, cloud: null};
+  const GCOL = ['#ff5a4e', '#ffa23a', '#3fd0a0', '#4c9dff'];
+  const GNAME = ['oily, avoid water', 'small, mild', 'in between', 'charged, love water'];
+  const gOf = m => Math.max(0, Math.min(3, Math.floor((m - 48) / 12)));
+  const GROUPS = [[], [], [], []];
+  Object.keys(P.map || {}).sort((a, b) => P.map[a] - P.map[b]).forEach(a => GROUPS[gOf(P.map[a])].push(a));
+  const VNOTE = {
+    letters: 'The amino-acid letters typed out as they play, in groups of four. The lit letter is the note sounding now; orange letters differ from the normal protein.',
+    voices: 'Four voices: the note map has four ranges of five amino acids each, from oily (low, red) to charged (high, blue). Each dot is a note; each voice joins its own notes. The dashed line is the pause between normal and tumor.',
+    chain: 'The 25 amino acids as a glowing thread. Each one bends the thread by its note, so a changed letter bends the rest of the thread differently. A drawing, not the real 3-D shape of the protein.',
+    cloud: 'Every playable mutation as two points: blue = normal piece, red = tumor piece. Across: the average note (lower = oilier). Up: how far the tune jumps from note to note. Where they overlap (purple) the tune barely changes; truncated proteins move far. Click a point to play it.',
+    all: ''};
+  VNOTE.all = 'All four views at once. ' + VNOTE.voices.split('.')[0] + '.';
+  function vstate() {
+    if (RUN && RUN.r && RUN.p) {
+      const el = AC.currentTime - RUN.t0; let cur = null;
+      for (const s of RUN.p.steps) { if (s.t <= el) cur = s; else break; }
+      return {r: RUN.r, el, steps: RUN.p.steps, end: RUN.p.end, cur, live: true};
+    }
+    const r = VIS.last || shown().find(hasMusic) || ROWS.find(hasMusic); if (!r) return null;
+    const p = plan(r); return {r, el: null, steps: p.steps, end: p.end, cur: null, live: false};
+  }
+  function canvas() {
+    const c = ROOT && ROOT.querySelector('.pm-cv'); if (!c || !c.isConnected) return null;
+    const narrow = c.parentNode.clientWidth < 620, all = VIS.view === 'all';
+    const hh = all ? (narrow ? 4 * 190 : 2 * 220 + 8) : (narrow ? 210 : 260);
+    if (c.style.height !== hh + 'px') c.style.height = hh + 'px';
+    const w = c.clientWidth, h = hh, d = window.devicePixelRatio || 1;
+    if (!w) return null;
+    if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+    const x = c.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return {c, x, w, h, narrow};
+  }
+  function rects(g) {
+    if (VIS.view !== 'all') return [[VIS.view, {x: 0, y: 0, w: g.w, h: g.h}]];
+    const k = ['letters', 'voices', 'chain', 'cloud'];
+    if (g.narrow) return k.map((v, i) => [v, {x: 0, y: i * g.h / 4, w: g.w, h: g.h / 4 - 4}]);
+    const W = (g.w - 8) / 2, H = (g.h - 8) / 2;
+    return k.map((v, i) => [v, {x: (i % 2) * (W + 8), y: Math.floor(i / 2) * (H + 8), w: W, h: H}]);
+  }
+  function visDraw() {
+    const g = canvas(); if (!g) return; const s = vstate(), x = g.x;
+    x.clearRect(0, 0, g.w, g.h);
+    VIS.rects = rects(g);
+    VIS.rects.forEach(([v, R]) => {
+      x.save(); x.beginPath(); x.rect(R.x, R.y, R.w, R.h); x.clip();
+      const bg = x.createRadialGradient(R.x + R.w / 2, R.y + R.h / 2, 10, R.x + R.w / 2, R.y + R.h / 2, Math.max(R.w, R.h) * 0.7);
+      bg.addColorStop(0, '#0d1630'); bg.addColorStop(1, '#04060d'); x.fillStyle = bg; x.fillRect(R.x, R.y, R.w, R.h);
+      stars(x, R);
+      if (s) { try { ({letters: vLetters, voices: vVoices, chain: vChain, cloud: vCloud})[v](x, R, s); } catch (e) { console.error(e); } }
+      if (VIS.view === 'all') { x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '10px system-ui,sans-serif'; x.textAlign = 'right'; x.fillText(v, R.x + R.w - 8, R.y + 14); }
+      x.restore(); });
+    const n = ROOT.querySelector('.pm-vnote'); if (n && n._v !== VIS.view) { n._v = VIS.view; n.textContent = VNOTE[VIS.view] || ''; }
+  }
+  function stars(x, R) {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    x.fillStyle = 'rgba(200,215,255,.35)';
+    for (let i = 0, n = Math.round(R.w * R.h / 2600); i < n; i++) { const a = rnd() * R.w, b = rnd() * R.h, z = rnd() < 0.1 ? 1.3 : 0.7; x.fillRect(R.x + a, R.y + b, z, z); }
+  }
+  function glow(x, col, blur) { x.shadowColor = col; x.shadowBlur = blur; }
+  function title(x, R, s, sub) {
+    x.shadowBlur = 0; x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,.85)'; x.font = '600 12px system-ui,sans-serif';
+    x.fillText(s.r.gene + '  ' + (s.r.change || '').replace(/ \(.*\)$/, ''), R.x + 10, R.y + 16);
+    if (sub) { x.fillStyle = 'rgba(255,255,255,.5)'; x.font = '10.5px system-ui,sans-serif'; x.fillText(sub, R.x + 10, R.y + 30); }
+  }
+  const phaseWord = s => !s.live ? 'press ▶ to play' : !s.cur ? '' : s.cur.ph === 'n' ? 'normal' : 'tumor';
+  function shownCount(s, ph, n) {
+    if (!s.live) return n; if (!s.cur) return 0;
+    if (ph === 'n') return s.cur.ph === 'n' ? s.cur.i + 1 : n;
+    return s.cur.ph === 't' ? s.cur.i + 1 : 0;
+  }
+  function vLetters(x, R, s) {
+    const r = s.r; title(x, R, s, phaseWord(s));
+    const longest = Math.max(r.normal.length, r.tumor.length), cells = longest + Math.floor((longest - 1) / 4);
+    const lab = R.w < 420 ? 40 : 64, cw = Math.min(26, (R.w - lab - 18) / cells), fs = Math.max(9, cw * 1.12);
+    [['n', r.normal, 'NORMAL', 0.45], ['t', r.tumor, 'TUMOR', 0.72]].forEach(([ph, seq, L, fy]) => {
+      const y = R.y + R.h * fy, k = shownCount(s, ph, seq.length);
+      x.shadowBlur = 0; x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,.4)'; x.font = '600 ' + Math.max(8, Math.min(10, fs * 0.6)) + 'px system-ui,sans-serif'; x.fillText(L, R.x + 10, y);
+      x.font = '700 ' + fs + 'px ui-monospace,SFMono-Regular,Menlo,monospace'; x.textAlign = 'center';
+      let stopped = false;
+      for (let i = 0; i < seq.length; i++) {
+        const cx = R.x + lab + 8 + (i + Math.floor(i / 4) + 0.5) * cw, a = seq[i];
+        if (i >= k) { x.shadowBlur = 0; x.fillStyle = 'rgba(255,255,255,.07)'; x.fillText(a === '*' ? '■' : a, cx, y); if (a === '*') break; continue; }
+        const chg = ph === 't' && (i >= r.normal.length || a !== r.normal[i] || (r.effect === 'silent' && i === r.mark));
+        const now = s.live && s.cur && s.cur.ph === ph && s.cur.i === i && !(s.el > s.cur.t + NOTE_S);
+        if (a === '*') { glow(x, '#ff4d4d', 10); x.fillStyle = '#ff6b6b'; x.fillText('■', cx, y); stopped = true; break; }
+        if (now) { glow(x, '#fff', 18); x.fillStyle = '#fff'; x.fillText(a, cx, y); glow(x, '#fff', 0); }
+        else if (chg) { glow(x, '#ff8c1a', 12); x.fillStyle = '#ffa040'; x.fillText(a, cx, y); }
+        else { glow(x, 'rgba(255,210,140,.5)', 4); x.fillStyle = '#f1d6a0'; x.fillText(a, cx, y); }
+      }
+      if (stopped && k > 0 && (ph === 't')) { x.shadowBlur = 0; x.fillStyle = 'rgba(255,255,255,.18)';
+        for (let i = seq.length; i < r.normal.length; i++) x.fillText('·', R.x + lab + 8 + (i + Math.floor(i / 4) + 0.5) * cw, y); }
+    });
+    if (s.live && s.cur && !s.cur.done) { const seq = s.cur.ph === 'n' ? r.normal : r.tumor, a = seq[s.cur.i];
+      x.shadowBlur = 0; x.textAlign = 'center'; x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px system-ui,sans-serif';
+      x.fillText(a === '*' ? 'stop: the protein ends here' : ((P.aa && P.aa[a]) || a) + '  →  ' + noteName(s.cur.m), R.x + R.w / 2, R.y + R.h - 10); }
+  }
+  function vVoices(x, R, s) {
+    const r = s.r; title(x, R, s, phaseWord(s));
+    const top = R.y + 36, bot = R.y + R.h - 12, laneH = (bot - top) / 4;
+    const yOf = m => { const k = gOf(m), idx = GROUPS[k].indexOf(Object.keys(P.map).find(a => P.map[a] === m)); return bot - (k + 0.5) * laneH - (idx - 2) * laneH * 0.17; };
+    const pps = s.live ? Math.max(60, Math.min(130, R.w / 7)) : (R.w - 30) / Math.max(1, s.end);
+    const cx = s.live ? R.x + R.w * 0.5 : R.x + 18, el = s.live ? s.el : 0;
+    const xOf = t => cx + (t - el) * pps + NOTE_S * pps / 2;
+    for (let k = 0; k < 4; k++) {   // lanes
+      const y = bot - (k + 0.5) * laneH; x.shadowBlur = 0; x.strokeStyle = GCOL[k] + '22'; x.lineWidth = laneH * 0.9; x.beginPath(); x.moveTo(R.x, y); x.lineTo(R.x + R.w, y); x.stroke();
+      x.fillStyle = GCOL[k] + 'aa'; x.font = '10px system-ui,sans-serif'; x.textAlign = 'right';
+      if (R.w > 300) x.fillText(GROUPS[k].join(' ') + (R.w > 520 ? '  ·  ' + GNAME[k] : ''), R.x + R.w - 8, y + 3);
+    }
+    const tStart = s.steps.find(z => z.ph === 't');
+    if (tStart) { const xd = xOf(tStart.t - GAP_S / 2) - NOTE_S * pps / 2; x.setLineDash([4, 4]); x.strokeStyle = 'rgba(255,255,255,.3)'; x.lineWidth = 1;
+      x.beginPath(); x.moveTo(xd, top - 4); x.lineTo(xd, bot); x.stroke(); x.setLineDash([]);
+      x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '10px system-ui,sans-serif'; x.textAlign = 'right'; x.fillText('normal', xd - 5, top + 6); x.textAlign = 'left'; x.fillText('tumor', xd + 5, top + 6); }
+    const played = z => !s.live || z.t <= s.el;
+    ['n', 't'].forEach(ph => {   // the tune itself (thin), then one line per voice, per phase
+      const st = s.steps.filter(z => z.ph === ph && z.m != null);
+      x.shadowBlur = 0; x.lineWidth = 1;
+      for (let j = 1; j < st.length; j++) { const a = st[j - 1], b = st[j]; x.strokeStyle = played(b) ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.09)';
+        x.beginPath(); x.moveTo(xOf(a.t), yOf(a.m)); x.lineTo(xOf(b.t), yOf(b.m)); x.stroke(); }
+      for (let k = 0; k < 4; k++) {
+        const pts = st.filter(z => gOf(z.m) === k); if (pts.length < 2) continue;
+        x.lineWidth = 1.6; x.strokeStyle = GCOL[k]; glow(x, GCOL[k], 8);
+        for (let j = 1; j < pts.length; j++) { const a = pts[j - 1], b = pts[j]; x.globalAlpha = played(b) ? 0.8 : 0.22;
+          const x0 = xOf(a.t), x1 = xOf(b.t), y0 = yOf(a.m), y1 = yOf(b.m);
+          x.beginPath(); x.moveTo(x0, y0); x.bezierCurveTo((x0 + x1) / 2, y0, (x0 + x1) / 2, y1, x1, y1); x.stroke(); }
+        x.globalAlpha = 1; }
+    });
+    s.steps.forEach(z => {
+      const X = xOf(z.t); if (X < R.x - 10 || X > R.x + R.w + 10) return;
+      if (z.m == null) { x.shadowBlur = 0; x.fillStyle = played(z) ? '#ff6b6b' : 'rgba(255,107,107,.3)'; x.font = '11px system-ui,sans-serif'; x.textAlign = 'center'; x.fillText('■ stop', X, bot - 4); return; }
+      const k = gOf(z.m), Y = yOf(z.m), big = z.i === r.mark;
+      const now = s.live && s.cur === z && s.el <= z.t + NOTE_S;
+      x.globalAlpha = played(z) ? 1 : 0.45; glow(x, now ? '#fff' : GCOL[k], now ? 22 : 10);
+      x.fillStyle = now ? '#fff' : GCOL[k]; x.beginPath(); x.arc(X, Y, now ? 7 : big ? 5.5 : 3.3, 0, 7); x.fill();
+      if (big && z.ph === 't') { x.strokeStyle = '#ffa040'; x.lineWidth = 1.5; x.beginPath(); x.arc(X, Y, 9, 0, 7); x.stroke(); }
+      x.globalAlpha = 1; });
+    if (s.live) { x.shadowBlur = 0; const gr = x.createLinearGradient(cx - 30, 0, cx + 30, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = gr; x.fillRect(cx - 30, top - 6, 60, bot - top + 6); }
+  }
+  function thread(notes) {
+    const p = []; let hx = 0, hy = 0, hd = -0.4;
+    for (let i = 0; i < notes.length; i++) { const m = notes[i]; if (m == null) break; p.push([hx, hy]); hd += ((m - 70) / 23) * 1.15 + 0.6 * Math.sin(i * 1.7); hx += Math.cos(hd); hy += Math.sin(hd); }
+    return p;
+  }
+  function smooth(x, pts) {
+    if (pts.length < 2) return; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; x.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); }
+    x.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); x.stroke();
+  }
+  function vChain(x, R, s) {
+    const r = s.r; title(x, R, s, phaseWord(s));
+    const A = thread(r.nn), B = thread(r.nt), all = A.concat(B); if (!all.length) return;
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const pad = 22, sc = Math.min((R.w - 2 * pad) / Math.max(1, x1 - x0), (R.h - 2 * pad - 24) / Math.max(1, y1 - y0));
+    const ox = R.x + R.w / 2 - (x0 + x1) / 2 * sc, oy = R.y + 24 + (R.h - 24) / 2 - (y0 + y1) / 2 * sc;
+    const P2 = q => q.map(p => [ox + p[0] * sc, oy + p[1] * sc]), a = P2(A), b = P2(B);
+    const ph = s.live && s.cur ? s.cur.ph : null;
+    x.lineCap = 'round';
+    x.lineWidth = ph === 't' ? 1.2 : 2.2; x.strokeStyle = ph === 't' ? 'rgba(127,212,255,.25)' : '#7fd4ff'; glow(x, '#7fd4ff', ph === 't' ? 0 : 14); smooth(x, a);
+    if (ph !== 'n') {
+      const m = Math.min(r.mark == null ? b.length : r.mark, b.length - 1);
+      x.lineWidth = 2.2; x.strokeStyle = '#bfe8ff'; glow(x, '#7fd4ff', 14); smooth(x, b.slice(0, m + 1));
+      if (m + 1 < b.length) { x.strokeStyle = r.effect === 'frameshift' ? '#ff6fb0' : '#ffb35c'; glow(x, x.strokeStyle, 14); smooth(x, b.slice(m)); }
+    }
+    const beads = ph === 'n' ? a : b, seq = ph === 'n' ? r.normal : r.tumor;
+    beads.forEach((p, i) => { const chg = ph !== 'n' && (i >= r.normal.length || seq[i] !== r.normal[i]);
+      x.shadowBlur = chg ? 12 : 0; x.shadowColor = '#ff8c1a'; x.fillStyle = chg ? '#ff9a2e' : 'rgba(220,240,255,.75)';
+      x.beginPath(); x.arc(p[0], p[1], chg ? 4.5 : 2, 0, 7); x.fill(); });
+    if (r.mark != null && b[r.mark]) { const p = b[r.mark], t = Date.now() / 300;
+      glow(x, '#ff8c1a', 24); x.strokeStyle = 'rgba(255,150,40,' + (0.55 + 0.35 * Math.sin(t)) + ')'; x.lineWidth = 2; x.beginPath(); x.arc(p[0], p[1], 9 + 2 * Math.sin(t), 0, 7); x.stroke(); }
+    if (s.live && s.cur && s.cur.m != null) {
+      const q = s.cur.ph === 'n' ? a : b, i = s.cur.i, f = Math.max(0, Math.min(1, (s.el - s.cur.t) / NOTE_S));
+      const p0 = q[i], p1 = q[i + 1] || q[i];
+      if (p0) { const X = p0[0] + (p1[0] - p0[0]) * f, Y = p0[1] + (p1[1] - p0[1]) * f; glow(x, '#fff', 26); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 5.5, 0, 7); x.fill(); }
+    }
+    if (B.length < A.length && ph !== 'n') { const p = b[b.length - 1]; if (p) { x.shadowBlur = 0; x.fillStyle = '#ff6b6b'; x.font = '10.5px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('■ stops here', p[0] + 8, p[1] + 4); } }
+  }
+  function feats(notes) { const v = []; for (const m of notes) { if (m == null) break; v.push(m); }
+    if (!v.length) return null; let j = 0; for (let i = 1; i < v.length; i++) j += Math.abs(v[i] - v[i - 1]);
+    return [v.reduce((a, b) => a + b, 0) / v.length, v.length > 1 ? j / (v.length - 1) : 0]; }
+  function vCloud(x, R, s) {
+    if (!VIS.cloud) VIS.cloud = ROWS.filter(hasMusic).map(r => ({r, n: feats(r.nn), t: feats(r.nt)})).filter(c => c.n && c.t);
+    const C = VIS.cloud; if (!C.length) return;
+    const ax = C.flatMap(c => [c.n[0], c.t[0]]), ay = C.flatMap(c => [c.n[1], c.t[1]]);
+    const xa = Math.min(...ax), xb = Math.max(...ax), ya = Math.min(...ay), yb = Math.max(...ay);
+    const L = R.x + 26, Rr = R.x + R.w - 14, T = R.y + 40, Bm = R.y + R.h - 24;
+    const X = v => L + (v - xa) / Math.max(0.01, xb - xa) * (Rr - L), Y = v => Bm - (v - ya) / Math.max(0.01, yb - ya) * (Bm - T);
+    x.shadowBlur = 0; x.fillStyle = 'rgba(255,255,255,.45)'; x.font = '10px system-ui,sans-serif'; x.textAlign = 'left';
+    x.fillText('average note (lower = oilier) →', L, R.y + R.h - 8);
+    x.save(); x.translate(R.x + 12, Bm); x.rotate(-Math.PI / 2); x.fillText('bigger jumps →', 0, 0); x.restore();
+    x.textAlign = 'left'; x.fillStyle = 'rgba(255,255,255,.85)'; x.font = '600 12px system-ui,sans-serif'; x.fillText('All mutations: normal vs tumor', R.x + 10, R.y + 16);
+    x.fillStyle = '#4c9dff'; x.fillText('● normal', R.x + 10, R.y + 30); x.fillStyle = '#ff5a4e'; x.fillText('● tumor', R.x + 72, R.y + 30);
+    VIS.pts = [];
+    x.globalCompositeOperation = 'lighter';
+    C.forEach(c => { const p = [X(c.n[0]), Y(c.n[1])], q = [X(c.t[0]), Y(c.t[1])];
+      x.shadowBlur = 0; x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 1; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke();
+      glow(x, '#4c9dff', 8); x.fillStyle = 'rgba(76,157,255,.8)'; x.beginPath(); x.arc(p[0], p[1], 3.4, 0, 7); x.fill();
+      glow(x, '#ff5a4e', 8); x.fillStyle = 'rgba(255,90,78,.8)'; x.beginPath(); x.arc(q[0], q[1], 3.4, 0, 7); x.fill();
+      VIS.pts.push([p[0], p[1], c.r], [q[0], q[1], c.r]); });
+    x.globalCompositeOperation = 'source-over';
+    [s.r, VIS.hov].filter(Boolean).forEach((rr, j) => { const c = C.find(z => z.r === rr); if (!c) return;
+      const p = [X(c.n[0]), Y(c.n[1])], q = [X(c.t[0]), Y(c.t[1])];
+      glow(x, '#ffd84a', 14); x.strokeStyle = j ? 'rgba(255,255,255,.8)' : '#ffd84a'; x.lineWidth = 1.6;
+      [p, q].forEach(z => { x.beginPath(); x.arc(z[0], z[1], 7, 0, 7); x.stroke(); });
+      x.shadowBlur = 0; x.fillStyle = j ? '#fff' : '#ffd84a'; x.font = '600 11px system-ui,sans-serif'; x.textAlign = q[0] > R.x + R.w - 90 ? 'right' : 'left';
+      x.fillText(rr.gene, q[0] + (x.textAlign === 'right' ? -10 : 10), q[1] - 8); });
+  }
+  function visHit(e) {
+    const c = e.currentTarget, b = c.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
+    const R = (VIS.rects || []).find(([v, R]) => v === 'cloud' && mx >= R.x && mx <= R.x + R.w && my >= R.y && my <= R.y + R.h);
+    if (!R || !VIS.pts) return null; let best = null, bd = 12 * 12;
+    VIS.pts.forEach(([px, py, r]) => { const d = (px - mx) * (px - mx) + (py - my) * (py - my); if (d < bd) { bd = d; best = r; } });
+    return best;
+  }
+  hooks.push(() => visDraw());
 
   /* ---------- the table ---------- */
   const EFF_ORDER = ['stop gained', 'frameshift', 'in-frame deletion', 'missense', 'silent', 'splice site'];
@@ -156,6 +376,10 @@
         [['all', 'All'], ['changed', 'Protein changed'], ['tracked', P.tracked_label || 'Tracked'], ['flag', '⚑ Flagged']].map(([k, l]) =>
           '<button class="pm-b" data-only="' + k + '">' + esc(l) + '</button>').join('') + '</div>' +
       '<div class="pm-now nfKeep" aria-live="polite"></div>' +
+      '<div class="pm-vis nfKeep"><div class="pm-bar"><span class="pm-muted">Picture</span>' +
+        [['letters', 'Letters'], ['voices', 'Four voices'], ['chain', 'Chain'], ['cloud', 'Cloud of all'], ['all', 'All four']].map(([k, l]) =>
+          '<button class="pm-b" data-vis="' + k + '">' + l + '</button>').join('') + '</div>' +
+        '<canvas class="pm-cv" aria-label="Picture that follows the music"></canvas><div class="pm-vnote pm-x-note"></div></div>' +
       '<div class="pm-tw"><table class="pm-t"><thead><tr>' +
         '<th class="nos"></th><th data-s="gene">Gene</th><th data-s="pct" title="Share of the tumor sample reads that carry the change">Tumor reads</th>' +
         '<th data-s="eff">Change</th><th class="nos">DNA codon</th><th class="nos">mRNA codon</th><th class="nos">Amino acid</th><th data-s="len" class="pm-hide-n">Protein</th>' +
@@ -166,9 +390,16 @@
     root.querySelectorAll('[data-only]').forEach(b => b.onclick = () => { V.only = b.dataset.only; save(); table(); });
     root.querySelectorAll('th[data-s]').forEach(th => th.onclick = () => {
       const s = th.dataset.s; if (V.sort === s) V.dir = -V.dir; else { V.sort = s; V.dir = s === 'gene' || s === 'eff' ? 1 : -1; } save(); table(); });
-    ROOT = root; table(); paint();
+    root.querySelectorAll('[data-vis]').forEach(b => b.onclick = () => { VIS.view = V.vis = b.dataset.vis; save(); visBtns(); visDraw(); });
+    const cv = root.querySelector('.pm-cv');
+    cv.onclick = e => { const r = visHit(e); if (r) start([r]); };
+    cv.onmousemove = e => { const r = visHit(e); cv.style.cursor = r ? 'pointer' : ''; if (r !== VIS.hov) { VIS.hov = r; if (!RUN) visDraw(); } };
+    cv.onmouseleave = () => { if (VIS.hov) { VIS.hov = null; if (!RUN) visDraw(); } };
+    if (window.ResizeObserver) new ResizeObserver(() => { if (!RUN) visDraw(); }).observe(cv);
+    ROOT = root; table(); paint(); visBtns(); setTimeout(visDraw, 0);
     return root;
   }
+  function visBtns() { if (ROOT) ROOT.querySelectorAll('[data-vis]').forEach(b => b.classList.toggle('on', b.dataset.vis === VIS.view)); }
   function table() {
     if (!ROOT) return;
     ROOT.querySelectorAll('[data-only]').forEach(b => b.classList.toggle('on', b.dataset.only === V.only));
@@ -227,7 +458,7 @@
     if (!ROWS.length) { body.innerHTML = '<div class="pm-foot">Nothing has been added yet.</div>'; return; }
     if (ROOT && ROOT.parentNode === body) return;
     if (!ROOT) build();
-    body.innerHTML = ''; body.append(ROOT);
+    body.innerHTML = ''; body.append(ROOT); setTimeout(visDraw, 0);
   }
 
   /* ---------- plug into the viewer's hooks ---------- */
@@ -257,4 +488,12 @@
   const saved = store.get('selected', []);
   if (saved.includes(SID) && !sel.includes(SID)) sel = saved.filter(id => BYID[id] || MRD.isId(id));
   updateBar(); list(); render();
+  /* a direct link opens only this panel: <site>/#protein-music (or ?panel=protein-music). A link with a hash also
+     keeps the phone start screen closed. */
+  function route() {
+    if (!/^#protein-?music$/i.test(location.hash) && new URLSearchParams(location.search).get('panel') !== 'protein-music') return;
+    if (!(soloLab && soloLab.key === 'id:' + SID)) onlyLab('id:' + SID, [SID], NAME);
+    setTimeout(() => { const el = document.querySelector('.cmp[data-id="' + SID + '"]'); if (el) el.scrollIntoView({block: 'start'}); }, 400);
+  }
+  setTimeout(route, 300); window.addEventListener('hashchange', route);
 })();

@@ -9,8 +9,10 @@
                 where the copies sit, drug overlays (three of her drugs, and four that block a step of the protein factory: HDAC,
                 gene reading, HSP90, proteasome), show toggles, rough model cards, the seven steps and the gene-group layers,
                 each with what the data shows. "☢ Radiation" (short row) and "Add radiation" (expanded) play one session of a
-                radiation course onto the cell: photons, the electrons they knock loose, DNA breaks and their repair, with counts
-                scaled to that course's dose per session. The choice is kept in the `cell.view` setting.
+                radiation course onto the cell, in the four stages radiobiology uses: photons, the electrons they knock loose,
+                the water those electrons split, the hydroxyl radicals that walk a few nanometres before being scavenged, and
+                the DNA breaks and their repair, with counts scaled to that course's dose per session. Most of the damage comes
+                through the water, not from electrons striking DNA. The choice is kept in the `cell.view` setting.
    Data: CELL_DATA = {unit, count, short, copies: {start, max, presets: [{n, label, tag}]}, where_note,
            overview: {h, items: [text], s}, stages: [{e: [text], s}] (7, in step order), drugs: {ab, adc, tki, hdac, read, fold, clear: text},
            labels: {key: text}, marks: {trunk: [name], branch: [{n, where}]},
@@ -111,12 +113,23 @@
   const walk = (p, d, n, stp) => { const t = [p]; for (let i = 0; i < n; i++) { d = nrm(add(d, onS(0.55))); p = add(p, sc(d, stp)); t.push(p); } return t; };
   const inS = r => sc(onS(1), r * Math.cbrt(rnd()));
   const disc = r => { const a = rnd() * 6.283, q = r * Math.sqrt(rnd()); return add(sc(BU, q * Math.cos(a)), sc(BV, q * Math.sin(a))); };
-  const rPh = [], rHit = [], rTrk = [], rDsb = [], rSsb = [];
+  const rPh = [], rHit = [], rTrk = [], rDsb = [], rSsb = [], rRad = [];
   for (let i = 0; i < 64; i++) rPh.push({o: disc(1.25), ph: rnd()});
   for (let i = 0; i < 190; i++) { const p = inS(0.95); rHit.push({p, tf: rnd(), out: nrm(add(BD, onS(0.9))), trk: walk(p, nrm(add(BD, onS(0.6))), 16, 0.06)}); }
   for (let i = 0; i < 130; i++) rTrk.push({tf: rnd(), trk: walk(add(disc(0.95), sc(BD, -1.15)), nrm(add(BD, onS(0.35))), 38, 0.065)});
   for (let i = 0; i < 400; i++) rDsb.push({p: add(NC, inS(RN * 0.92)), tf: rnd(), fix: rnd(), keep: i % 25 === 7});
   for (let i = 0; i < 300; i++) rSsb.push({p: add(NC, inS(RN * 0.95)), ph: rnd()});
+  /* Radicals: born where the electron ionised a water molecule, so they sit on the electron trails.
+     Each walks a short way (as the square root of time, the way diffusion goes) and is then scavenged.
+     Only the few born within a few nanometres of the DNA ever reach it: those carry reach = true. */
+  for (let i = 0, guard = 0; rRad.length < 1500 && guard < 30000; i++, guard++) {
+    const src = (i % 3) ? rTrk[i % rTrk.length] : rHit[i % rHit.length], s = src.trk;
+    const j = 3 + (i * 7) % (s.length - 4), p = s[j];
+    if (Math.hypot(p[0], p[1], p[2]) > 0.98) continue;                 // keep the ones in this cell
+    const dn = Math.hypot(p[0] - NC[0], p[1] - NC[1], p[2] - NC[2]);   // how far from the nucleus
+    rRad.push({p, dir: onS(1), tf: src.tf + (j / s.length) * 0.06,     // born just as its electron passes
+      reach: dn < RN * 0.9 && rRad.length % 9 === 0});                 // the few close enough to reach DNA
+  }
   const pile = [], shred = [];   // waste protein piling up, and the shredders (proteasomes), for the "clear" overlay
   while (pile.length < 170) { const q = inS(0.92); if (Math.hypot(q[0] - NC[0], q[1] - NC[1], q[2] - NC[2]) > RN + 0.06) pile.push({p: q, q: rnd()}); }
   for (let i = 0; i < 16; i++) shred.push(pile[i * 9].p);
@@ -150,18 +163,22 @@
     marks: 'Tumor cells pick up small spelling changes as they divide. Most do nothing to the cell; they work like a family name, showing which cells descend from which. Nothing on hand shows that these changes alter how the cell works, so the map marks where they sit in the DNA and leaves the energy picture unchanged. Blue marks are in about every tumor cell (the trunk); green marks are in part of the tumor (a branch).',
     other: 'TNFAIP3 (also called A20) is a brake on the NF-kB chain, which handles inflammation signals. CTCFL (also called BORIS) helps organize DNA and is normally active only in the testis; some tumors switch it on.'};
   /* radiation: rough textbook averages per gray (Gy) for X-rays of a few million volts and one cell about 15 micrometres across */
-  const RADN = {ph: 250000, hit: 15, ion: 350000, dsb: 30, pj: 1.8, degc: 0.00024};
+  const RADN = {ph: 250000, hit: 15, ion: 350000, oh: 90000, dsb: 30, pj: 1.8, degc: 0.00024};
   const RADG = [
     'The beam is made of X-ray photons: packets of light with no charge, each carrying up to a few million electron-volts, about a million times the energy of a photon of visible light.',
     'Nearly all of them pass straight through. A cell is mostly water and about 15 thousandths of a millimetre across, while a photon of this energy travels about 15 to 20 cm in water between hits. Of a few hundred thousand photons crossing the cell per gray, about 15 hit anything inside it.',
     'A hit means the photon strikes one electron in a molecule, usually water, and knocks it out at close to the speed of light. The photon carries on in a new direction with less energy. This is called Compton scattering.',
     'The freed electron does the damage. It travels a few millimetres, through hundreds of cells, tearing other electrons off molecules as it goes: tens of thousands of times before it stops, most densely at the end of its trail. So most of the damage in any one cell comes from electrons set loose in its neighbors.',
     'Is anything charged? For an instant, yes. A molecule that loses an electron is an ion, and within a trillionth of a second it falls apart into radicals: fragments with an unpaired electron that react with whatever is next to them. The cell does not hold a charge or store the energy. What stays is chemical damage.',
-    'About two thirds of the DNA damage comes this way, from water split next to the DNA (hydroxyl radicals reach only a few millionths of a millimetre), and about one third from electrons striking the DNA itself.',
+    'A cell is about 80% water, so most of what the electron hits is water, not DNA. Of roughly 100,000 ionisations per gray in the nucleus, only about 2,000 are in the DNA itself. Each ionised water molecule splits, and the piece that matters is the hydroxyl radical (written •OH): one oxygen, one hydrogen, one unpaired electron. Per gray a cell nucleus makes on the order of 90,000 of them.',
+    'The radical does not travel through the cell. It takes a random walk of about 6 millionths of a millimetre (6 nanometres) over about 4 billionths of a second, and then glutathione, other sulfur-carrying molecules or a protein consumes it. Distance grows as the square root of time, which is how the dots here move. So only a radical born within a few nanometres of the DNA ever reaches it; the rest are scavenged, and on this map they simply fade out.',
+    'When one does reach it, it pulls a hydrogen atom off the sugar backbone to pair its spare electron, leaving the DNA itself as a radical. Then oxygen decides: with oxygen present it adds on and the damage is chemically locked in, while without it glutathione can hand the hydrogen back and the lesion is undone. That is why cells starved of oxygen are about three times harder to kill, and why hypoxia in a tumor matters.',
+    'Most of the damage arrives this way rather than from the electron striking DNA directly. "About two thirds indirect" is the usual teaching figure, but it is a round number, not a constant: measurements in cells run from about half to about 85%, lower when double-strand breaks are counted and higher when cell killing is, and the split shifts with the kind of radiation.',
     'Per gray, a cell gets roughly 1,000 breaks in one strand of the DNA ladder, a few thousand damaged letters, and 20 to 40 breaks through both strands. One-strand damage is mended within minutes using the other strand as the pattern. A double-strand break has no pattern next to it. Most are rejoined within hours; a few are joined wrongly or left open.',
-    'A cell with wrongly joined or open breaks usually keeps working until it next tries to divide, and fails then. That is one reason a treated lesion changes over weeks, not hours. Healthy cells get the same kinds of damage; shaping the dose to the target and splitting it into sessions is how the difference is made.',
+    'A cell with wrongly joined or open breaks usually keeps working until it next tries to divide, and fails then. That is one reason a treated lesion changes over weeks, not hours. It is not the only ending: some cells die earlier by a built-in death programme, some make a mess of one division and leave unusable fragments, and some settle into a long rest and stop dividing. A rested cell is not always finished with: cells that looked settled after a large dose have been seen to start dividing again weeks later. Healthy cells get the same kinds of damage; shaping the dose to the target and splitting it into sessions is how the difference is made.',
+    'The four stages run at very different speeds: energy deposited in a millionth of a billionth of a second, water split within a trillionth, radicals done reacting within billionths, repair over hours. They look simultaneous here because photons keep arriving all through a session, so while one electron is still ionising, an earlier one\'s radicals are already reacting and earlier breaks are already being repaired.',
     'On the energy map: a whole session leaves less energy in the cell than the cell burns by itself in a few seconds, and warms it by thousandths of a degree. Radiation works by where the energy lands, not by how much there is. What it does switch on is the repair crew (turn on the DNA repair group to see it light up).'];
-  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated.';
+  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated.';
   const RC = (C.rad && C.rad.courses) || [];
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
@@ -213,8 +230,8 @@
     full.appendChild(bs);
     const cards = el('div', 'cards'), k1 = el('b'), k2 = el('b'), k3 = el('b');
     for (const [t, b] of [['Gene copies per tumor cell', k1], ['Receptors on surface (rough, model)', k2], ['Share of protein making (rough, model)', k3]]) { const d = el('div'); d.append(b, t); cards.appendChild(d); }
-    const rcards = el('div', 'cards radonly'), r1 = el('b'), r2 = el('b'), r3 = el('b'), r4 = el('b'), r5 = el('b');
-    for (const [t, b] of [['Photons crossing this cell, one session', r1], ['Photons that hit something inside it', r2], ['Molecules that lose an electron', r3], ['Breaks through both DNA strands (20 to 40 per gray)', r4], ['Energy left in the cell, one session', r5]]) { const d = el('div'); d.append(b, t + ' · rough'); rcards.appendChild(d); }
+    const rcards = el('div', 'cards radonly'), r1 = el('b'), r2 = el('b'), r3 = el('b'), r4 = el('b'), r5 = el('b'), r6 = el('b');
+    for (const [t, b] of [['Photons crossing this cell, one session', r1], ['Photons that hit something inside it', r2], ['Molecules that lose an electron', r3], ['Hydroxyl radicals made from water', r6], ['Breaks through both DNA strands (20 to 40 per gray)', r4], ['Energy left in the cell, one session', r5]]) { const d = el('div'); d.append(b, t + ' · rough'); rcards.appendChild(d); }
     full.append(cards, rcards, drugcap);
     const cols = el('div', 'cols'), left = el('div'), det = el('div', 'det'); cols.append(left, det); full.appendChild(cols);
     left.appendChild(el('h4', '', 'Steps'));
@@ -247,6 +264,7 @@
       if (!R) return;
       r1.textContent = 'about ' + big(R.per * RADN.ph); r2.textContent = 'about ' + big(R.per * RADN.hit); r3.textContent = 'about ' + big(R.per * RADN.ion);
       r4.textContent = 'about ' + big(R.per * RADN.dsb); r5.textContent = (R.per * RADN.pj).toFixed(1) + ' pJ, warms it ' + (R.per * RADN.degc).toFixed(4) + ' °C';
+      r6.textContent = 'about ' + big(R.per * RADN.oh);
     };
     const setRad = k => {
       R = RC.find(c => c.k === k) || null; st.rad = R ? R.k : 'none'; if (R) st.radLast = R.k; save(); rt = 0; markRad();
@@ -383,6 +401,19 @@
           if (age < 0.9) line(h.p, add(h.p, sc(h.out, Math.min(2.2, age * 4))), [170, 200, 255], 0.5 * (1 - age / 0.9));
           trail(h.trk, age, 0.5, 3);
         }
+        /* Water splits, then the radicals walk a few nanometres and are scavenged. Most of the damage comes this way. */
+        const OH = [150, 245, 70], SPL = [235, 250, 255];
+        const nR = Math.min(rRad.length, Math.round(per * 120));
+        ctx.globalCompositeOperation = 'source-over';   // not added to the warm map, or the green washes out to white
+        for (let i = 0; i < nR; i++) {
+          const m = rRad[i], age = rt - m.tf * BEAM;
+          if (age < 0 || age > 2) continue;
+          if (age < 0.14) { const u = age / 0.14; dot(m.p, 1.2 + 3 * (1 - u), SPL, 0.75 * (1 - u)); continue; }
+          const w = (age - 0.14) / 1.86, q = add(m.p, sc(m.dir, 0.06 * Math.sqrt(w)));
+          if (m.reach) { dot(q, 3.2, OH, 0.16); dot(q, 1.9, OH, 0.95 * (1 - w * 0.3)); }
+          else { const fd = (1 - w) * (1 - w); dot(q, 2.6, OH, 0.14 * fd); dot(q, 1.6, OH, 0.9 * fd); }
+        }
+        ctx.globalCompositeOperation = 'lighter';
         if (on) { const nS = Math.min(rSsb.length, Math.round(per * 33)); for (let i = 0; i < nS; i++) { const m = rSsb[i]; if (Math.sin(T * 7 + m.ph * 60) > 0.93) dot(m.p, 1.2, [255, 185, 110], 0.7); } }
         nD = Math.min(rDsb.length, Math.round(per * RADN.dsb));
         for (let i = 0; i < nD; i++) {

@@ -100,6 +100,50 @@
     g.gain.exponentialRampToValueAtTime(Math.max(0.0001, a * 0.05), at + NOTE_S);
     o.connect(g); g.connect(OUT); o.start(at); o.stop(at + NOTE_S + 0.02); LIVE.push(o);
   }
+  /* ---------- audio-file mode ----------
+     The same notes rendered here to a WAV and played by a plain <audio> element: for browsers where Web Audio is
+     missing, blocked (privacy settings or extensions) or stays silent. Chosen with the Sound button (V.snd = 'file'),
+     or switched to by itself when Web Audio does not start within 0.3 s or makes no sound within 1.2 s. */
+  const LEAD = 0.08, SR = 22050;
+  let FILE = false, AUTOFILE = '', AUD = null, AURL = null;
+  const NORM = (() => { let m = 0; for (let i = 0; i < 2000; i++) { const x = i / 2000 * 2 * Math.PI; m = Math.max(m, Math.abs(Math.sin(x) + 0.3 * Math.sin(2 * x))); } return 1 / m; })();
+  function aud() { if (!AUD) { AUD = new Audio(); AUD.preload = 'auto'; AUD.setAttribute('playsinline', ''); } return AUD; }
+  function wavUrl(x) {
+    const n = x.length, b = new ArrayBuffer(44 + 2 * n), v = new DataView(b), w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + 2 * n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, 2 * n, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, x[i])) * 32767, true);
+    return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+  }
+  /* evs = [[t, midi, loud, soft]] (t from the piece's start); the envelope copies tone() */
+  function renderWav(evs, dur) {
+    const out = new Float32Array(Math.ceil((LEAD + dur) * SR)), len = Math.round((NOTE_S + 0.02) * SR), fade = Math.round(0.004 * SR);
+    evs.forEach(([t, midi, loud, soft]) => {
+      const f = 440 * Math.pow(2, (midi - 69) / 12), a = soft ? 0.11 : loud ? 0.42 : 0.2, s0 = Math.round((LEAD + t) * SR), dw = 2 * Math.PI * f / SR;
+      for (let k = 0; k < len && s0 + k < out.length; k++) {
+        const tt = k / SR;
+        let env = tt < 0.008 ? 0.0001 + (a - 0.0001) * tt / 0.008 : tt < NOTE_S ? a * Math.pow(0.05, (tt - 0.008) / Math.max(1e-3, NOTE_S - 0.008)) : a * 0.05;
+        if (k > len - fade) env *= (len - k) / fade;
+        const ph = dw * k; out[s0 + k] += env * (soft ? Math.sin(ph) : (Math.sin(ph) + 0.3 * Math.sin(2 * ph)) * NORM);
+      }
+    });
+    return out;
+  }
+  function playFile(evs, dur) {
+    const a = aud(); if (AURL) URL.revokeObjectURL(AURL);
+    AURL = wavUrl(renderWav(evs, dur)); a.src = AURL;
+    const pr = a.play(); if (pr && pr.catch) pr.catch(e => { if (e && e.name !== 'AbortError') SNDERR = 'audio file: ' + (e.message || e.name); });
+  }
+  /* inside a tap, while Web Audio is used: play a moment of silence on the element, so a later switch to it may play */
+  function unlockFile() { try { const a = aud(); if (!a.paused) return; a.src = wavUrl(new Float32Array(400)); const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
+  const clock = () => FILE ? (AUD ? AUD.currentTime : 0) : (AC ? AC.currentTime : 0);
+  /* Web Audio did not work: carry on with the audio file from the start of the piece playing now */
+  function toFile(why) {
+    if (FILE || !RUN) return;
+    AUTOFILE = why; FILE = true;
+    LIVE.forEach(o => { try { o.stop(); } catch (e) {} }); LIVE = [];
+    next(); sndBtn();
+  }
   /* the plan for one row: when each letter sounds. Returns {steps:[{t, ph:'n'|'t', i}], end} in seconds from 0 */
   function plan(r, tumorOnly) {
     const steps = []; let t = 0;
@@ -117,14 +161,20 @@
   }
   function stopAll() {
     LIVE.forEach(o => { try { o.stop(); } catch (e) {} }); LIVE = [];
+    if (AUD) try { AUD.pause(); } catch (e) {}
     if (RUN && RUN.timer) clearInterval(RUN.timer);
     RUN = null; paint(); mark(); if (ROOT) { const sl = ROOT.querySelector('.pm-snd'); if (sl) { sl.innerHTML = ''; sl._h = ''; } } if (typeof visDraw === 'function') visDraw();
   }
   /* mode: 'all' = every gene in the list, round and round until Stop; 'loop' = one gene again and again; 'one' = once */
   let LOOP = false;
   function start(rows, mode) {
-    stopAll(); if (!rows.length || !ctx()) return;
-    RUN = {rows, idx: 0, mode: mode || (rows.length > 1 ? 'all' : LOOP ? 'loop' : 'one'), lap: 0}; next();
+    stopAll(); if (!rows.length) return;
+    FILE = V.snd === 'file' || !!AUTOFILE;
+    if (!FILE) {
+      let c = null; try { c = ctx(); } catch (e) { c = null; }
+      if (c) unlockFile(); else { FILE = true; AUTOFILE = 'this browser gives the page no Web Audio'; }
+    }
+    RUN = {rows, idx: 0, mode: mode || (rows.length > 1 ? 'all' : LOOP ? 'loop' : 'one'), lap: 0}; next(); sndBtn();
   }
   const selected = () => VIS.last || shown().find(hasMusic) || ROWS.find(hasMusic);
   function setLoop(on) {
@@ -137,22 +187,33 @@
     if (!RUN) return;
     const r = RUN.rows[RUN.idx]; if (!r) { stopAll(); return; }
     applyTempo();
-    const p = plan(r, RUN.mode === 'loop' && V.lwhat === 'tumor'), t0 = AC.currentTime + 0.08;
-    SNDERR = '';
+    const p = plan(r, RUN.mode === 'loop' && V.lwhat === 'tumor');
+    const evs = [];
+    p.steps.forEach(s => { if (s.m != null) evs.push([s.t, s.m, s.i === r.mark, false]); });
+    /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
+    p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
+      answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) evs.push([s.t + ansAt(k), m, false, true]); }); });
+    SNDERR = ''; let t0 = LEAD;
     try {
-      p.steps.forEach(s => { if (s.m != null) tone(t0 + s.t, s.m, s.i === r.mark); });
-      /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
-      p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
-        answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) tone(t0 + s.t + ansAt(k), m, false, true); }); });
+      if (FILE) playFile(evs, p.end + Math.max(0.15, BETWEEN_S) + 0.4);
+      else { t0 = AC.currentTime + LEAD; evs.forEach(e => tone(t0 + e[0], e[1], e[2], e[3])); }
     } catch (e) { SNDERR = String(e && e.message || e); }
-    Object.assign(RUN, {r, p, t0, cur: null, at: RUN.at || Date.now()}); VIS.last = r;
+    Object.assign(RUN, {r, p, t0, cur: null, at: RUN.at || Date.now(), pat: Date.now()}); VIS.last = r;
     if (RUN.timer) clearInterval(RUN.timer);
     RUN.timer = setInterval(tick, 40);
     mark(); paint(); follow();
   }
   function tick() {
     if (!RUN) return;
-    const el = AC.currentTime - RUN.t0, st = RUN.p.steps;
+    if (!FILE && V.snd !== 'file' && !RUN.ok && AC) {   /* is Web Audio really making sound? */
+      const lv = level(), age = Date.now() - RUN.at;
+      if (RUN.ct0 == null) RUN.ct0 = AC.currentTime;
+      if (lv != null && lv > 0.001 && AC.currentTime - RUN.ct0 > 0.05) RUN.ok = true;
+      else if (age > 300 && AC.state !== 'running') { toFile('the browser did not start Web Audio'); return; }
+      else if (age > 500 && AC.currentTime - RUN.ct0 < 0.05) { toFile('the Web Audio clock is not moving'); return; }
+      else if (age > 1200 && lv != null) { toFile('Web Audio stayed silent'); return; }
+    }
+    const el = clock() - RUN.t0, st = RUN.p.steps;
     let cur = null; for (const s of st) { if (s.t <= el) cur = s; else break; }
     if (cur && el > cur.t + (cur.m == null ? STOP_S : NOTE_S)) cur = Object.assign({}, cur, {done: true});
     RUN.cur = cur; paint(); soundLine(); hooks.forEach(fn => { try { fn(RUN, el); } catch (e) {} });
@@ -184,7 +245,7 @@
   VNOTE.all = 'All four views at once. ' + VNOTE.voices.split('.')[0] + '.';
   function vstate() {
     if (RUN && RUN.r && RUN.p) {
-      const el = AC.currentTime - RUN.t0; let cur = null;
+      const el = clock() - RUN.t0; let cur = null;
       for (const s of RUN.p.steps) { if (s.t <= el) cur = s; else break; }
       return {r: RUN.r, el, steps: RUN.p.steps, end: RUN.p.end, cur, live: true};
     }
@@ -622,7 +683,8 @@
       '<div class="pm-bar pm-ctl"><button class="pm-b big" data-act="all" title="Plays every gene in the list, in the order shown, and starts again at the top until you press Stop">▶ Play all</button>' +
         '<button class="pm-b" data-act="loop" title="Repeats one gene until you press Stop. Press ▶ on another row, or a point in the cloud, to loop that one instead" aria-pressed="false">🔁 Loop gene</button>' +
         '<select class="pm-sel" data-act="lwhat" aria-label="What the loop plays"><option value="both">normal then tumor</option><option value="tumor">tumor only</option></select>' +
-        '<button class="pm-b stop" data-act="stop">■ Stop</button><span class="pm-sep"></span>' +
+        '<button class="pm-b stop" data-act="stop">■ Stop</button>' +
+        '<button class="pm-b" data-act="snd" title="How the notes are played: Web Audio (made live in the page) or an audio file made from the same notes. If you hear nothing, try the other one; this browser remembers the choice"></button><span class="pm-sep"></span>' +
         '<label class="pm-muted pm-tempo" title="Speed of the notes; a change starts with the next piece">Tempo <input type="range" min="0.5" max="2" step="0.25" data-act="tempo" aria-label="Tempo"><b></b></label></div>' +
       '<div class="pm-bar"><span class="pm-muted">Show</span>' +
         [['all', 'All'], ['changed', 'Protein changed'], ['tracked', P.tracked_label || 'Tracked'], ['flag', '⚑ Flagged']].map(([k, l]) =>
@@ -641,6 +703,12 @@
     root.querySelector('[data-act=all]').onclick = () => { LOOP = false; start(shown().filter(hasMusic), 'all'); };
     root.querySelector('[data-act=stop]').onclick = () => { LOOP = false; stopAll(); };
     root.querySelector('[data-act=loop]').onclick = () => setLoop(!LOOP);
+    root.querySelector('[data-act=snd]').onclick = () => {
+      V.snd = fileNow() ? 'web' : 'file'; AUTOFILE = ''; save();
+      const again = RUN && RUN.rows, m = RUN && RUN.mode, i = RUN ? RUN.idx : 0;
+      if (again) start(again.slice(i).concat(again.slice(0, i)), m);   /* the piece playing now, again, the new way */
+      sndBtn(); };
+    sndBtn(root);
     const lw = root.querySelector('[data-act=lwhat]'); lw.value = V.lwhat === 'tumor' ? 'tumor' : 'both';
     lw.onchange = () => { V.lwhat = lw.value; save(); };
     const tp = root.querySelector('[data-act=tempo]'), tpl = tp.nextElementSibling;
@@ -711,6 +779,12 @@
       start([r]); });
     mark();
   }
+  const fileNow = () => V.snd === 'file' || !!AUTOFILE;
+  function sndBtn(root) {
+    root = root || ROOT; const b = root && root.querySelector('[data-act=snd]'); if (!b) return;
+    const file = fileNow();
+    b.textContent = 'Sound: ' + (file ? 'audio file' : 'Web Audio'); b.classList.toggle('on', file);
+  }
   function mark() {
     if (!ROOT) return;
     const k = RUN && RUN.r ? RUN.r.k : -1;
@@ -737,15 +811,24 @@
   function soundLine() {
     if (!ROOT || !RUN) return;
     const el = ROOT.querySelector('.pm-snd'); if (!el) return;
+    let html;
+    if (FILE) {
+      const a = AUD, moving = a && !a.paused && a.currentTime > 0;
+      const why = AUTOFILE && V.snd !== 'file' ? ' (switched by itself: ' + esc(AUTOFILE) + ')' : '';
+      if (SNDERR) html = '<span class="pm-snd-bad">Sound error: ' + esc(SNDERR) + '</span>';
+      else if (!moving && Date.now() - RUN.pat > 900) html = '<span class="pm-snd-bad">🔇 The browser has not started the audio file. Press ▶ again.</span>';
+      else html = '🔊 <b>audio file</b>' + why + (moving ? ' · playing ' + a.currentTime.toFixed(1) + ' s · not hearing it? check the volume, the output (headphones, Bluetooth) and that the tab isn\'t muted' : '');
+      if (el._h !== html) { el._h = html; el.innerHTML = html; }
+      return;
+    }
     const st = AC ? AC.state : 'none', lv = level();
     if (lv != null) { LVL = Math.max(lv, LVL * 0.85); if (lv > 0.01) HEARD = Date.now(); }
-    let html;
     if (SNDERR) html = '<span class="pm-snd-bad">Sound error: ' + esc(SNDERR) + '</span>';
     else if (st !== 'running' && Date.now() - RUN.at > 700)
       html = '<span class="pm-snd-bad">🔇 The browser has not started the sound (' + esc(st) + '). Press ▶ again.</span>';
     else if (lv == null) html = '';
-    else html = '🔊 <span class="pm-meter"><i style="width:' + Math.min(100, Math.round(LVL * 220)) + '%"></i></span> ' +
-      (Date.now() - HEARD < 1500 ? 'sound is playing · not hearing it? check the volume, the output (headphones, Bluetooth) and that the tab isn\'t muted' : '');
+    else html = '🔊 <b>Web Audio</b> <span class="pm-meter"><i style="width:' + Math.min(100, Math.round(LVL * 220)) + '%"></i></span> ' +
+      (Date.now() - HEARD < 1500 ? 'sound is playing · not hearing it? try <b>Sound: audio file</b>, and check the volume, the output and that the tab isn\'t muted' : '');
     if (el._h !== html) { el._h = html; el.innerHTML = html; }
   }
   function paint() {
@@ -798,7 +881,7 @@
     const only = onlyBtn('Show only ' + NAME + ' (deselect the others)', () => onlyLab('id:' + SID, [SID], NAME), soloLab && soloLab.key === 'id:' + SID);
     d.append(cb, nm, only, cnt); d.onclick = () => { cb.checked = !cb.checked; setLabSel([SID], cb.checked); }; SEC.append(d);
   };
-  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx, ac: () => AC, level};
+  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx, ac: () => AC, level, aud: () => AUD, file: () => FILE, renderWav};
   const saved = store.get('selected', []);
   if (saved.includes(SID) && !sel.includes(SID)) sel = saved.filter(id => BYID[id] || MRD.isId(id));
   updateBar(); list(); render();

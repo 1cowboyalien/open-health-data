@@ -23,7 +23,7 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: false, o2: 'norm', copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   const BODIES = new Map();
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -56,7 +56,8 @@
 .cellsim .det ul{margin:0;padding-left:18px}
 .cellsim .src,.cellsim .cnote{font-size:11px;color:var(--muted);word-break:break-word}
 .cellsim .cnote{margin:8px 0 0}
-.cellsim .radonly{display:none}.cellsim.rad .radonly{display:block}.cellsim.rad .cards.radonly{display:grid}`; document.head.appendChild(s); }
+.cellsim .radonly{display:none}.cellsim.rad .radonly{display:block}.cellsim.rad .cards.radonly{display:grid}
+.cellsim button.radbtn{display:none}.cellsim.rad button.radbtn{display:inline-block}`; document.head.appendChild(s); }
 
   /* ---- the cell's parts: made once, the same for every mount (fixed random seed) ---- */
   let sd = 11; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
@@ -179,6 +180,8 @@
     'The four stages run at very different speeds: energy deposited in a millionth of a billionth of a second, water split within a trillionth, radicals done reacting within billionths, repair over hours. They look simultaneous here because photons keep arriving all through a session, so while one electron is still ionising, an earlier one\'s radicals are already reacting and earlier breaks are already being repaired.',
     'On the energy map: a whole session leaves less energy in the cell than the cell burns by itself in a few seconds, and warms it by thousandths of a degree. Radiation works by where the energy lands, not by how much there is. What it does switch on is the repair crew (turn on the DNA repair group to see it light up).'];
   const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated.';
+  const CUKEY = 'Close-up key. The box is 24 nanometres of this cell beside one stretch of DNA, drawn at true relative scale, which the big picture cannot do: there a radical\'s whole walk would be under one pixel. Measured, and drawn to scale here: DNA is 2 nm across, a hydroxyl radical covers about 6 nm before something consumes it (the dashed line), and its distance grows as the square root of time. White pop: a water molecule splitting. Green dot: the radical from it. Radicals born above the dashed line fade out without arriving, which is the usual ending. Those born below it reach the strand, and the white flash is the moment one pulls a hydrogen off the sugar backbone. Then oxygen decides: pink means the damage is locked in, teal means a sulfur-carrying molecule handed the hydrogen back and the lesion is undone. The share that sticks (about three quarters with normal oxygen, about a quarter with low) stands for the measured oxygen effect of roughly threefold; it is a drawn proportion, not a measurement of these molecules. Which radicals start where, when each appears, and the speed of all of it: simulated.';
+  const CUNOTE = 'The close-up (🔬 Close-up, with radiation on) is the same chain at the scale it happens on. A cell is about 15 micrometres across and a radical travels about 6 nanometres, so the whole of what the close-up shows would be about a thousandth of the width of the cell in the main picture. The "Oxygen: normal / low" button switches the ending: with oxygen most of the damage is locked in, without it most is handed back. That is why a tumor starved of oxygen is roughly three times harder to kill with radiation, and why oxygen in a tumor is something radiation doctors care about. Whether any part of her tumor is short of oxygen is not something the records on hand measure.';
   const RC = (C.rad && C.rad.courses) || [];
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
@@ -193,8 +196,9 @@
     stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null;
-    const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); };
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
+    const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
+    const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (cuFit) cuFit(); };
     const L = k => !!st.layers[k] && !!LY[k];
 
     /* short row: always shown */
@@ -202,10 +206,13 @@
     bar0.appendChild(play);
     const cpBtns = (C.copies.presets || []).map(p => { const b = el('button', '', p.label); b.onclick = () => setCopies(p.n); bar0.appendChild(b); return [p, b]; });
     const radTog = el('button', '', '☢ Radiation'); if (RC.length) bar0.appendChild(radTog);
+    const cuTog = el('button', 'radbtn', '🔬 Close-up'), o2Tog = el('button', 'radbtn', '');
+    if (RC.length) { bar0.append(cuTog, o2Tog); }
     bar0.appendChild(el('span', 'sp'));
     const exp = el('button', '', ''); bar0.appendChild(exp);
     root.appendChild(bar0);
     if (RC.length) root.appendChild(el('p', 'cnote radonly nfKeep', RADKEY));
+    const cuKey = el('p', 'cnote radonly nfKeep', CUKEY); if (RC.length) root.appendChild(cuKey);
     const setOpen = o => { st.open = o; save(); root.classList.toggle('open', o); exp.textContent = o ? 'Fewer settings ▴' : 'Expand settings ▾'; exp.setAttribute('aria-expanded', o); };
     exp.onclick = () => setOpen(!st.open);
 
@@ -252,7 +259,7 @@
     };
     const showDetail = () => {
       if (focus >= 0) { const s = STAGES[focus], d = C.stages[focus] || {}; fill((focus + 1) + '. ' + s[0], s[1], 'What happens (general biology)', d.e, 'In the data', d.s); return; }
-      if (R) { fill(R.name, RADG, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
+      if (R) { fill(R.name, st.closeup ? RADG.concat(CUNOTE) : RADG, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
       const o = C.overview || {}; fill(o.h || 'In the data', '', '', o.items, 'Pick a step or a gene group to see what the records show for it', o.s);
     };
     const showLayer = k => fill(LY[k].t, LAYG[k], 'What these do (general biology)', LY[k].e, 'In the data', LY[k].s);
@@ -272,6 +279,16 @@
       showDetail();
     };
     radTog.onclick = () => setRad(R ? 'none' : (st.radLast || (C.rad && C.rad.start) || RC[0].k));
+    const markCu = () => {
+      const room = CUROOM(), on = st.closeup && room;
+      cuTog.classList.toggle('on', on); cuTog.style.display = room ? '' : 'none';   // no room on a phone or a short panel
+      o2Tog.textContent = st.o2 === 'low' ? 'Oxygen: low' : 'Oxygen: normal'; o2Tog.classList.toggle('on', st.o2 === 'low');
+      o2Tog.style.display = on ? '' : 'none'; cuKey.style.display = on ? '' : 'none';
+    };
+    cuFit = markCu;
+    cuTog.onclick = () => { st.closeup = !st.closeup; save(); markCu(); showDetail(); };
+    o2Tog.onclick = () => { st.o2 = st.o2 === 'low' ? 'norm' : 'low'; save(); markCu(); };
+    markCu();
     const setPlay = p => { playing = p; play.textContent = p ? 'Pause' : 'Play'; };
     play.onclick = () => { if (playing) setPlay(false); else { if (tl >= 1) tl = 0; setPlay(true); } };
     tls.oninput = () => { tl = tls.value / 100; setPlay(false); };
@@ -294,6 +311,57 @@
 
     const proj = p => { const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit); const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, f = 3.2 / (3.2 - z), s = Math.min(H * 0.4, W * 0.36) * zoom; return [W * 0.46 + x * f * s, H * 0.5 - y * f * s, f * zoom * Math.min(1, H / 560 + 0.25)]; };
     const dot = (p, r, col, a) => { const q = proj(p); ctx.fillStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + a + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.4, r * q[2]), 0, 6.283); ctx.fill(); };
+    /* The close-up: a box of CNM nanometres of this cell beside the DNA, drawn at true relative scale
+       (the main picture cannot be: a radical's whole walk there is under a pixel). Flat, not projected.
+       Measured: the DNA is 2 nm across, a radical gets about 6 nm, and distance grows as the square root
+       of time. Drawing: where each one starts, and which of them arrive. */
+    const CNM = 24, CLIFE = 2.6, CREACH = 6;
+    const cRad = []; for (let i = 0; i < 26; i++) cRad.push({x: rnd(), y: rnd() * 11, tf: rnd(), ang: (rnd() - 0.5) * 1.5, sd: rnd()});
+    const cWat = []; for (let i = 0; i < 70; i++) cWat.push({x: rnd(), y: rnd() * 12});
+    const ctext = (t, x, y, col, sz) => { ctx.font = (sz || 10) + 'px -apple-system,system-ui,sans-serif'; ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    function drawCloseup() {
+      if (!CUROOM()) return;
+      const BW = Math.min(306, W * 0.44), BH = Math.min(164, H * 0.54), x0 = W - BW - 140, y0 = H - BH - 12;
+      const s = BW / CNM, yD = y0 + BH - 34, half = s;                 // s px per nm; DNA 2 nm across
+      ctx.save();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(2,4,8,0.88)'; ctx.fillRect(x0, y0, BW, BH);
+      ctx.strokeStyle = 'rgba(150,245,70,0.3)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, BW - 1, BH - 1);
+      ctx.beginPath(); ctx.rect(x0, y0, BW, BH); ctx.clip();
+      ctext('Close-up · ' + CNM + ' nm of the cell, true scale', x0 + 7, y0 + 13, 'rgba(190,210,235,0.85)');
+      for (const w of cWat) ctx.fillRect(x0 + w.x * BW, yD - w.y * s, 1, 1);   // the water it is all happening in
+      ctx.fillStyle = 'rgba(120,150,190,0.5)'; for (const w of cWat) { ctx.beginPath(); ctx.arc(x0 + w.x * BW, yD - w.y * s, 0.9, 0, 6.283); ctx.fill(); }
+      const shellY = yD - half - CREACH * s;                            // as far as a radical gets
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(150,245,70,0.45)';
+      ctx.beginPath(); ctx.moveTo(x0, shellY); ctx.lineTo(x0 + BW, shellY); ctx.stroke(); ctx.setLineDash([]);
+      ctext(CREACH + ' nm · as far as a radical gets', x0 + 7, shellY - 4, 'rgba(150,245,70,0.8)', 9);
+      ctx.fillStyle = 'rgba(150,170,205,0.95)';                         // the DNA, 2 nm across
+      ctx.fillRect(x0, yD - half, BW, 2); ctx.fillRect(x0, yD + half - 2, BW, 2);
+      ctx.strokeStyle = 'rgba(120,140,180,0.7)';
+      for (let k = 0; k * 10 < BW; k++) { const x = x0 + k * 10 + 4; ctx.beginPath(); ctx.moveTo(x, yD - half); ctx.lineTo(x, yD + half); ctx.stroke(); }
+      ctext('DNA · 2 nm across', x0 + 7, yD - half - 4, 'rgba(165,185,215,0.85)', 9);
+      for (const m of cRad) {                                           // one radical's short life, over and over
+        const ph = ((rt / CLIFE) + m.tf) % 1, d = CREACH * Math.sqrt(ph);
+        const gets = m.y <= CREACH, pa = gets ? (m.y / CREACH) * (m.y / CREACH) : 2;
+        const bx = x0 + m.x * BW, by = yD - half - m.y * s;
+        if (ph < 0.08) { const u = ph / 0.08; ctx.fillStyle = 'rgba(235,250,255,' + (0.9 * (1 - u)) + ')'; ctx.beginPath(); ctx.arc(bx, by, 1 + 3 * (1 - u), 0, 6.283); ctx.fill(); continue; }
+        if (ph < pa) { const q = Math.min(d, m.y); ctx.fillStyle = 'rgba(150,245,70,0.95)'; ctx.beginPath(); ctx.arc(bx + Math.sin(m.ang) * q * s * 0.3, by + q * s, 1.9, 0, 6.283); ctx.fill(); continue; }
+        if (!gets) { const f = (1 - ph) * (1 - ph); ctx.fillStyle = 'rgba(150,245,70,' + (0.85 * f) + ')'; ctx.beginPath(); ctx.arc(bx + Math.sin(m.ang) * d * s, by - Math.cos(m.ang) * d * s * 0.35, 1.7, 0, 6.283); ctx.fill(); continue; }
+        const fixed = m.sd < (st.o2 === 'low' ? 0.25 : 0.75), since = ph - pa;   // oxygen decides whether it sticks
+        if (since < 0.06) { ctx.fillStyle = 'rgba(255,255,255,' + (0.9 * (1 - since / 0.06)) + ')'; ctx.beginPath(); ctx.arc(bx, yD - half, 2 + 4 * (1 - since / 0.06), 0, 6.283); ctx.fill(); }
+        const a = fixed ? 1 : Math.max(0, 1 - (since - 0.06) / 0.1);
+        if (a <= 0) continue;
+        ctx.fillStyle = fixed ? 'rgba(255,70,125,' + (0.95 * a) + ')' : 'rgba(70,215,200,' + (0.9 * a) + ')';
+        ctx.beginPath(); ctx.arc(bx, yD, 2.2, 0, 6.283); ctx.fill();
+      }
+      const sbw = 5 * s;                                                 // scale bar
+      ctx.strokeStyle = 'rgba(190,210,235,0.75)'; ctx.beginPath();
+      ctx.moveTo(x0 + BW - sbw - 10, y0 + 22); ctx.lineTo(x0 + BW - 10, y0 + 22); ctx.stroke();
+      ctext('5 nm', x0 + BW - sbw - 10, y0 + 34, 'rgba(190,210,235,0.75)', 9);
+      ctext(st.o2 === 'low' ? 'Low oxygen · most damage is handed back' : 'Normal oxygen · most damage is locked in',
+        x0 + 7, y0 + BH - 5, st.o2 === 'low' ? 'rgba(70,215,200,0.9)' : 'rgba(255,120,160,0.9)', 9);
+      ctx.restore();
+    }
     const hot = (p, hh, r, a) => { a *= dimF; if (a <= 0.01) return; const c = ramp(hh); dot(p, r * 2.7, c, a * 0.16); dot(p, r, c, a * 0.85); };
     const line = (a, b, col, al) => { const p = proj(a), q = proj(b); ctx.strokeStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + al + ')'; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); };
     const vis = s => { let v = Math.max(0, Math.min(1, tl * 8.2 - s)); if (st.mode === 'out' && s > 4) v = 0; if (st.mode === 'in' && s < 4) v = 0; if (focus >= 0 && focus !== s) v *= 0.12; return v; };
@@ -440,6 +508,7 @@
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       ctx.fillText('more energy', W - 10, by - 12); ctx.fillText('less', W - 10, by + bh + 12); ctx.fillText('relative scale, simulated', W - 10, by + bh + 27);
       if (drug !== 'none') { ctx.fillStyle = 'rgb(60,215,200)'; ctx.fillRect(W - 100, by + bh + 38, 9, 9); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText('= the drug', W - 10, by + bh + 43); }
+      if (R && st.closeup) drawCloseup();   // last, so nothing is drawn over it
     }
     body.appendChild(root);
     body._cellStop = () => { dead = true; };

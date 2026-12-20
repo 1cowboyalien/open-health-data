@@ -76,6 +76,9 @@ Usage:
   for showing the slide photos to someone. It has no tools, no chat and no key, and nothing can be changed on it. It is
   the same page as / with the rest hidden (not removed), so it is exactly as open as the viewer itself: whoever can
   reach / can reach this, and the other way round. It keeps its own view settings, apart from the viewer's.
+- Protein music page: GET /protein-music is local/protein_music/protein-music.html, a self-contained page with only the
+  protein music (made by genomics/protein_music/standalone/build_standalone.py, outside this repo: no names, dates or
+  links into the viewer). Nothing else from that folder is served. 404 until the file is there.
 There is no login: anyone who can reach the address can view, and switch the page to Edit.
 Use --lan only on a private home network, and stop the server (Ctrl+C) when you're done.
 Python standard library only.
@@ -169,6 +172,9 @@ PREVIEWS = {
     "story": ("Tell your story", "Photos, memories and the records from that time."),
 }
 SLIDES_JS = os.path.join(HERE, "slides_view.js")
+# The protein music page: one self-contained file (made outside this repo), served as it is; the only file of its folder.
+MUSIC_AT = "/protein-music"
+MUSIC_PAGE = os.path.join(LOCAL, "protein_music", "protein-music.html")
 SLIDES_SHIM = ("(function(){try{var u=new URL(location.href);if(u.searchParams.get('phone')==null){u.searchParams.set('phone','0');"
                "history.replaceState(history.state,'',u.pathname+u.search+u.hash)}}catch(e){}"
                "try{var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem,"
@@ -527,6 +533,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.slides_page()
         if path == SLIDES_AT + "/slides_view.js":
             return self.send(200, open(SLIDES_JS, "rb").read(), "text/javascript; charset=utf-8")
+        if path in (MUSIC_AT, MUSIC_AT + "/"):   # the protein music on its own (a self-contained page, no other records)
+            if not os.path.isfile(MUSIC_PAGE):
+                return self.send(404, {"error": "not found"})
+            return self.send(200, open(MUSIC_PAGE, "rb").read(), "text/html; charset=utf-8",
+                             headers=(("X-Robots-Tag", "noindex, nofollow"),))
         if path in ("/review", "/review/"):   # the review page's first address
             return self.review_moved()
         if path.startswith("/media/"):   # Media panel: videos, sound and preview pictures in local/media/{web,poster}/ only

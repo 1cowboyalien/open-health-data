@@ -37,7 +37,7 @@ NOW_SECS = 300            # "watching now" = the page reported or asked for some
 NAME_KEY = re.compile(r"^(b:[A-Za-z0-9_\-]{6,10}|ip:[0-9A-Fa-f:.]{3,45})$")
 NAME_LOCK = threading.Lock()
 PAGE_NAMES = {"/pathology-slides": "slides", "/pathology-review": "review", "/story": "story",
-              "/consent": "consent", "/ask/api/chat": "Ask"}
+              "/consent": "consent", "/ask/api/chat": "Ask", "/protein-music": "music"}
 
 
 def norm_path(p):
@@ -387,7 +387,7 @@ class Usage:
             w["req"] += r["req"]
             w["bytes"] += r["bytes"]
         for r in db.execute("""SELECT DISTINCT vid, ip, path FROM hits WHERE t >= ? AND status = 200
-                AND path IN ('/pathology-slides', '/pathology-review', '/story', '/consent', '/ask/api/chat')""",
+                AND path IN ('/pathology-slides', '/pathology-review', '/story', '/consent', '/ask/api/chat', '/protein-music')""",
                             (since,)):
             w = who.get(r["vid"] or "ip:" + r["ip"])
             if w:

@@ -51,6 +51,8 @@
       '.pm-seq{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;letter-spacing:0;white-space:nowrap;line-height:1.55}' +
       '.pm-seq span{display:inline-block;width:1.05em;text-align:center;border-radius:3px}' +
       '.pm-seq .chg{background:rgba(255,140,0,.28);color:var(--ink);font-weight:700}' +
+      '.pm-seq .dna{outline:1px dashed #2fb38a;outline-offset:-1px;background:rgba(63,208,160,.16);color:var(--ink)}' +
+      '.pm-sil{font-size:10px;line-height:1.3;color:#2a9d78;border:1px dashed #2fb38a;border-radius:7px;padding:1px 6px;margin-top:3px;white-space:normal;max-width:15em;cursor:help}.pm-sil span{display:block;color:var(--ink2);font-family:ui-monospace,Menlo,monospace}' +
       '.pm-seq .gone{color:var(--muted);opacity:.45}.pm-seq .cur{background:var(--ink);color:var(--bg)}' +
       '.pm-seq .lab{width:auto;padding-right:6px;color:var(--muted);font-family:inherit;font-size:10.5px;min-width:4.3em;text-align:left}' +
       '.pm-big .pm-seq{font-size:17px}' +
@@ -75,7 +77,7 @@
     document.head.append(st); }
 
   /* ---------- sound ---------- */
-  let AC = null, WAVE = null, OUT = null, METER = null, SNDERR = '', LIVE = [], RUN = null;   // RUN = {rows:[...], idx, phases, t0, timer}
+  let AC = null, WAVE = null, WAVED = null, OUT = null, METER = null, SNDERR = '', LIVE = [], RUN = null;   // RUN = {rows:[...], idx, phases, t0, timer}
   /* Called inside the tap. iPhone: Web Audio obeys the ring/silent switch unless the page says it plays media
      (audioSession 'playback', iOS 17+); after another app or a call takes the sound the context is 'interrupted',
      not 'suspended', and only a resume inside a tap brings it back; a one-sample silent buffer unlocks older iPhones. */
@@ -85,6 +87,7 @@
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       AC = new C();
       WAVE = AC.createPeriodicWave(new Float32Array([0, 0, 0]), new Float32Array([0, 1, 0.3]));
+      WAVED = AC.createPeriodicWave(new Float32Array([0, 0, 0, 0]), new Float32Array([0, 1, 0, 0.25]));
       /* every note goes through OUT; METER listens to it, so the page can show whether sound is being made */
       OUT = AC.createGain(); OUT.connect(AC.destination);
       try { METER = AC.createAnalyser(); METER.fftSize = 1024; OUT.connect(METER); } catch (e) { METER = null; } }
@@ -92,13 +95,22 @@
     try { const b = AC.createBufferSource(); b.buffer = AC.createBuffer(1, 1, AC.sampleRate); b.connect(OUT); b.start(0); } catch (e) {}
     return AC;
   }
-  function tone(at, midi, loud, soft) {
-    const f = 440 * Math.pow(2, (midi - 69) / 12), o = AC.createOscillator(), g = AC.createGain();
-    if (soft) o.type = 'sine'; else o.setPeriodicWave(WAVE); o.frequency.value = f;
-    const a = soft ? 0.11 : loud ? 0.42 : 0.2;
-    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(a, at + 0.008);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, a * 0.05), at + NOTE_S);
-    o.connect(g); g.connect(OUT); o.start(at); o.stop(at + NOTE_S + 0.02); LIVE.push(o);
+  /* the DNA layer: under each amino acid, its three mRNA letters as three quick soft notes, one fixed low note per
+     base (E2 G2 A2 B2, a pentatonic cluster); in the tumor pass the changed base is a little louder, so a silent
+     change, which leaves the melody alone, is heard only here */
+  const DNA_BASE = {A: 40, C: 43, G: 45, U: 47};
+  /* kind: false = melody, true = soft answering note, 'd' = DNA layer, 'D' = DNA layer, changed base */
+  function voice(kind, loud) {
+    if (kind === 'd' || kind === 'D') return {w: 'dna', a: kind === 'D' ? 0.2 : 0.075, dur: NOTE_S / 3 * 0.95, att: 0.005};
+    if (kind) return {w: 'sine', a: 0.11, dur: NOTE_S, att: 0.008};
+    return {w: 'mel', a: loud ? 0.42 : 0.2, dur: NOTE_S, att: 0.008};
+  }
+  function tone(at, midi, loud, kind) {
+    const f = 440 * Math.pow(2, (midi - 69) / 12), o = AC.createOscillator(), g = AC.createGain(), v = voice(kind, loud);
+    if (v.w === 'sine') o.type = 'sine'; else o.setPeriodicWave(v.w === 'dna' ? WAVED : WAVE); o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(v.a, at + v.att);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0001, v.a * 0.05), at + v.dur);
+    o.connect(g); g.connect(OUT); o.start(at); o.stop(at + v.dur + 0.02); LIVE.push(o);
   }
   /* ---------- audio-file mode ----------
      The same notes rendered here to a WAV and played by a plain <audio> element: for browsers where Web Audio is
@@ -106,7 +118,8 @@
      or switched to by itself when Web Audio does not start within 0.3 s or makes no sound within 1.2 s. */
   const LEAD = 0.08, SR = 22050;
   let FILE = false, AUTOFILE = '', AUD = null, AURL = null;
-  const NORM = (() => { let m = 0; for (let i = 0; i < 2000; i++) { const x = i / 2000 * 2 * Math.PI; m = Math.max(m, Math.abs(Math.sin(x) + 0.3 * Math.sin(2 * x))); } return 1 / m; })();
+  const peakOf = fn => { let m = 0; for (let i = 0; i < 2000; i++) m = Math.max(m, Math.abs(fn(i / 2000 * 2 * Math.PI))); return 1 / m; };
+  const NORM = peakOf(x => Math.sin(x) + 0.3 * Math.sin(2 * x)), NORMD = peakOf(x => Math.sin(x) + 0.25 * Math.sin(3 * x));
   function aud() { if (!AUD) { AUD = new Audio(); AUD.preload = 'auto'; AUD.setAttribute('playsinline', ''); } return AUD; }
   function wavUrl(x) {
     const n = x.length, b = new ArrayBuffer(44 + 2 * n), v = new DataView(b), w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
@@ -117,14 +130,16 @@
   }
   /* evs = [[t, midi, loud, soft]] (t from the piece's start); the envelope copies tone() */
   function renderWav(evs, dur) {
-    const out = new Float32Array(Math.ceil((LEAD + dur) * SR)), len = Math.round((NOTE_S + 0.02) * SR), fade = Math.round(0.004 * SR);
-    evs.forEach(([t, midi, loud, soft]) => {
-      const f = 440 * Math.pow(2, (midi - 69) / 12), a = soft ? 0.11 : loud ? 0.42 : 0.2, s0 = Math.round((LEAD + t) * SR), dw = 2 * Math.PI * f / SR;
+    const out = new Float32Array(Math.ceil((LEAD + dur) * SR)), fade = Math.round(0.004 * SR);
+    evs.forEach(([t, midi, loud, kind]) => {
+      const v = voice(kind, loud), a = v.a, D = v.dur, len = Math.round((D + 0.02) * SR);
+      const f = 440 * Math.pow(2, (midi - 69) / 12), s0 = Math.round((LEAD + t) * SR), dw = 2 * Math.PI * f / SR;
       for (let k = 0; k < len && s0 + k < out.length; k++) {
         const tt = k / SR;
-        let env = tt < 0.008 ? 0.0001 + (a - 0.0001) * tt / 0.008 : tt < NOTE_S ? a * Math.pow(0.05, (tt - 0.008) / Math.max(1e-3, NOTE_S - 0.008)) : a * 0.05;
+        let env = tt < v.att ? 0.0001 + (a - 0.0001) * tt / v.att : tt < D ? a * Math.pow(0.05, (tt - v.att) / Math.max(1e-3, D - v.att)) : a * 0.05;
         if (k > len - fade) env *= (len - k) / fade;
-        const ph = dw * k; out[s0 + k] += env * (soft ? Math.sin(ph) : (Math.sin(ph) + 0.3 * Math.sin(2 * ph)) * NORM);
+        const ph = dw * k;
+        out[s0 + k] += env * (v.w === 'sine' ? Math.sin(ph) : v.w === 'dna' ? (Math.sin(ph) + 0.25 * Math.sin(3 * ph)) * NORMD : (Math.sin(ph) + 0.3 * Math.sin(2 * ph)) * NORM);
       }
     });
     return out;
@@ -193,6 +208,10 @@
     /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
     p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
       answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) evs.push([s.t + ansAt(k), m, false, true]); }); });
+    if (dnaOn() && r.mn) p.steps.forEach(s => {   /* the DNA layer: the codon's three bases under each amino acid */
+      const seq = s.ph === 'n' ? r.mn : r.mt;
+      for (let j = 0; j < 3; j++) { const q = 3 * s.i + j, b = seq && seq[q]; if (!(b in DNA_BASE)) continue;
+        evs.push([s.t + j * NOTE_S / 3, DNA_BASE[b], false, s.ph === 't' && q === r.mc ? 'D' : 'd']); } });
     SNDERR = ''; let t0 = LEAD;
     try {
       if (FILE) playFile(evs, p.end + Math.max(0.15, BETWEEN_S) + 0.4);
@@ -312,10 +331,13 @@
       for (let i = 0; i < seq.length; i++) {
         const cx = R.x + lab + 8 + (i + Math.floor(i / 4) + 0.5) * cw, a = seq[i];
         if (i >= k) { x.shadowBlur = 0; x.fillStyle = 'rgba(255,255,255,.07)'; x.fillText(a === '*' ? '■' : a, cx, y); if (a === '*') break; continue; }
-        const chg = ph === 't' && (i >= r.normal.length || a !== r.normal[i] || (r.effect === 'silent' && i === r.mark));
+        const sil = r.effect === 'silent' && i === r.mark && ph === 't';
+        const chg = !sil && ph === 't' && (i >= r.normal.length || a !== r.normal[i]);
         const now = s.live && s.cur && s.cur.ph === ph && s.cur.i === i && !(s.el > s.cur.t + NOTE_S);
         if (a === '*') { glow(x, '#ff4d4d', 10); x.fillStyle = '#ff6b6b'; x.fillText('■', cx, y); stopped = true; break; }
+        if (sil) { x.save(); x.shadowBlur = 0; x.font = '600 8px system-ui,sans-serif'; x.fillStyle = '#5fe0b8'; x.fillText('DNA', cx, y + fs * 0.62); x.restore(); }
         if (now) { glow(x, '#fff', 18); x.fillStyle = '#fff'; x.fillText(a, cx, y); glow(x, '#fff', 0); }
+        else if (sil) { glow(x, '#3fd0a0', 12); x.fillStyle = '#6fe8c2'; x.fillText(a, cx, y); }
         else if (chg) { glow(x, '#ff8c1a', 12); x.fillStyle = '#ffa040'; x.fillText(a, cx, y); }
         else { glow(x, 'rgba(255,210,140,.5)', 4); x.fillStyle = '#f1d6a0'; x.fillText(a, cx, y); }
       }
@@ -324,8 +346,10 @@
     });
     if (s.live && s.cur && !s.cur.done) { const seq = s.cur.ph === 'n' ? r.normal : r.tumor, a = seq[s.cur.i];
       x.shadowBlur = 0; x.textAlign = 'center'; x.fillStyle = 'rgba(255,255,255,.7)'; x.font = '11px system-ui,sans-serif';
-      x.fillText(a === '*' ? 'stop: the protein ends here' : ((P.aa && P.aa[a]) || a) + '  →  ' + noteName(s.cur.m), R.x + R.w / 2, R.y + R.h - 10); }
+      const cod = codonAt(r, s.cur.ph, s.cur.i);
+      x.fillText((a === '*' ? 'stop: the protein ends here' : ((P.aa && P.aa[a]) || a) + '  →  ' + noteName(s.cur.m)) + (cod ? '   ·   mRNA ' + cod : ''), R.x + R.w / 2, R.y + R.h - 10); }
   }
+  const codonAt = (r, ph, i) => { const m = ph === 'n' ? r.mn : r.mt; return m && i != null && i >= 0 ? m.slice(3 * i, 3 * i + 3) : ''; };
   function vVoices(x, R, s) {
     const r = s.r; title(x, R, s, phaseWord(s));
     const top = R.y + 36, bot = R.y + R.h - 12, laneH = (bot - top) / 4;
@@ -437,7 +461,7 @@
     /* labels: the title, then what the shape is */
     title(x, R, s, null);
     const one = r.effect === 'missense' || r.effect === 'silent';
-    const lab = D.real ? 'AlphaFold predicted shape (normal protein); the ' + (one ? 'single letter ' : '') + 'change is marked'
+    const lab = D.real ? 'AlphaFold predicted shape (normal protein); the ' + (r.effect === 'silent' ? 'place of the DNA change (same amino acid) is marked' : (one ? 'single letter ' : '') + 'change is marked')
                        : 'A drawing, not the real shape: no AlphaFold model matches this protein here';
     x.font = '10.5px system-ui,sans-serif'; x.fillStyle = D.real ? 'rgba(190,225,255,.75)' : 'rgba(255,255,255,.5)'; x.textAlign = 'left';
     const lines = wrapText(x, lab + (s.live ? '' : ' · press ▶ to play'), R.w - 20).slice(0, 2);
@@ -657,14 +681,25 @@
   function seqHtml(r, ph, cur) {
     const s = ph === 'n' ? r.normal : r.tumor, o = r.normal, notes = ph === 'n' ? r.nn : r.nt; let h = '', ended = false;
     for (let i = 0; i < s.length; i++) {
-      const a = s[i], chg = ph === 't' && (i >= o.length || a !== o[i]) || (ph === 't' && r.effect === 'silent' && i === r.mark);
-      const cls = [chg ? 'chg' : '', cur === i ? 'cur' : ''].filter(Boolean).join(' ');
+      const a = s[i], sil = r.effect === 'silent' && i === r.mark, chg = !sil && ph === 't' && (i >= o.length || a !== o[i]);
+      const cls = [chg ? 'chg' : '', sil ? 'dna' : '', cur === i ? 'cur' : ''].filter(Boolean).join(' ');
       const nm = (P.aa && P.aa[a]) || a;
-      h += '<span' + (cls ? ' class="' + cls + '"' : '') + ' title="' + esc(nm + ' · ' + noteName(notes[i])) + '">' + esc(a) + '</span>';
+      const tip = nm + ' · ' + noteName(notes[i]) + (sil ? ' · the DNA changed here (' + silentWhy(r) + '): same amino acid' : '');
+      h += '<span' + (cls ? ' class="' + cls + '"' : '') + ' title="' + esc(tip) + '">' + esc(a) + '</span>';
       if (a === '*') { ended = true; break; }
     }
     if (ended && ph === 't') for (let i = s.length; i < o.length; i++) h += '<span class="gone" title="no protein after the stop">·</span>';
     return h;
+  }
+  /* silent: the DNA letter changed but the codon still makes the same amino acid */
+  const aaShort = a => ((P.aa && P.aa[a]) || a || '').split(' ')[0];
+  function silentWhy(r) {
+    const c = (r.dna || '').split('>'), a = r.normal && r.mark != null ? r.normal[r.mark] : '';
+    return c.length === 2 ? c[0] + ' → ' + c[1] + ', both ' + aaShort(a) : '';
+  }
+  function silentTag(r) {
+    if (r.effect !== 'silent') return '';
+    return '<div class="pm-sil" title="The DNA changed (' + esc(silentWhy(r)) + '), but both codons make the same amino acid, so the protein and the melody stay the same. Turn on the DNA layer to hear the changed letter.">silent: DNA changed, protein didn\'t<span>' + esc(silentWhy(r)) + '</span></div>';
   }
   function chips(r) {
     let h = '';
@@ -684,6 +719,7 @@
         '<button class="pm-b" data-act="loop" title="Repeats one gene until you press Stop. Press ▶ on another row, or a point in the cloud, to loop that one instead" aria-pressed="false">🔁 Loop gene</button>' +
         '<select class="pm-sel" data-act="lwhat" aria-label="What the loop plays"><option value="both">normal then tumor</option><option value="tumor">tumor only</option></select>' +
         '<button class="pm-b stop" data-act="stop">■ Stop</button>' +
+        '<button class="pm-b" data-act="dna" title="A soft second voice under the melody: each amino acid\'s three mRNA letters (A, C, G, U), one low note per letter. A silent change sounds different only here. Starts with the next piece; this browser remembers the choice"></button>' +
         '<button class="pm-b" data-act="snd" title="How the notes are played: Web Audio (made live in the page) or an audio file made from the same notes. If you hear nothing, try the other one; this browser remembers the choice"></button><span class="pm-sep"></span>' +
         '<label class="pm-muted pm-tempo" title="Speed of the notes; a change starts with the next piece">Tempo <input type="range" min="0.5" max="2" step="0.25" data-act="tempo" aria-label="Tempo"><b></b></label></div>' +
       '<div class="pm-bar"><span class="pm-muted">Show</span>' +
@@ -709,6 +745,8 @@
       if (again) start(again.slice(i).concat(again.slice(0, i)), m);   /* the piece playing now, again, the new way */
       sndBtn(); };
     sndBtn(root);
+    root.querySelector('[data-act=dna]').onclick = () => { V.dna = !dnaOn(); save(); dnaBtn(); };
+    dnaBtn(root);
     const lw = root.querySelector('[data-act=lwhat]'); lw.value = V.lwhat === 'tumor' ? 'tumor' : 'both';
     lw.onchange = () => { V.lwhat = lw.value; save(); };
     const tp = root.querySelector('[data-act=tempo]'), tpl = tp.nextElementSibling;
@@ -766,7 +804,7 @@
         '<td><button class="pm-play" data-k="' + r.k + '" ' + (m ? 'title="Play normal, then tumor"' : 'disabled title="No music: the protein letters do not change"') + ' aria-label="Play ' + esc(r.gene) + '">▶</button></td>' +
         '<td class="g"><b>' + esc(r.gene) + '</b>' + chips(r) + '</td>' +
         '<td>' + (r.pct == null ? '' : r.pct.toFixed(1) + '%<span class="pm-pct" style="width:' + Math.round(40 * r.pct / maxp) + 'px"></span>') + '</td>' +
-        '<td class="pm-eff">' + esc(r.effect) + '</td>' +
+        '<td class="pm-eff">' + esc(r.effect) + silentTag(r) + '</td>' +
         '<td class="cod">' + esc(r.dna || '') + '</td><td class="cod">' + esc(r.rna || '') + '</td>' +
         '<td>' + esc((r.change || '—').replace(/ \(.*\)$/, '')) + (/\(/.test(r.change || '') ? '<div class="pm-muted" style="font-size:10.5px">' + esc(r.change.replace(/^.*\((.*)\)$/, '$1')) + '</div>' : '') + '</td>' +
         '<td class="pm-hide-n">' + (r.len ? r.len + ' aa' : '') + '</td>' +
@@ -780,6 +818,11 @@
     mark();
   }
   const fileNow = () => V.snd === 'file' || !!AUTOFILE;
+  const dnaOn = () => V.dna !== false;
+  function dnaBtn(root) {
+    root = root || ROOT; const b = root && root.querySelector('[data-act=dna]'); if (!b) return;
+    b.textContent = 'DNA layer: ' + (dnaOn() ? 'on' : 'off'); b.classList.toggle('on', dnaOn()); b.setAttribute('aria-pressed', dnaOn() ? 'true' : 'false');
+  }
   function sndBtn(root) {
     root = root || ROOT; const b = root && root.querySelector('[data-act=snd]'); if (!b) return;
     const file = fileNow();
@@ -831,6 +874,10 @@
       (Date.now() - HEARD < 1500 ? 'sound is playing · not hearing it? try <b>Sound: audio file</b>, and check the volume, the output and that the tab isn\'t muted' : '');
     if (el._h !== html) { el._h = html; el.innerHTML = html; }
   }
+  function codonHtml(r, ph, i) {
+    const c = codonAt(r, ph, i); if (!c) return '';
+    return ' · mRNA <b class="pm-cod">' + c.split('').map((b, j) => ph === 't' && 3 * i + j === r.mc ? '<u>' + b + '</u>' : b).join('') + '</b>';
+  }
   function paint() {
     if (!ROOT) return;
     const box = ROOT.querySelector('.pm-now'); if (!box) return;
@@ -845,7 +892,7 @@
     const head = RUN.mode === 'all' ? (RUN.idx + 1) + ' of ' + RUN.rows.length + (RUN.lap ? ' (round ' + (RUN.lap + 1) + ')' : '') + ' · plays on until Stop · '
       : RUN.mode === 'loop' ? '🔁 looping' + (V.lwhat === 'tumor' ? ' tumor only' : '') + (RUN.lap ? ' · ' + (RUN.lap + 1) + '×' : '') + ' · ' : '';
     box.innerHTML = '<div class="pm-nh">' + head + 'Now playing <b>' + esc(r.gene) + '</b> ' + esc((r.change || '').replace(/ \(.*\)$/, '')) +
-      ' · <b>' + (ph === 'n' ? 'normal' : 'tumor') + '</b>' + (i >= 0 ? ' · ' + esc(nm) + ' → ' + noteName((ph === 'n' ? r.nn : r.nt)[i]) : '') + '</div>' +
+      ' · <b>' + (ph === 'n' ? 'normal' : 'tumor') + '</b>' + (i >= 0 ? ' · ' + esc(nm) + ' → ' + noteName((ph === 'n' ? r.nn : r.nt)[i]) + codonHtml(r, ph, i) : '') + '</div>' +
       '<div class="pm-seq"><span class="lab">normal</span>' + seqHtml(r, 'n', ph === 'n' ? i : -1) + '</div>' +
       '<div class="pm-seq"><span class="lab">tumor</span>' + seqHtml(r, 't', ph === 't' ? i : -1) + '</div>';
   }

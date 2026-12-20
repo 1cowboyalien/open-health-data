@@ -1567,6 +1567,12 @@ dnajs = ""
 if os.path.exists(dna_json):
     dnajs = ("const DNA_DATA=" + open(dna_json).read().strip().replace("</", "<\\/") + ";\n"
              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dna_view.js")).read())
+# Protein music (its own Library section, after DNA; protein_music_view.js): only if local/protein_music/protein_music.json exists.
+# Made outside this repo (each tumor mutation's codons, amino-acid change and note numbers for normal vs tumor); sound is made in the page.
+pmus_json = os.path.join(os.path.dirname(out), "protein_music", "protein_music.json")
+if os.path.exists(pmus_json):
+    dnajs += ("\nconst PMUSIC_DATA=" + open(pmus_json).read().strip().replace("</", "<\\/") + ";\n"
+              + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "protein_music_view.js")).read())
 # Costs (Library → Costs): only if local/costs/costs.json exists. It is made outside this repo by ../costs/viewer_export.py
 # (every billable line since diagnosis priced from the hospitals' public price files, with how sure each price is); drawn by cost_view.js.
 cost_json = os.path.join(os.path.dirname(out), "costs", "costs.json")
@@ -1625,6 +1631,7 @@ print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {so
       + ("; pathology: local/pathology/pathology.json" if pathjs else "")
       + ("; photos: local/photos/photos_view.json" if photojs else "")
       + ("; dna: local/dna/dna.json" if dnajs else "")
+      + ("; protein music: local/protein_music/protein_music.json" if os.path.exists(pmus_json) else "")
       + ("; decisions: local/decisions/decisions.json" if decjs else "")
       + ("; drug test: local/drugtest/drugtest.json" if drugjs else "")
       + ("; media: local/media/media.json" if mediajs else "")

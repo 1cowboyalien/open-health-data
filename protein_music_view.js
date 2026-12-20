@@ -74,10 +74,17 @@
 
   /* ---------- sound ---------- */
   let AC = null, WAVE = null, LIVE = [], RUN = null;   // RUN = {rows:[...], idx, phases, t0, timer}
+  /* Called inside the tap. iPhone: Web Audio obeys the ring/silent switch unless the page says it plays media
+     (audioSession 'playback', iOS 17+); after another app or a call takes the sound the context is 'interrupted',
+     not 'suspended', and only a resume inside a tap brings it back; a one-sample silent buffer unlocks older iPhones. */
   function ctx() {
-    if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; AC = new C();
+    if (AC && AC.state === 'closed') AC = null;
+    if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      AC = new C();
       WAVE = AC.createPeriodicWave(new Float32Array([0, 0, 0]), new Float32Array([0, 1, 0.3])); }
-    if (AC.state === 'suspended') AC.resume();
+    if (AC.state !== 'running') { try { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+    try { const b = AC.createBufferSource(); b.buffer = AC.createBuffer(1, 1, AC.sampleRate); b.connect(AC.destination); b.start(0); } catch (e) {}
     return AC;
   }
   function tone(at, midi, loud, soft) {

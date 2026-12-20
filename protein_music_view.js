@@ -12,7 +12,11 @@
    Playback: Play all goes through the genes in the order shown and starts again at the top until Stop; Loop repeats
    one gene (normal then tumor, or tumor only) until Stop, and a click on another row or cloud point loops that one;
    a Tempo slider sets the speed of the next piece. The cloud picture is 3D (plain canvas projection, no library):
-   it turns by itself, drag turns it, pinch or ctrl + scroll zooms, and it turns to face the gene now playing. */
+   it turns by itself, drag turns it, pinch or ctrl + scroll zooms, and it turns to face the gene now playing.
+   The chain picture is 3D too: where the data has a predicted shape (row.af, AlphaFold DB model of the normal protein)
+   it draws that backbone around the change, with the contacts that answer the changed note; otherwise a drawn thread,
+   labelled as a drawing. Optional data: af_note (picture note), af_credit (licence line under the table),
+   rows[].af = {acc, ver, w0, ca, pl, ct, full?, f0?} (see chainData). */
 (() => {
   const SID = 'pmus:all', mine = id => id === SID, P = PMUSIC_DATA, NAME = P.section || 'Protein music';
   const ROWS = (P.rows || []).map((r, i) => Object.assign({k: i}, r));
@@ -76,10 +80,10 @@
     if (AC.state === 'suspended') AC.resume();
     return AC;
   }
-  function tone(at, midi, loud) {
+  function tone(at, midi, loud, soft) {
     const f = 440 * Math.pow(2, (midi - 69) / 12), o = AC.createOscillator(), g = AC.createGain();
-    o.setPeriodicWave(WAVE); o.frequency.value = f;
-    const a = loud ? 0.42 : 0.2;
+    if (soft) o.type = 'sine'; else o.setPeriodicWave(WAVE); o.frequency.value = f;
+    const a = soft ? 0.11 : loud ? 0.42 : 0.2;
     g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(a, at + 0.008);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0001, a * 0.05), at + NOTE_S);
     o.connect(g); g.connect(AC.destination); o.start(at); o.stop(at + NOTE_S + 0.02); LIVE.push(o);
@@ -123,6 +127,9 @@
     applyTempo();
     const p = plan(r, RUN.mode === 'loop' && V.lwhat === 'tumor'), t0 = AC.currentTime + 0.08;
     p.steps.forEach(s => { if (s.m != null) tone(t0 + s.t, s.m, s.i === r.mark); });
+    /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
+    p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
+      answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) tone(t0 + s.t + ansAt(k), m, false, true); }); });
     Object.assign(RUN, {r, p, t0, cur: null}); VIS.last = r;
     if (RUN.timer) clearInterval(RUN.timer);
     RUN.timer = setInterval(tick, 40);
@@ -156,7 +163,7 @@
   const VNOTE = {
     letters: 'The amino-acid letters typed out as they play, in groups of four. The lit letter is the note sounding now; orange letters differ from the normal protein.',
     voices: 'Four voices: the note map has four ranges of five amino acids each, from oily (low, red) to charged (high, blue). Each dot is a note; each voice joins its own notes. The dashed line is the pause between normal and tumor.',
-    chain: 'The 25 amino acids as a glowing thread. Each one bends the thread by its note, so a changed letter bends the rest of the thread differently. A drawing, not the real 3-D shape of the protein.',
+    chain: (P.af_note ? P.af_note + ' ' : '') + 'Proteins with no matching model show a drawn thread instead: each amino acid bends it by its note, so a changed letter bends the rest differently; that one is a drawing, not the real shape. The chain turns by itself; drag to turn it, pinch or ctrl + scroll to zoom.',
     cloud: 'Every playable mutation as two points in 3D: blue = the normal piece, red = the tumor piece, a faint line joins the pair, and purple means the two are in the same place (the tune barely changes; cut-short proteins move far). The three directions are measured on the 25-note window: across = average note (lower = oilier amino acids), up = how far the tune jumps from one note to the next, depth = spread (how wide a range of notes it uses). It turns by itself and turns to face the gene playing; drag to turn it, pinch or ctrl + scroll to zoom, click a point to play it.',
     all: ''};
   VNOTE.all = 'All four views at once. ' + VNOTE.voices.split('.')[0] + '.';
@@ -172,7 +179,7 @@
   function canvas() {
     const c = ROOT && ROOT.querySelector('.pm-cv'); if (!c || !c.isConnected) return null;
     const narrow = c.parentNode.clientWidth < 620, all = VIS.view === 'all';
-    const hh = all ? (narrow ? 4 * 190 : 2 * 220 + 8) : VIS.view === 'cloud' ? (narrow ? 340 : 400) : (narrow ? 210 : 260);
+    const hh = all ? (narrow ? 4 * 190 : 2 * 220 + 8) : VIS.view === 'cloud' || VIS.view === 'chain' ? (narrow ? 340 : 400) : (narrow ? 210 : 260);
     if (c.style.height !== hh + 'px') c.style.height = hh + 'px';
     const w = c.clientWidth, h = hh, d = window.devicePixelRatio || 1;
     if (!w) return null;
@@ -285,43 +292,162 @@
     if (s.live) { x.shadowBlur = 0; const gr = x.createLinearGradient(cx - 30, 0, cx + 30, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
       x.fillStyle = gr; x.fillRect(cx - 30, top - 6, 60, bot - top + 6); }
   }
-  function thread(notes) {
-    const p = []; let hx = 0, hy = 0, hd = -0.4;
-    for (let i = 0; i < notes.length; i++) { const m = notes[i]; if (m == null) break; p.push([hx, hy]); hd += ((m - 70) / 23) * 1.15 + 0.6 * Math.sin(i * 1.7); hx += Math.cos(hd); hy += Math.sin(hd); }
+  /* ---------- the chain in 3D ----------
+     With a real shape (row.af, from the AlphaFold DB model of the NORMAL protein, checked against the normal letters
+     around the change): the backbone thread (one point per amino acid, the C-alpha atom) 30 amino acids either side
+     of the change, the whole protein faintly behind it when it is small, AlphaFold's confidence as brightness, and the
+     contacts (amino acids far away along the chain but close in space to the changed one), which light up and answer
+     with soft notes when the changed note sounds. Without one: a drawn thread bent by the notes, labelled a drawing.
+     row.af = {acc, ver, w0 (residue number of the first point), ca: [x,y,z,...] in 0.1 A, pl: [pLDDT],
+               ct: [[residue, letter, x, y, z (0.1 A), distance A, pLDDT]], full?: [x,y,z,...] in 1 A, f0?} */
+  const CHN = new Map();
+  function thread3(notes) {
+    const p = []; let hx = 0, hy = 0, hz = 0, hd = -0.4;
+    for (let i = 0; i < notes.length; i++) { const m = notes[i]; if (m == null) break; p.push([hx, hy, hz]);
+      hd += ((m - 70) / 23) * 1.15 + 0.6 * Math.sin(i * 1.7); const pt = 0.85 * Math.sin(i * 0.9 + (m - 70) / 12);
+      hx += Math.cos(hd) * Math.cos(pt); hy += Math.sin(pt); hz += Math.sin(hd) * Math.cos(pt); }
     return p;
   }
-  function smooth(x, pts) {
-    if (pts.length < 2) return; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length - 1; i++) { const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2; x.quadraticCurveTo(pts[i][0], pts[i][1], mx, my); }
-    x.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); x.stroke();
+  function chainData(r) {
+    if (CHN.has(r)) return CHN.get(r);
+    let D;
+    const fit = (ref, lists) => {   /* centre on ref's middle, scale so ref fits in a ball of radius 1 */
+      const c = [0, 1, 2].map(k => ref.reduce((a, p) => a + p[k], 0) / Math.max(1, ref.length));
+      const rad = Math.max(1e-6, ...ref.map(p => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2])));
+      return lists.map(L => L.map(p => [(p[0] - c[0]) / rad, (p[1] - c[1]) / rad, (p[2] - c[2]) / rad]));
+    };
+    const a = r.af;
+    if (a && a.ca && a.ca.length >= 6) {
+      const tri = (v, s) => { const o = []; for (let i = 0; i + 2 < v.length; i += 3) o.push([v[i] * s, v[i + 1] * s, v[i + 2] * s]); return o; };
+      const pts = tri(a.ca, 0.1), ct = (a.ct || []).map(c => [c[2] * 0.1, c[3] * 0.1, c[4] * 0.1]), full = a.full ? tri(a.full, 1) : [];
+      const [P0, C0, F0] = fit(pts, [pts, ct, full]);
+      const s0 = r.pos - r.mark;   /* residue number of the first played letter */
+      D = {real: true, pts: P0, full: F0, pl: a.pl || [], w0: a.w0, s0, mi: r.pos - a.w0,
+           ct: (a.ct || []).map((c, k) => ({n: c[0], a: c[1], p: C0[k], d: c[5], pl: c[6]}))};
+    } else {
+      const A = thread3(r.nn), B = thread3(r.nt), [PA, PB] = fit(A.concat(B).length ? A : B, [A, B]);
+      D = {real: false, pts: PA, tpts: PB, mi: r.mark, ct: []};
+    }
+    CHN.set(r, D); return D;
+  }
+  /* which point of the chain the letter at step i of phase ph is (-1 = none: past a stop, or new letters) */
+  function chainIdx(r, D, ph, i) {
+    if (!D.real) return i;
+    if (ph === 't' && i > r.mark) {
+      if (r.effect === 'frameshift' || r.effect === 'stop gained') return -1;
+      if (r.effect === 'in-frame deletion') i += 1;
+    }
+    const k = D.s0 + i - D.w0; return k >= 0 && k < D.pts.length ? k : -1;
+  }
+  const CAMC = {yaw: 0.4, pitch: 0.25, zoom: 1, held: 0};
+  function projC(cam, R, v, top, scale) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const x1 = v[0] * cy + v[2] * sy, z1 = -v[0] * sy + v[2] * cy;
+    const y2 = v[1] * cp - z1 * sp, z2 = v[1] * sp + z1 * cp;
+    const f = Math.min(R.w, R.h - top - 18) * scale * cam.zoom, k = f / (4 - Math.max(-3, Math.min(3, z2)));
+    return [R.x + R.w / 2 + x1 * k, R.y + top + (R.h - top) / 2 - y2 * k, z2, k / (f / 4)];
+  }
+  /* the answering notes: the closest contacts (up to 3), each a short while after the changed note */
+  const ANS_N = 3, ansAt = k => NOTE_S * (0.55 + 0.4 * k);
+  function answers(r) { return r.af && r.af.ct && r.mark != null ? r.af.ct.slice(0, ANS_N) : []; }
+  function wrapText(x, t, w) {
+    const out = []; let line = '';
+    t.split(' ').forEach(wd => { const s = line ? line + ' ' + wd : wd; if (x.measureText(s).width > w && line) { out.push(line); line = wd; } else line = s; });
+    if (line) out.push(line); return out;
   }
   function vChain(x, R, s) {
-    const r = s.r; title(x, R, s, phaseWord(s));
-    const A = thread(r.nn), B = thread(r.nt), all = A.concat(B); if (!all.length) return;
-    const xs = all.map(p => p[0]), ys = all.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const pad = 22, sc = Math.min((R.w - 2 * pad) / Math.max(1, x1 - x0), (R.h - 2 * pad - 24) / Math.max(1, y1 - y0));
-    const ox = R.x + R.w / 2 - (x0 + x1) / 2 * sc, oy = R.y + 24 + (R.h - 24) / 2 - (y0 + y1) / 2 * sc;
-    const P2 = q => q.map(p => [ox + p[0] * sc, oy + p[1] * sc]), a = P2(A), b = P2(B);
-    const ph = s.live && s.cur ? s.cur.ph : null;
-    x.lineCap = 'round';
-    x.lineWidth = ph === 't' ? 1.2 : 2.2; x.strokeStyle = ph === 't' ? 'rgba(127,212,255,.25)' : '#7fd4ff'; glow(x, '#7fd4ff', ph === 't' ? 0 : 14); smooth(x, a);
-    if (ph !== 'n') {
-      const m = Math.min(r.mark == null ? b.length : r.mark, b.length - 1);
-      x.lineWidth = 2.2; x.strokeStyle = '#bfe8ff'; glow(x, '#7fd4ff', 14); smooth(x, b.slice(0, m + 1));
-      if (m + 1 < b.length) { x.strokeStyle = r.effect === 'frameshift' ? '#ff6fb0' : '#ffb35c'; glow(x, x.strokeStyle, 14); smooth(x, b.slice(m)); }
+    const r = s.r, D = chainData(r), small = R.w < 420;
+    const ph = s.live && s.cur ? s.cur.ph : null, cut = r.effect === 'frameshift' || r.effect === 'stop gained';
+    /* labels: the title, then what the shape is */
+    title(x, R, s, null);
+    const one = r.effect === 'missense' || r.effect === 'silent';
+    const lab = D.real ? 'AlphaFold predicted shape (normal protein); the ' + (one ? 'single letter ' : '') + 'change is marked'
+                       : 'A drawing, not the real shape: no AlphaFold model matches this protein here';
+    x.font = '10.5px system-ui,sans-serif'; x.fillStyle = D.real ? 'rgba(190,225,255,.75)' : 'rgba(255,255,255,.5)'; x.textAlign = 'left';
+    const lines = wrapText(x, lab + (s.live ? '' : ' · press ▶ to play'), R.w - 20).slice(0, 2);
+    lines.forEach((l, i) => x.fillText(l, R.x + 10, R.y + 30 + 12 * i));
+    const top = 30 + 12 * lines.length;
+    const PJ = q => projC(CAMC, R, q, top, 1.75);
+    const pp = D.pts.map(PJ), tp = D.real ? null : D.tpts.map(PJ);
+    const plA = i => { const v = D.pl && D.pl[i]; return v == null ? 1 : v < 50 ? 0.32 : v < 70 ? 0.62 : 1; };
+    const fade = z => 0.4 + 0.6 * Math.max(0, Math.min(1, (z + 1.3) / 2.6));
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    /* the whole protein, faint, behind */
+    if (D.real && D.full.length > 1) {
+      const fp = D.full.map(PJ); x.shadowBlur = 0; x.lineWidth = 1;
+      for (let i = 1; i < fp.length; i++) { x.strokeStyle = 'rgba(140,170,230,' + (0.16 * fade((fp[i][2] + fp[i - 1][2]) / 2)).toFixed(3) + ')';
+        x.beginPath(); x.moveTo(fp[i - 1][0], fp[i - 1][1]); x.lineTo(fp[i][0], fp[i][1]); x.stroke(); }
     }
-    const beads = ph === 'n' ? a : b, seq = ph === 'n' ? r.normal : r.tumor;
-    beads.forEach((p, i) => { const chg = ph !== 'n' && (i >= r.normal.length || seq[i] !== r.normal[i]);
-      x.shadowBlur = chg ? 12 : 0; x.shadowColor = '#ff8c1a'; x.fillStyle = chg ? '#ff9a2e' : 'rgba(220,240,255,.75)';
-      x.beginPath(); x.arc(p[0], p[1], chg ? 4.5 : 2, 0, 7); x.fill(); });
-    if (r.mark != null && b[r.mark]) { const p = b[r.mark], t = Date.now() / 300;
-      glow(x, '#ff8c1a', 24); x.strokeStyle = 'rgba(255,150,40,' + (0.55 + 0.35 * Math.sin(t)) + ')'; x.lineWidth = 2; x.beginPath(); x.arc(p[0], p[1], 9 + 2 * Math.sin(t), 0, 7); x.stroke(); }
-    if (s.live && s.cur && s.cur.m != null) {
-      const q = s.cur.ph === 'n' ? a : b, i = s.cur.i, f = Math.max(0, Math.min(1, (s.el - s.cur.t) / NOTE_S));
-      const p0 = q[i], p1 = q[i + 1] || q[i];
-      if (p0) { const X = p0[0] + (p1[0] - p0[0]) * f, Y = p0[1] + (p1[1] - p0[1]) * f; glow(x, '#fff', 26); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 5.5, 0, 7); x.fill(); }
+    /* the window: a smooth thread (Catmull-Rom through the points), drawn far parts first, glow + core */
+    const playedK = i => { const k0 = chainIdx(r, D, 'n', 0); return D.real ? (i >= k0 && i < k0 + r.normal.length) : true; };
+    const segs = [], pts3 = D.pts, SUB = 4;
+    const cr = (p0, p1, p2, p3, t) => p1.map((_, k) => 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t * t * t));
+    const drawThread = (pts, colOf) => {
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+        let prev = PJ(p1);
+        for (let j = 1; j <= SUB; j++) { const q = PJ(cr(p0, p1, p2, p3, j / SUB)); segs.push([prev, q, colOf(i), (prev[2] + q[2]) / 2]); prev = q; }
+      }
+    };
+    const mi = D.mi, tumorNow = ph === 't';
+    drawThread(pts3, i => {
+      const after = tumorNow && cut && D.real && i >= mi;
+      const base = after ? [150, 150, 165] : playedK(i) ? [127, 212, 255] : [90, 140, 220];
+      return [base, (after ? 0.35 : playedK(i) ? 1 : 0.55) * (D.real ? Math.min(plA(i), plA(i + 1) || 1) : 1)];
+    });
+    if (!D.real && ph !== 'n' && tp.length > 1) {   /* the drawn tumor thread bends differently after the change */
+      const m = Math.min(r.mark == null ? tp.length : r.mark, tp.length - 1);
+      drawThread(D.tpts.slice(m), () => [r.effect === 'frameshift' ? [255, 111, 176] : [255, 179, 92], 0.9]);
     }
-    if (B.length < A.length && ph !== 'n') { const p = b[b.length - 1]; if (p) { x.shadowBlur = 0; x.fillStyle = '#ff6b6b'; x.font = '10.5px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('■ stops here', p[0] + 8, p[1] + 4); } }
+    segs.sort((u, v) => u[3] - v[3]);
+    x.globalCompositeOperation = 'lighter'; x.shadowBlur = 0;
+    segs.forEach(([a, b, [c, al], z]) => { const f = fade(z) * al, w = small ? 1 : 1.25;
+      x.strokeStyle = 'rgba(' + c + ',' + (0.13 * f).toFixed(3) + ')'; x.lineWidth = 7 * w * a[3]; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke();
+      x.strokeStyle = 'rgba(' + c + ',' + (0.85 * f).toFixed(3) + ')'; x.lineWidth = 1.9 * w * a[3]; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); });
+    x.globalCompositeOperation = 'source-over';
+    /* a bead on every amino acid */
+    pp.forEach((p, i) => { const f = fade(p[2]) * (D.real ? plA(i) : 1) * (playedK(i) ? 1 : 0.6);
+      x.fillStyle = 'rgba(220,240,255,' + (0.7 * f).toFixed(3) + ')'; x.beginPath(); x.arc(p[0], p[1], (playedK(i) ? 1.8 : 1.3) * p[3], 0, 7); x.fill(); });
+    /* contacts: gold beads joined to the changed amino acid; they light up as they answer */
+    const pm = pp[mi], now = s.live && s.cur ? s.el : null, AN = answers(r);
+    let markStep = null; if (s.live && s.cur) markStep = s.steps.find(st => st.ph === s.cur.ph && st.i === r.mark && st.m != null);
+    D.ct.forEach((c, k) => {
+      const q = PJ(c.p); let lit = 0;
+      if (markStep && k < AN.length && now != null) { const t0 = markStep.t + ansAt(k), d = now - t0; if (d >= 0 && d < NOTE_S * 2.2) lit = 1 - d / (NOTE_S * 2.2); }
+      if (markStep && now != null && now >= markStep.t && now < markStep.t + NOTE_S) lit = Math.max(lit, 0.35);
+      if (pm) { x.shadowBlur = 0; x.setLineDash([2, 3]); x.lineWidth = 1 + lit; x.strokeStyle = 'rgba(255,216,74,' + (0.22 + 0.6 * lit).toFixed(3) + ')';
+        x.beginPath(); x.moveTo(pm[0], pm[1]); x.lineTo(q[0], q[1]); x.stroke(); x.setLineDash([]); }
+      glow(x, '#ffd84a', 6 + 22 * lit); x.fillStyle = 'rgba(255,216,74,' + (0.45 + 0.55 * lit).toFixed(3) + ')';
+      x.beginPath(); x.arc(q[0], q[1], (2.6 + 3.5 * lit) * q[3], 0, 7); x.fill();
+      if (lit > 0.4 || (!small && D.ct.length <= 4)) { x.shadowBlur = 0; x.fillStyle = 'rgba(255,230,150,' + (0.55 + 0.45 * lit).toFixed(3) + ')';
+        x.font = '9.5px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText(((PMUSIC_DATA.aa && PMUSIC_DATA.aa[c.a]) || c.a).split(' ')[0] + c.n, q[0] + 6, q[1] - 5); }
+    });
+    /* the changed amino acid: orange, pulsing */
+    if (pm) { const t = Date.now() / 300;
+      glow(x, '#ff8c1a', 18); x.fillStyle = '#ff9a2e'; x.beginPath(); x.arc(pm[0], pm[1], 4.2 * pm[3], 0, 7); x.fill();
+      glow(x, '#ff8c1a', 24); x.strokeStyle = 'rgba(255,150,40,' + (0.55 + 0.35 * Math.sin(t)).toFixed(3) + ')'; x.lineWidth = 2;
+      x.beginPath(); x.arc(pm[0], pm[1], (9 + 2 * Math.sin(t)) * pm[3], 0, 7); x.stroke();
+      x.shadowBlur = 0; x.fillStyle = 'rgba(255,190,120,.95)'; x.font = '600 10px system-ui,sans-serif';
+      const w = tumorNow ? (r.tumor[r.mark] || '') : (r.normal[r.mark] || ''), nm = w === '*' ? 'stop' : ((PMUSIC_DATA.aa && PMUSIC_DATA.aa[w]) || w).split(' ')[0];
+      const l1 = nm + ' ' + r.pos + (tumorNow && r.effect !== 'silent' ? ' (tumor)' : ''),
+            l2 = tumorNow && cut && D.real ? (r.effect === 'stop gained' ? '■ the tumor protein stops here' : 'new letters from here: shape not known') : '';
+      const right = pm[0] + 12 + Math.max(x.measureText(l1).width, x.measureText(l2).width) > R.x + R.w - 6, lx = right ? pm[0] - 12 : pm[0] + 12;
+      x.textAlign = right ? 'right' : 'left'; x.fillText(l1, lx, pm[1] + 4);
+      if (l2) { x.fillStyle = '#ff6b6b'; x.fillText(l2, lx, pm[1] + 17); }
+    }
+    /* the letter sounding now: a white bead gliding along the thread */
+    if (s.live && s.cur && s.cur.m != null && !s.cur.done) {
+      const f = Math.max(0, Math.min(1, (s.el - s.cur.t) / NOTE_S));
+      const pts = !D.real && s.cur.ph === 't' ? tp : pp;
+      const k = chainIdx(r, D, s.cur.ph, s.cur.i), k1 = chainIdx(r, D, s.cur.ph, s.cur.i + 1);
+      const p0 = pts[k], p1 = k1 >= 0 ? pts[k1] || p0 : p0;
+      if (p0) { const X = p0[0] + (p1[0] - p0[0]) * f, Y = p0[1] + (p1[1] - p0[1]) * f; glow(x, '#fff', 26); x.fillStyle = '#fff'; x.beginPath(); x.arc(X, Y, 5.5 * p0[3], 0, 7); x.fill(); }
+    }
+    if (!D.real && tp && tp.length < pp.length && ph !== 'n') { const p = tp[tp.length - 1]; if (p) { x.shadowBlur = 0; x.fillStyle = '#ff6b6b'; x.font = '10.5px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText('■ stops here', p[0] + 8, p[1] + 4); } }
+    /* credit and hint along the bottom */
+    x.shadowBlur = 0; x.font = '9.5px system-ui,sans-serif'; x.fillStyle = 'rgba(255,255,255,.38)'; x.textAlign = 'left';
+    if (D.real) x.fillText('AlphaFold DB ' + (r.af.acc || '') + ' (CC BY 4.0)' + (D.ct.length ? ' · gold = touching in 3D' : ''), R.x + 10, R.y + R.h - 7);
+    if (R.w > 520) { x.textAlign = 'right'; x.fillText('drag to turn · pinch to zoom', R.x + R.w - 8, R.y + R.h - 7); }
   }
   /* the three directions of the cloud, measured on the notes of one 25-letter window (up to a stop):
      average note, average jump between neighbouring notes, spread (standard deviation of the notes) */
@@ -353,7 +479,7 @@
     return [R.x + R.w / 2 + x1 * k, R.y + 26 + (R.h - 26) / 2 - y2 * k, z2, k / (f / 4)];
   }
   function camStep() {
-    if (CAM.ptr.size || Date.now() - CAM.held < 4000) return;
+    if ((CAM.ptr.size && CAM.tgt !== 'chain') || Date.now() - CAM.held < 4000) return;
     const c = RUN && RUN.r && cloudData().find(z => z.r === RUN.r);
     if (c) {   /* turn so the pair now playing faces the viewer */
       const v = [(c.a[0] + c.b[0]) / 2, 0, (c.a[2] + c.b[2]) / 2];
@@ -415,23 +541,30 @@
     if (R.w > 560) x.fillText(RUN && RUN.mode === 'all' ? 'turning to the gene playing' : 'drag to turn · pinch to zoom · tap a point to play', R.x + R.w - 8, R.y + 16);
   }
   function visHit(e, rad) {
+    if (in3d(e) !== 'cloud') return null;
     const c = e.currentTarget, b = c.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
     const R = (VIS.rects || []).find(([v, R]) => v === 'cloud' && mx >= R.x && mx <= R.x + R.w && my >= R.y && my <= R.y + R.h);
     if (!R || !VIS.pts) return null; let best = null, bd = (rad || 12) * (rad || 12);
     VIS.pts.forEach(([px, py, r]) => { const d = (px - mx) * (px - mx) + (py - my) * (py - my); if (d < bd) { bd = d; best = r; } });
     return best;
   }
-  function inCloud(e) {
+  /* which 3D picture (cloud or chain) is under the pointer, or null */
+  function in3d(e) {
     const b = e.currentTarget.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
-    return (VIS.rects || []).some(([v, R]) => v === 'cloud' && mx >= R.x && mx <= R.x + R.w && my >= R.y && my <= R.y + R.h);
+    const h = (VIS.rects || []).find(([v, R]) => (v === 'cloud' || v === 'chain') && mx >= R.x && mx <= R.x + R.w && my >= R.y && my <= R.y + R.h);
+    return h ? h[0] : null;
   }
+  const inCloud = e => !!in3d(e);
+  const camOf = v => v === 'chain' ? CAMC : CAM;
   function cloudOn() {
-    if (!ROOT || !ROOT.isConnected || document.hidden || (VIS.view !== 'cloud' && VIS.view !== 'all')) return false;
+    if (!ROOT || !ROOT.isConnected || document.hidden || !/^(cloud|chain|all)$/.test(VIS.view)) return false;
     const c = ROOT.querySelector('.pm-cv'), b = c && c.getBoundingClientRect();
     return !!b && b.width > 0 && b.bottom > 0 && b.top < (window.innerHeight || document.documentElement.clientHeight || 800);
   }
   /* the cloud keeps turning: a timer (not requestAnimationFrame), drawing only while the picture is on screen */
-  setInterval(() => { if (!cloudOn()) return; camStep(); if (!RUN) visDraw(); }, 40);
+  setInterval(() => { if (!cloudOn()) return; if (VIS.view !== 'chain') camStep();
+    if (VIS.view !== 'cloud' && !(CAM.ptr.size && CAM.tgt === 'chain') && Date.now() - CAMC.held > 4000) CAMC.yaw += 0.006;
+    if (!RUN) visDraw(); }, 40);
   hooks.push(() => visDraw());
 
   /* ---------- the table ---------- */
@@ -488,7 +621,8 @@
         '<th class="nos"></th><th data-s="gene">Gene</th><th data-s="pct" title="Share of the tumor sample reads that carry the change">Tumor reads</th>' +
         '<th data-s="eff">Change</th><th class="nos">DNA codon</th><th class="nos">mRNA codon</th><th class="nos">Amino acid</th><th data-s="len" class="pm-hide-n">Protein</th>' +
         '<th class="nos">Normal / tumor, 25 amino acids around the change</th></tr></thead><tbody></tbody></table></div>' +
-      '<div class="pm-foot pm-x-foot">' + esc(P.source || '') + '</div>';
+      '<div class="pm-foot pm-x-foot">' + esc(P.source || '') + '</div>' +
+      (P.af_credit ? '<div class="pm-foot pm-x-af">' + esc(P.af_credit) + '</div>' : '');
     root.querySelector('[data-act=all]').onclick = () => { LOOP = false; start(shown().filter(hasMusic), 'all'); };
     root.querySelector('[data-act=stop]').onclick = () => { LOOP = false; stopAll(); };
     root.querySelector('[data-act=loop]').onclick = () => setLoop(!LOOP);
@@ -506,23 +640,24 @@
     /* the cloud: drag turns (a finger turns it sideways; an up-down swipe scrolls the page), two fingers or ctrl + scroll
        zoom, a click or tap on a point plays that gene */
     cv.addEventListener('pointerdown', e => {
-      if (!inCloud(e)) return; CAM.ptr.set(e.pointerId, [e.clientX, e.clientY]); CAM.moved = 0; CAM.held = Date.now();
-      if (CAM.ptr.size === 2) { const [p, q] = [...CAM.ptr.values()]; CAM.pinch = {d: Math.hypot(p[0] - q[0], p[1] - q[1]), z: CAM.zoom}; }
+      const v3 = in3d(e); if (!v3) return; if (!CAM.ptr.size) CAM.tgt = v3; const T = camOf(CAM.tgt);
+      CAM.ptr.set(e.pointerId, [e.clientX, e.clientY]); CAM.moved = 0; T.held = Date.now();
+      if (CAM.ptr.size === 2) { const [p, q] = [...CAM.ptr.values()]; CAM.pinch = {d: Math.hypot(p[0] - q[0], p[1] - q[1]), z: T.zoom}; }
       if (e.pointerType !== 'touch') { try { cv.setPointerCapture(e.pointerId); } catch (er) {} } });
     cv.addEventListener('pointermove', e => {
       const prev = CAM.ptr.get(e.pointerId);
       if (prev) {
-        const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; CAM.ptr.set(e.pointerId, [e.clientX, e.clientY]);
-        CAM.moved += Math.abs(dx) + Math.abs(dy); CAM.held = Date.now();
-        if (CAM.ptr.size >= 2 && CAM.pinch) { const [p, q] = [...CAM.ptr.values()]; CAM.zoom = clampZ(CAM.pinch.z * Math.hypot(p[0] - q[0], p[1] - q[1]) / Math.max(1, CAM.pinch.d)); }
-        else { CAM.yaw += dx * 0.01; if (e.pointerType !== 'touch') CAM.pitch = Math.max(-1.35, Math.min(1.35, CAM.pitch + dy * 0.01)); }
+        const dx = e.clientX - prev[0], dy = e.clientY - prev[1], T = camOf(CAM.tgt); CAM.ptr.set(e.pointerId, [e.clientX, e.clientY]);
+        CAM.moved += Math.abs(dx) + Math.abs(dy); T.held = Date.now();
+        if (CAM.ptr.size >= 2 && CAM.pinch) { const [p, q] = [...CAM.ptr.values()]; T.zoom = clampZ(CAM.pinch.z * Math.hypot(p[0] - q[0], p[1] - q[1]) / Math.max(1, CAM.pinch.d)); }
+        else { T.yaw += dx * 0.01; if (e.pointerType !== 'touch') T.pitch = Math.max(-1.35, Math.min(1.35, T.pitch + dy * 0.01)); }
         if (CAM.moved > 5) cv.style.cursor = 'grabbing';
         if (!RUN) visDraw(); return; }
       if (e.pointerType !== 'mouse') return;
       const r = visHit(e); cv.style.cursor = r ? 'pointer' : inCloud(e) ? 'grab' : '';
       if (r !== VIS.hov) { VIS.hov = r; if (!RUN) visDraw(); } });
     const up = e => {
-      if (!CAM.ptr.has(e.pointerId)) return; CAM.ptr.delete(e.pointerId); if (CAM.ptr.size < 2) CAM.pinch = null; CAM.held = Date.now();
+      if (!CAM.ptr.has(e.pointerId)) return; CAM.ptr.delete(e.pointerId); if (CAM.ptr.size < 2) CAM.pinch = null; camOf(CAM.tgt).held = Date.now();
       cv.style.cursor = '';
       if (e.type === 'pointerup' && CAM.moved < 6 && !CAM.ptr.size) {
         const r = visHit(e, e.pointerType === 'touch' ? 20 : 12);
@@ -530,8 +665,8 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && VIS.hov && !CAM.ptr.size) { VIS.hov = null; if (!RUN) visDraw(); } });
     cv.addEventListener('wheel', e => {
-      if (!(e.ctrlKey || e.metaKey) || !inCloud(e)) return;   /* a plain scroll scrolls the page */
-      e.preventDefault(); CAM.zoom = clampZ(CAM.zoom * Math.exp(-e.deltaY * 0.01)); CAM.held = Date.now(); if (!RUN) visDraw(); }, {passive: false});
+      const v3 = (e.ctrlKey || e.metaKey) && in3d(e); if (!v3) return;   /* a plain scroll scrolls the page */
+      const T = camOf(v3); e.preventDefault(); T.zoom = clampZ(T.zoom * Math.exp(-e.deltaY * 0.01)); T.held = Date.now(); if (!RUN) visDraw(); }, {passive: false});
     if (window.ResizeObserver) new ResizeObserver(() => { if (!RUN) visDraw(); }).observe(cv);
     ROOT = root; table(); paint(); visBtns(); setTimeout(visDraw, 0);
     return root;
@@ -625,7 +760,7 @@
     const only = onlyBtn('Show only ' + NAME + ' (deselect the others)', () => onlyLab('id:' + SID, [SID], NAME), soloLab && soloLab.key === 'id:' + SID);
     d.append(cb, nm, only, cnt); d.onclick = () => { cb.checked = !cb.checked; setLabSel([SID], cb.checked); }; SEC.append(d);
   };
-  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj};
+  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx};
   const saved = store.get('selected', []);
   if (saved.includes(SID) && !sel.includes(SID)) sel = saved.filter(id => BYID[id] || MRD.isId(id));
   updateBar(); list(); render();

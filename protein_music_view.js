@@ -24,6 +24,8 @@
   const V = Object.assign({sort: 'pct', dir: -1, only: 'all', tempo: 1, lwhat: 'both'}, store.get('pmus.view', {}));
   /* 'All four' is the default picture since 2026-12-20: a saved picture is kept only if it was pressed after that (visPick) */
   if (!V.visPick) delete V.vis;
+  /* the DNA layer is off by default since 2026-12-20: a saved 'on' is kept only if it was pressed after that (dnaPick) */
+  if (!V.dnaPick) delete V.dna;
   const save = () => store.set('pmus.view', V);
   const NOTE0 = P.note_s || 0.22, GAP0 = P.gap_s || 0.8, STOP0 = 0.6, BETWEEN0 = 1.0;
   let NOTE_S = NOTE0, GAP_S = GAP0, STOP_S = STOP0, BETWEEN_S = BETWEEN0;
@@ -70,7 +72,9 @@
       '.pm-sel{font-size:11.5px;padding:1px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}.pm-sel option{color:#000}' +
       '.pm-tempo{display:inline-flex;align-items:center;gap:5px}.pm-tempo input{width:90px;accent-color:#4c9dff}.pm-tempo b{min-width:2.6em;font-weight:600;color:var(--ink)}' +
       '.pm-cv{touch-action:pan-y}' +
-      '.pm-snd{font-size:11px;color:var(--muted);margin:-6px 0 8px;min-height:15px}.pm-snd-bad{color:#d9443a;font-weight:600}' +
+      '.pm-tap{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:9999;background:#ffcf4a;color:#1a1300;border:0;border-radius:999px;padding:10px 18px;font:600 15px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45);cursor:pointer;animation:pmTap 1.6s ease-in-out infinite;max-width:94vw;text-align:center;white-space:nowrap}@media (max-width:760px){.pm-tap{font-size:14px;padding:9px 15px;top:10px}}' +
+      '@keyframes pmTap{50%{transform:translateX(-50%) scale(1.05)}}@media (prefers-reduced-motion:reduce){.pm-tap{animation:none}}' +
+      '.pm-snd{font-size:11px;color:var(--muted);margin:-6px 0 8px;min-height:15px}.pm-snd-bad{color:#d9443a;font-weight:600}.pm-snd-wait{color:#e8b53a;font-weight:600}' +
       '.pm-meter{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);vertical-align:1px;overflow:hidden}.pm-meter i{display:block;height:100%;background:#3fd0a0}' +
       '.pm-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4;max-width:100ch}' +
       '.pm-now{overflow-x:auto}@media (max-width:760px){.pm-seq{font-size:11.5px}.pm-big .pm-seq{font-size:11.5px}.pm-big .pm-seq span{width:.92em}.pm-seq .lab{min-width:3.6em}.pm-t{font-size:11.5px}.pm-hide-n{display:none}}';
@@ -151,7 +155,8 @@
   }
   /* inside a tap, while Web Audio is used: play a moment of silence on the element, so a later switch to it may play */
   function unlockFile() { try { const a = aud(); if (!a.paused) return; a.src = wavUrl(new Float32Array(400)); const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {} }
-  const clock = () => FILE ? (AUD ? AUD.currentTime : 0) : (AC ? AC.currentTime : 0);
+  /* while autoplay waits for a tap (RUN.mute) the pictures run on the page's own clock and no sound is made */
+  const clock = () => RUN && RUN.mute ? performance.now() / 1000 : FILE ? (AUD ? AUD.currentTime : 0) : (AC ? AC.currentTime : 0);
   /* Web Audio did not work: carry on with the audio file from the start of the piece playing now */
   function toFile(why) {
     if (FILE || !RUN) return;
@@ -178,18 +183,64 @@
     LIVE.forEach(o => { try { o.stop(); } catch (e) {} }); LIVE = [];
     if (AUD) try { AUD.pause(); } catch (e) {}
     if (RUN && RUN.timer) clearInterval(RUN.timer);
-    RUN = null; paint(); mark(); if (ROOT) { const sl = ROOT.querySelector('.pm-snd'); if (sl) { sl.innerHTML = ''; sl._h = ''; } } if (typeof visDraw === 'function') visDraw();
+    RUN = null; tapBanner(false); paint(); mark(); if (ROOT) { const sl = ROOT.querySelector('.pm-snd'); if (sl) { sl.innerHTML = ''; sl._h = ''; } } if (typeof visDraw === 'function') visDraw();
   }
   /* mode: 'all' = every gene in the list, round and round until Stop; 'loop' = one gene again and again; 'one' = once */
   let LOOP = false;
   function start(rows, mode) {
-    stopAll(); if (!rows.length) return;
+    stopAll(); disarm(); if (!rows.length) return;
     FILE = V.snd === 'file' || !!AUTOFILE;
     if (!FILE) {
       let c = null; try { c = ctx(); } catch (e) { c = null; }
       if (c) unlockFile(); else { FILE = true; AUTOFILE = 'this browser gives the page no Web Audio'; }
     }
     RUN = {rows, idx: 0, mode: mode || (rows.length > 1 ? 'all' : LOOP ? 'loop' : 'one'), lap: 0}; next(); sndBtn();
+  }
+  /* ---------- autoplay ----------
+     Starts Play all as soon as the page opens. Browsers play no sound before the visitor taps or clicks, so unless
+     the browser already allows it, the pieces run with the pictures moving and no sound (RUN.mute), a banner asks for
+     a tap, and the first tap or click anywhere turns the sound on from the start of the piece playing then. */
+  let TAPEL = null, ARMED = false;
+  const TAP_EVS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+  function tapBanner(on) {
+    if (!on) { if (TAPEL) { TAPEL.remove(); TAPEL = null; } return; }
+    if (TAPEL || !document.body) return;
+    TAPEL = document.createElement('button'); TAPEL.type = 'button'; TAPEL.className = 'pm-tap';
+    TAPEL.textContent = '🔈 Tap anywhere for sound'; document.body.append(TAPEL);
+  }
+  function unmute() {
+    if (!RUN || !RUN.mute) return;
+    RUN.mute = false; tapBanner(false); disarm();
+    FILE = V.snd === 'file' || !!AUTOFILE;
+    if (!FILE && !AC) { FILE = true; AUTOFILE = 'this browser gives the page no Web Audio'; }
+    Object.assign(RUN, {at: Date.now(), ok: false, ct0: null});
+    next(); sndBtn();   /* the piece playing now, again from its start, with sound */
+  }
+  function onTap(e) {
+    if (!RUN || !RUN.mute) { disarm(); return; }
+    if (e.type === 'keydown' && /^(Tab|Shift|Control|Alt|Meta|Escape)$/.test(e.key)) return;
+    /* only a real tap or click lets the page play sound; a scroll or the first half of a touch does not */
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    if (!navigator.userActivation && e.type === 'pointerdown' && e.pointerType !== 'mouse') return;
+    let c = null; try { c = ctx(); } catch (er) { c = null; }
+    unlockFile();
+    const t = e.target && e.target.closest ? e.target : null;
+    if (t && t.closest('[data-act=stop]')) return;   /* the click on Stop will stop it; no sound first */
+    unmute();
+  }
+  function arm() { if (ARMED) return; ARMED = true; TAP_EVS.forEach(n => document.addEventListener(n, onTap, true)); }
+  function disarm() { if (!ARMED) return; ARMED = false; TAP_EVS.forEach(n => document.removeEventListener(n, onTap, true)); }
+  function autoplay(tries) {
+    if (RUN) return;
+    if (!ROOT || !ROOT.isConnected) { if ((tries || 0) < 100) setTimeout(() => autoplay((tries || 0) + 1), 200); return; }
+    const rows = shown().filter(hasMusic); if (!rows.length) return;
+    LOOP = false;
+    let c = null; try { c = ctx(); } catch (e) { c = null; }
+    if (c && c.state === 'running' && V.snd !== 'file') { start(rows, 'all'); return; }   /* sound already allowed */
+    stopAll(); FILE = false;
+    RUN = {rows, idx: 0, mode: 'all', lap: 0, mute: true}; next(); sndBtn();
+    tapBanner(true); arm();
+    if (c) { try { const p = c.resume(); if (p && p.then) p.then(() => { if (RUN && RUN.mute && c.state === 'running' && V.snd !== 'file') unmute(); }, () => {}); } catch (e) {} }
   }
   const selected = () => VIS.last || shown().find(hasMusic) || ROWS.find(hasMusic);
   function setLoop(on) {
@@ -214,7 +265,8 @@
         evs.push([s.t + j * NOTE_S / 3, DNA_BASE[b], false, s.ph === 't' && q === r.mc ? 'D' : 'd']); } });
     SNDERR = ''; let t0 = LEAD;
     try {
-      if (FILE) playFile(evs, p.end + Math.max(0.15, BETWEEN_S) + 0.4);
+      if (RUN.mute) t0 = clock() + LEAD;
+      else if (FILE) playFile(evs, p.end + Math.max(0.15, BETWEEN_S) + 0.4);
       else { t0 = AC.currentTime + LEAD; evs.forEach(e => tone(t0 + e[0], e[1], e[2], e[3])); }
     } catch (e) { SNDERR = String(e && e.message || e); }
     Object.assign(RUN, {r, p, t0, cur: null, at: RUN.at || Date.now(), pat: Date.now()}); VIS.last = r;
@@ -224,7 +276,7 @@
   }
   function tick() {
     if (!RUN) return;
-    if (!FILE && V.snd !== 'file' && !RUN.ok && AC) {   /* is Web Audio really making sound? */
+    if (!RUN.mute && !FILE && V.snd !== 'file' && !RUN.ok && AC) {   /* is Web Audio really making sound? */
       const lv = level(), age = Date.now() - RUN.at;
       if (RUN.ct0 == null) RUN.ct0 = AC.currentTime;
       if (lv != null && lv > 0.001 && AC.currentTime - RUN.ct0 > 0.05) RUN.ok = true;
@@ -745,7 +797,7 @@
       if (again) start(again.slice(i).concat(again.slice(0, i)), m);   /* the piece playing now, again, the new way */
       sndBtn(); };
     sndBtn(root);
-    root.querySelector('[data-act=dna]').onclick = () => { V.dna = !dnaOn(); save(); dnaBtn(); };
+    root.querySelector('[data-act=dna]').onclick = () => { V.dna = !dnaOn(); V.dnaPick = 1; save(); dnaBtn(); };
     dnaBtn(root);
     const lw = root.querySelector('[data-act=lwhat]'); lw.value = V.lwhat === 'tumor' ? 'tumor' : 'both';
     lw.onchange = () => { V.lwhat = lw.value; save(); };
@@ -818,7 +870,7 @@
     mark();
   }
   const fileNow = () => V.snd === 'file' || !!AUTOFILE;
-  const dnaOn = () => V.dna !== false;
+  const dnaOn = () => V.dna === true;
   function dnaBtn(root) {
     root = root || ROOT; const b = root && root.querySelector('[data-act=dna]'); if (!b) return;
     b.textContent = 'DNA layer: ' + (dnaOn() ? 'on' : 'off'); b.classList.toggle('on', dnaOn()); b.setAttribute('aria-pressed', dnaOn() ? 'true' : 'false');
@@ -855,6 +907,8 @@
     if (!ROOT || !RUN) return;
     const el = ROOT.querySelector('.pm-snd'); if (!el) return;
     let html;
+    if (RUN.mute) { html = '<span class="pm-snd-wait">🔈 Playing without sound: the browser waits for a tap or click before it plays sound. Tap anywhere on the page.</span>';
+      if (el._h !== html) { el._h = html; el.innerHTML = html; } return; }
     if (FILE) {
       const a = AUD, moving = a && !a.paused && a.currentTime > 0;
       const why = AUTOFILE && V.snd !== 'file' ? ' (switched by itself: ' + esc(AUTOFILE) + ')' : '';
@@ -928,7 +982,7 @@
     const only = onlyBtn('Show only ' + NAME + ' (deselect the others)', () => onlyLab('id:' + SID, [SID], NAME), soloLab && soloLab.key === 'id:' + SID);
     d.append(cb, nm, only, cnt); d.onclick = () => { cb.checked = !cb.checked; setLabSel([SID], cb.checked); }; SEC.append(d);
   };
-  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx, ac: () => AC, level, aud: () => AUD, file: () => FILE, renderWav};
+  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx, ac: () => AC, level, aud: () => AUD, file: () => FILE, renderWav, autoplay: () => autoplay(0), muted: () => !!(RUN && RUN.mute)};
   const saved = store.get('selected', []);
   if (saved.includes(SID) && !sel.includes(SID)) sel = saved.filter(id => BYID[id] || MRD.isId(id));
   updateBar(); list(); render();
@@ -938,6 +992,7 @@
     if (!/^#protein-?music$/i.test(location.hash) && new URLSearchParams(location.search).get('panel') !== 'protein-music') return;
     if (!(soloLab && soloLab.key === 'id:' + SID)) onlyLab('id:' + SID, [SID], NAME);
     setTimeout(() => { const el = document.querySelector('.cmp[data-id="' + SID + '"]'); if (el) el.scrollIntoView({block: 'start'}); }, 400);
+    setTimeout(() => autoplay(0), 600);   /* opened by its own link: start playing, as the standalone page does */
   }
   setTimeout(route, 300); window.addEventListener('hashchange', route);
 })();

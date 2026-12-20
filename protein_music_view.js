@@ -18,6 +18,8 @@
   const ROWS = (P.rows || []).map((r, i) => Object.assign({k: i}, r));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
   const V = Object.assign({sort: 'pct', dir: -1, only: 'all', tempo: 1, lwhat: 'both'}, store.get('pmus.view', {}));
+  /* 'All four' is the default picture since 2026-12-20: a saved picture is kept only if it was pressed after that (visPick) */
+  if (!V.visPick) delete V.vis;
   const save = () => store.set('pmus.view', V);
   const NOTE0 = P.note_s || 0.22, GAP0 = P.gap_s || 0.8, STOP0 = 0.6, BETWEEN0 = 1.0;
   let NOTE_S = NOTE0, GAP_S = GAP0, STOP_S = STOP0, BETWEEN_S = BETWEEN0;
@@ -145,7 +147,7 @@
      Inspired by a short film about turning proteins into music: letters typed out as they play, four coloured voice
      lines, a glowing thread for the chain, and a cloud of points. Here the four voices are the four note ranges of the
      map (each a group of five amino acids, from oily to charged); the thread is a drawing, not a real fold. */
-  const VIS = {view: V.vis || 'voices', hov: null, last: null, cloud: null};
+  const VIS = {view: V.vis || 'all', hov: null, last: null, cloud: null};
   const GCOL = ['#ff5a4e', '#ffa23a', '#3fd0a0', '#4c9dff'];
   const GNAME = ['oily, avoid water', 'small, mild', 'in between', 'charged, love water'];
   const gOf = m => Math.max(0, Math.min(3, Math.floor((m - 48) / 12)));
@@ -499,7 +501,7 @@
     root.querySelectorAll('[data-only]').forEach(b => b.onclick = () => { V.only = b.dataset.only; save(); table(); });
     root.querySelectorAll('th[data-s]').forEach(th => th.onclick = () => {
       const s = th.dataset.s; if (V.sort === s) V.dir = -V.dir; else { V.sort = s; V.dir = s === 'gene' || s === 'eff' ? 1 : -1; } save(); table(); });
-    root.querySelectorAll('[data-vis]').forEach(b => b.onclick = () => { VIS.view = V.vis = b.dataset.vis; save(); visBtns(); visDraw(); });
+    root.querySelectorAll('[data-vis]').forEach(b => b.onclick = () => { VIS.view = V.vis = b.dataset.vis; V.visPick = 1; save(); visBtns(); visDraw(); });
     const cv = root.querySelector('.pm-cv');
     /* the cloud: drag turns (a finger turns it sideways; an up-down swipe scrolls the page), two fingers or ctrl + scroll
        zoom, a click or tap on a point plays that gene */

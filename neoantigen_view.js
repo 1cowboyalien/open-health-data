@@ -6,9 +6,11 @@
    mutant and normal sequence, every passing peptide/allele pair and the notes.
    Library: the panel row, then one row per view (Candidates, All changes, Trunk only, ...); each has "only".
    Data: NEO_DATA = {title, unit, section (the Library section heading; 'Neoantigens' if absent), intro, warn, hla:[allele],
-     hla_note, how:[[label,text]], counts:{changes,cand,trunk,scored}, aff_help, fold_help, where_help, pct_help,
+     hla_note, hla_badge (short line beside the alleles; omitted = nothing shown), how:[[label,text]],
+     counts:{changes,cand,trunk (changes in the trunk),trunk_cand (candidates among them),scored},
+     aff_help, fold_help, where_help, pct_help,
      views:[[key,label,tip]], not_tested, limits:[text], method, sources:[text], keywords,
-     changes:[{rank, gene, chg, chgs (short), whr (short where), label, effect, grade, where, tx, pos, tracked, sig_pct, bg_pct, pep, wt_pep, at, nlen,
+     changes:[{rank, gene, chg, chgs (short), whr (short where), label, effect, grade, where, tx, pos, tracked, sig_pct, bg_pct (percent of that lab's tumor reads, bare number, no % sign), pep, wt_pep, at, nlen,
        cand, star, flag, fsnote, aff (nM), pct, allele, bpep, bwt, bwt_aff, fold (null = wholly novel), novel, npass,
        peps:[{allele, pep, wt, aff, pct, wt_aff, fold, novel}]}]},
    made outside this repo by ../genomics/neoantigen/build_view.py (it holds health data).
@@ -22,7 +24,8 @@
   const save = () => store.set('neo.view', V);
   const TEST = {cand: c => c.cand, all: () => true, trunk: c => /^trunk/i.test(c.where), tracked: c => !!c.tracked,
     flag: c => !!c.flag, fs: c => c.effect === 'frameshift'};
-  const VIEWS = (D.views || [['all', 'All changes', '']]).filter(v => TEST[v[0]]);
+  let VIEWS = (D.views || []).filter(v => TEST[v[0]]);
+  if (!VIEWS.length) VIEWS = [['all', 'All changes', '']];   /* the data named no view this file knows */
   if (!TEST[V.view] || !VIEWS.some(v => v[0] === V.view)) V.view = VIEWS[0][0];
   const count = k => D.changes.filter(TEST[k]).length;
   const SORTS = [['aff', 'Binding'], ['fold', 'Difference from normal'], ['where', 'Where in the tumor'], ['gene', 'Gene']];
@@ -35,9 +38,16 @@
   /* bar: tight binding = long bar. 1 nM and under is full, 5000 nM and over is empty (log scale) */
   const barw = nM => Math.max(2, Math.min(100, (Math.log10(5000) - Math.log10(Math.max(1, nM))) / (Math.log10(5000)) * 100));
   const nm = v => v == null ? '–' : v < 10 ? v.toFixed(1) + ' nM' : v < 1000 ? Math.round(v) + ' nM' : (v / 1000).toFixed(1) + ' µM';
+  const pc = v => v == null || v === '' ? '' : esc(v) + '%';
+  /* "in 68.1% and 62.1% of the two labs' tumor reads", or one lab's share when only one is given */
+  function reads(c) {
+    const a = pc(c.sig_pct), b = pc(c.bg_pct);
+    if (a && b) return ' · in ' + a + ' and ' + b + ' of the two labs\u2019 tumor reads';
+    return a || b ? ' · in ' + (a || b) + ' of one lab\u2019s tumor reads' : '';
+  }
   const fold = c => c.novel ? 'wholly novel' : c.fold == null ? '–' : c.fold >= 100 ? Math.round(c.fold) + '×' : c.fold.toFixed(1) + '×';
   const col = c => !c.cand ? '#98a1ad' : /^trunk/i.test(c.where) ? '#2f6fb0' : /^branch/i.test(c.where) ? '#5b9bd5' : '#98c0e0';
-  let BODY = null;
+  let BODY = null, CLOSE = null;
   const redraw = () => { if (BODY && BODY.isConnected) draw(ID, BODY); };
 
   if (!document.getElementById('neoCss')) { const st = document.createElement('style'); st.id = 'neoCss';
@@ -112,6 +122,7 @@
 
   function fill(listEl) {
     const R = rows();
+    if (CLOSE) CLOSE.style.display = V.open.length ? '' : 'none';
     listEl.innerHTML = '<div class="neo-h"><span class="rk" style="text-align:left">#</span><span style="text-align:left">Gene and change</span>' +
       '<span style="text-align:left" title="' + esc(D.aff_help || '') + '">Predicted binding (longer = tighter)</span>' +
       '<span title="' + esc(D.aff_help || '') + '">Binding</span><span class="c5" title="' + esc(D.fold_help || '') + '">vs normal</span>' +
@@ -136,7 +147,7 @@
         x.innerHTML = '<div><b>' + esc(c.gene) + '</b> ' + esc(c.chg) + ' · ' + esc(c.effect) + ' · ' + esc(c.where) +
           ' · grade ' + esc(c.grade) + (c.tracked ? ' · <span style="color:#2f6fb0">Signatera target</span>' : '') + '</div>' +
           '<div style="color:var(--muted);font-size:11.5px">' + esc(c.pos) + ' · ' + esc(c.tx) +
-          (c.sig_pct || c.bg_pct ? ' · in ' + esc(c.sig_pct) + ' and ' + esc(c.bg_pct) + ' of the two labs\u2019 tumor reads' : '') + '</div>' +
+          reads(c) + '</div>' +
           seqs(c) +
           '<div style="font-size:11.5px;color:var(--ink2)">' + (c.cand
             ? 'Best peptide binds <b>' + nm(c.aff) + '</b> on HLA-' + esc(c.allele) + (c.novel ? ', and has no normal counterpart at all.' : ', ' + fold(c) + ' tighter than the normal version.') +
@@ -159,7 +170,7 @@
     const intro = document.createElement('div'); intro.className = 'neo-intro'; intro.textContent = D.intro || '';
     const hla = document.createElement('div'); hla.className = 'neo-hla'; hla.title = D.hla_note || '';
     hla.innerHTML = '<b>Her HLA type</b>' + (D.hla || []).map(a => '<i>' + esc(a) + '</i>').join('') +
-      '<span style="font-size:11px;color:var(--muted);margin-left:6px">no HLA copy lost in the tumor</span>';
+      (D.hla_badge ? '<span style="font-size:11px;color:var(--muted);margin-left:6px">' + esc(D.hla_badge) + '</span>' : '');
     const how = document.createElement('div'); how.className = 'neo-how';
     how.innerHTML = (D.how || []).map(h => '<div><b>' + esc(h[0]) + '</b>' + esc(h[1]) + '</div>').join('');
     body.append(warn, intro, hla, how);
@@ -172,7 +183,10 @@
     q.setAttribute('aria-label', 'Find a gene, peptide or allele');
     q.oninput = () => { V.q = q.value; save(); fill(listEl); };
     bar2.append(lab('Find'), q);
-    if (V.open.length) bar2.append(btn('Close all', false, () => { V.open = []; save(); fill(listEl); redraw(); }));
+    /* always built, hidden while nothing is open, so opening a row shows it without a full redraw */
+    CLOSE = btn('Close all', false, () => { V.open = []; save(); fill(listEl); });
+    CLOSE.style.display = V.open.length ? '' : 'none';
+    bar2.append(CLOSE);
     const leg = document.createElement('div'); leg.className = 'neo-leg';
     leg.innerHTML = '<span><i style="background:#2f6fb0"></i>Candidate, in every tumor cell</span><span><i style="background:#5b9bd5"></i>Candidate, in most tumor cells</span>' +
       '<span><i style="background:#98c0e0"></i>Candidate, smaller group</span><span><i style="background:#98a1ad"></i>Not a candidate</span>' +

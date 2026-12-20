@@ -68,12 +68,14 @@
       '.pm-sel{font-size:11.5px;padding:1px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}.pm-sel option{color:#000}' +
       '.pm-tempo{display:inline-flex;align-items:center;gap:5px}.pm-tempo input{width:90px;accent-color:#4c9dff}.pm-tempo b{min-width:2.6em;font-weight:600;color:var(--ink)}' +
       '.pm-cv{touch-action:pan-y}' +
+      '.pm-snd{font-size:11px;color:var(--muted);margin:-6px 0 8px;min-height:15px}.pm-snd-bad{color:#d9443a;font-weight:600}' +
+      '.pm-meter{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);vertical-align:1px;overflow:hidden}.pm-meter i{display:block;height:100%;background:#3fd0a0}' +
       '.pm-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4;max-width:100ch}' +
       '.pm-now{overflow-x:auto}@media (max-width:760px){.pm-seq{font-size:11.5px}.pm-big .pm-seq{font-size:11.5px}.pm-big .pm-seq span{width:.92em}.pm-seq .lab{min-width:3.6em}.pm-t{font-size:11.5px}.pm-hide-n{display:none}}';
     document.head.append(st); }
 
   /* ---------- sound ---------- */
-  let AC = null, WAVE = null, LIVE = [], RUN = null;   // RUN = {rows:[...], idx, phases, t0, timer}
+  let AC = null, WAVE = null, OUT = null, METER = null, SNDERR = '', LIVE = [], RUN = null;   // RUN = {rows:[...], idx, phases, t0, timer}
   /* Called inside the tap. iPhone: Web Audio obeys the ring/silent switch unless the page says it plays media
      (audioSession 'playback', iOS 17+); after another app or a call takes the sound the context is 'interrupted',
      not 'suspended', and only a resume inside a tap brings it back; a one-sample silent buffer unlocks older iPhones. */
@@ -82,9 +84,12 @@
     if (!AC) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       AC = new C();
-      WAVE = AC.createPeriodicWave(new Float32Array([0, 0, 0]), new Float32Array([0, 1, 0.3])); }
+      WAVE = AC.createPeriodicWave(new Float32Array([0, 0, 0]), new Float32Array([0, 1, 0.3]));
+      /* every note goes through OUT; METER listens to it, so the page can show whether sound is being made */
+      OUT = AC.createGain(); OUT.connect(AC.destination);
+      try { METER = AC.createAnalyser(); METER.fftSize = 1024; OUT.connect(METER); } catch (e) { METER = null; } }
     if (AC.state !== 'running') { try { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
-    try { const b = AC.createBufferSource(); b.buffer = AC.createBuffer(1, 1, AC.sampleRate); b.connect(AC.destination); b.start(0); } catch (e) {}
+    try { const b = AC.createBufferSource(); b.buffer = AC.createBuffer(1, 1, AC.sampleRate); b.connect(OUT); b.start(0); } catch (e) {}
     return AC;
   }
   function tone(at, midi, loud, soft) {
@@ -93,7 +98,7 @@
     const a = soft ? 0.11 : loud ? 0.42 : 0.2;
     g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(a, at + 0.008);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0001, a * 0.05), at + NOTE_S);
-    o.connect(g); g.connect(AC.destination); o.start(at); o.stop(at + NOTE_S + 0.02); LIVE.push(o);
+    o.connect(g); g.connect(OUT); o.start(at); o.stop(at + NOTE_S + 0.02); LIVE.push(o);
   }
   /* the plan for one row: when each letter sounds. Returns {steps:[{t, ph:'n'|'t', i}], end} in seconds from 0 */
   function plan(r, tumorOnly) {
@@ -113,7 +118,7 @@
   function stopAll() {
     LIVE.forEach(o => { try { o.stop(); } catch (e) {} }); LIVE = [];
     if (RUN && RUN.timer) clearInterval(RUN.timer);
-    RUN = null; paint(); mark(); if (typeof visDraw === 'function') visDraw();
+    RUN = null; paint(); mark(); if (ROOT) { const sl = ROOT.querySelector('.pm-snd'); if (sl) { sl.innerHTML = ''; sl._h = ''; } } if (typeof visDraw === 'function') visDraw();
   }
   /* mode: 'all' = every gene in the list, round and round until Stop; 'loop' = one gene again and again; 'one' = once */
   let LOOP = false;
@@ -133,11 +138,14 @@
     const r = RUN.rows[RUN.idx]; if (!r) { stopAll(); return; }
     applyTempo();
     const p = plan(r, RUN.mode === 'loop' && V.lwhat === 'tumor'), t0 = AC.currentTime + 0.08;
-    p.steps.forEach(s => { if (s.m != null) tone(t0 + s.t, s.m, s.i === r.mark); });
-    /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
-    p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
-      answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) tone(t0 + s.t + ansAt(k), m, false, true); }); });
-    Object.assign(RUN, {r, p, t0, cur: null}); VIS.last = r;
+    SNDERR = '';
+    try {
+      p.steps.forEach(s => { if (s.m != null) tone(t0 + s.t, s.m, s.i === r.mark); });
+      /* where the shape brings far-apart amino acids together, they answer the changed note with their own soft notes */
+      p.steps.forEach(s => { if (s.m == null || s.i !== r.mark) return;
+        answers(r).forEach((c, k) => { const m = P.map && P.map[c[1]]; if (m != null) tone(t0 + s.t + ansAt(k), m, false, true); }); });
+    } catch (e) { SNDERR = String(e && e.message || e); }
+    Object.assign(RUN, {r, p, t0, cur: null, at: RUN.at || Date.now()}); VIS.last = r;
     if (RUN.timer) clearInterval(RUN.timer);
     RUN.timer = setInterval(tick, 40);
     mark(); paint(); follow();
@@ -147,7 +155,7 @@
     const el = AC.currentTime - RUN.t0, st = RUN.p.steps;
     let cur = null; for (const s of st) { if (s.t <= el) cur = s; else break; }
     if (cur && el > cur.t + (cur.m == null ? STOP_S : NOTE_S)) cur = Object.assign({}, cur, {done: true});
-    RUN.cur = cur; paint(); hooks.forEach(fn => { try { fn(RUN, el); } catch (e) {} });
+    RUN.cur = cur; paint(); soundLine(); hooks.forEach(fn => { try { fn(RUN, el); } catch (e) {} });
     if (el > RUN.p.end + (RUN.mode === 'one' ? 0.15 : BETWEEN_S)) {
       LIVE = [];
       if (RUN.mode === 'loop') { RUN.lap++; next(); }
@@ -619,7 +627,7 @@
       '<div class="pm-bar"><span class="pm-muted">Show</span>' +
         [['all', 'All'], ['changed', 'Protein changed'], ['tracked', P.tracked_label || 'Tracked'], ['flag', '⚑ Flagged']].map(([k, l]) =>
           '<button class="pm-b" data-only="' + k + '">' + esc(l) + '</button>').join('') + '</div>' +
-      '<div class="pm-now nfKeep" aria-live="polite"></div>' +
+      '<div class="pm-now nfKeep" aria-live="polite"></div><div class="pm-snd nfKeep"></div>' +
       '<div class="pm-vis nfKeep"><div class="pm-bar"><span class="pm-muted">Picture</span>' +
         [['letters', 'Letters'], ['voices', 'Four voices'], ['chain', 'Chain'], ['cloud', 'Cloud of all'], ['all', 'All four']].map(([k, l]) =>
           '<button class="pm-b" data-vis="' + k + '">' + l + '</button>').join('') + '</div>' +
@@ -717,6 +725,29 @@
     const tr = ROOT.querySelector('tbody tr[data-k="' + RUN.r.k + '"]'), tw = ROOT.querySelector('.pm-tw');
     if (tr && tw) { const top = tr.offsetTop - tw.clientHeight / 2; tw.scrollTo({top: Math.max(0, top), behavior: 'smooth'}); }
   }
+  /* how loud the page's own output is right now, 0..1 (null = cannot tell) */
+  const BUF = new Float32Array(1024);
+  function level() {
+    if (!METER) return null;
+    try { METER.getFloatTimeDomainData(BUF); } catch (e) { return null; }
+    let m = 0; for (let i = 0; i < BUF.length; i++) { const v = Math.abs(BUF[i]); if (v > m) m = v; } return m;
+  }
+  let LVL = 0, HEARD = 0;
+  /* the sound line under "Now playing": a level bar while notes sound, or what is stopping the sound */
+  function soundLine() {
+    if (!ROOT || !RUN) return;
+    const el = ROOT.querySelector('.pm-snd'); if (!el) return;
+    const st = AC ? AC.state : 'none', lv = level();
+    if (lv != null) { LVL = Math.max(lv, LVL * 0.85); if (lv > 0.01) HEARD = Date.now(); }
+    let html;
+    if (SNDERR) html = '<span class="pm-snd-bad">Sound error: ' + esc(SNDERR) + '</span>';
+    else if (st !== 'running' && Date.now() - RUN.at > 700)
+      html = '<span class="pm-snd-bad">🔇 The browser has not started the sound (' + esc(st) + '). Press ▶ again.</span>';
+    else if (lv == null) html = '';
+    else html = '🔊 <span class="pm-meter"><i style="width:' + Math.min(100, Math.round(LVL * 220)) + '%"></i></span> ' +
+      (Date.now() - HEARD < 1500 ? 'sound is playing · not hearing it? check the volume, the output (headphones, Bluetooth) and that the tab isn\'t muted' : '');
+    if (el._h !== html) { el._h = html; el.innerHTML = html; }
+  }
   function paint() {
     if (!ROOT) return;
     const box = ROOT.querySelector('.pm-now'); if (!box) return;
@@ -767,7 +798,7 @@
     const only = onlyBtn('Show only ' + NAME + ' (deselect the others)', () => onlyLab('id:' + SID, [SID], NAME), soloLab && soloLab.key === 'id:' + SID);
     d.append(cb, nm, only, cnt); d.onclick = () => { cb.checked = !cb.checked; setLabSel([SID], cb.checked); }; SEC.append(d);
   };
-  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx};
+  window.ProteinMusic = {plan, start, stop: stopAll, rows: () => ROWS, run: () => RUN, hooks, loop: setLoop, looping: () => LOOP, cam: CAM, cloud: cloudData, proj, chainCam: CAMC, chain: chainData, chainIdx, ac: () => AC, level};
   const saved = store.get('selected', []);
   if (saved.includes(SID) && !sel.includes(SID)) sel = saved.filter(id => BYID[id] || MRD.isId(id));
   updateBar(); list(); render();

@@ -292,12 +292,22 @@
   /* Where receptors stand on the patch of membrane, in angstroms. Drawn: nothing measures how
      they are spread, only that an amplified cell carries far more of them than a typical one. */
   const SFSPOT = [[0, 0], [62, 18], [-85, 40], [120, -70], [-130, -55], [40, -120], [-40, 110], [150, 80]];
+  /* The story starts with HER2 doing its ordinary job, before any of this went wrong. Every number
+     in these first scenes is general knowledge about the protein, not from anyone's records. */
   const SFSCENE = [
-    [7, 'A crowded surface', 'Every stalk is one HER2. A cell with many copies of the gene covers itself in them, and that is the whole problem: nothing has told them to do anything yet.'],
-    [9, 'Two receptors pair, and the signal goes in', 'A partner (green) brings a growth signal (yellow) and HER2 grabs it with the orange arm. Below the membrane the two purple kinases meet and switch each other on. That is the message to grow.'],
-    [8, 'Trastuzumab grips low on the receptor', 'The red clamp is the business end of trastuzumab, on domain IV, right down by the membrane, exactly where the experiment found it. It also flags the cell for the immune system, which is not drawn.'],
-    [8, 'Pertuzumab covers the arm', 'The blue clamp sits on the orange arm itself, the part HER2 needs in order to pair. With it covered, the pair cannot form and the message is never sent.'],
-    [12, 'Enhertu: the same grip, carrying a drug', 'Enhertu is trastuzumab with about eight drug molecules tied to it (orange beads). It grips, the receptor and antibody are pulled inside, the tie is cut, and the drug goes to work on the DNA \u2014 the same kind of break radiation makes.']];
+    [8, 'A healthy cell, quietly', 'This is where HER2 belongs. Every cell of the heart, the gut lining and the skin carries some, '
+      + 'arm held out, waiting. A normal cell has roughly twenty to fifty thousand of them \u2014 enough to answer a signal, few enough that '
+      + 'they rarely meet by chance. Nothing is happening here, and that is the point.', 'quiet'],
+    [9, 'A real signal arrives, and is answered', 'A neighbouring cell releases a growth factor (yellow). A partner receptor catches it, '
+      + 'HER2 grabs the partner with its arm, and the two kinases below the membrane switch each other on. This is the message that tells a cell to '
+      + 'grow or repair, and it is exactly what the receptor is for.', 'signal'],
+    [8, 'And then it is cleared away', 'Once the message is sent the pair is pulled into the cell, taken apart and either sent back up or broken '
+      + 'down. That clearing is the brake: a healthy cell answers a signal and then puts the receiver away, so the next message starts from quiet.', 'cleared'],
+    [7, 'A crowded surface', 'Now the same patch with the gene amplified. Every stalk is one HER2, and there are perhaps a hundred times as many as on the healthy cell two scenes back. Nothing has told them to do anything: with this many, arms out, pairs form by sheer crowding, and the clearing cannot keep up.', 'crowded'],
+    [9, 'Two receptors pair, and the signal goes in', 'A partner (green) brings a growth signal (yellow) and HER2 grabs it with the orange arm. Below the membrane the two purple kinases meet and switch each other on. That is the message to grow.', 'pair'],
+    [8, 'Trastuzumab grips low on the receptor', 'The red clamp is the business end of trastuzumab, on domain IV, right down by the membrane, exactly where the experiment found it. It also flags the cell for the immune system, which is not drawn.', 'tras'],
+    [8, 'Pertuzumab covers the arm', 'The blue clamp sits on the orange arm itself, the part HER2 needs in order to pair. With it covered, the pair cannot form and the message is never sent.', 'pert'],
+    [12, 'Enhertu: the same grip, carrying a drug', 'Enhertu is trastuzumab with about eight drug molecules tied to it (orange beads). It grips, the receptor and antibody are pulled inside, the tie is cut, and the drug goes to work on the DNA \u2014 the same kind of break radiation makes.', 'adc']];
 
   /* The viewer's time window and locked cursor. Read here, outside mount(), because inside it W is
      the canvas width: the page declares both with let, so neither is a property of window. */
@@ -458,7 +468,17 @@
       }
       return true;
     };
-    cv.addEventListener('pointerdown', e => { if (tlPress(e)) return; drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
+    const sfPress = e => {
+      if (!(st.prot && SFROOM()) || !sfDots.length) return false;
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      for (const d of sfDots) if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) {
+        let acc = 0; for (let i = 0; i < d.i; i++) acc += SFSCENE[i][0];
+        sfT = acc + 0.01;            // the start of that scene, on the same loop
+        return true;
+      }
+      return false;
+    };
+    cv.addEventListener('pointerdown', e => { if (tlPress(e) || sfPress(e)) return; drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
     cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - lx) * 0.008; pit = Math.max(-1.3, Math.min(1.3, pit + (e.clientY - ly) * 0.008)); lx = e.clientX; ly = e.clientY; });
     const up = () => { drag = false; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.926)); }, {passive: false});
@@ -488,6 +508,7 @@
     const TLROOM = () => RC.some(c => c.from) && W >= 380 && H >= 260;
     const tlAt = (t, x0, wpx) => { const w = tlWin(); return x0 + wpx * (t - w.a) / (w.b - w.a); };
     let tlHit = [];                                   // where each course mark was drawn, for clicks
+    let sfDots = [];                                  // where the scene dots were drawn, for clicks
     function drawTimeline() {
       const w = tlWin(); if (!w) return;
       const y = H - TLH, x0 = 12, wpx = W - 24;
@@ -550,9 +571,11 @@
       const tt = t % total;
       for (let i = 0; i < SFSCENE.length; i++) { if (tt < acc + SFSCENE[i][0]) { si = i; within = (tt - acc) / SFSCENE[i][0]; break; } acc += SFSCENE[i][0]; }
       const ease = u => u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u);
+      const K = SFSCENE[si][3];   // what this scene is, by name
       const arrive = ease((within - 0.08) / 0.3);          // the drug coming in
-      const pull = si === 4 ? ease((within - 0.5) / 0.28) : 0;   // Enhertu being taken inside
-      const cut = si === 4 ? ease((within - 0.78) / 0.14) : 0;   // the tie cut, the drug let go
+      /* the same movement serves twice: a healthy cell clearing a used pair away, and Enhertu being let in */
+      const pull = (K === 'adc') ? ease((within - 0.5) / 0.28) : (K === 'cleared') ? ease((within - 0.3) / 0.45) : 0;
+      const cut = K === 'adc' ? ease((within - 0.78) / 0.14) : 0;   // the tie cut, the drug let go
       /* Labels: an anchor on the part, then a short line out to the text. Kept apart afterwards so
          two never land on each other, and only drawn when the Labels tick is on. */
       const lab = [];
@@ -570,41 +593,43 @@
         for (const y of [0, -30]) { const q = sfProj([x, y, z]); marks.push({x: q[0], y: q[1], z: q[2], c: SFC.mem, r: 3.2 * q[2], m: true}); }
       }
       /* the receptors. One pair in front, the rest standing by. */
-      const nStand = si === 0 ? SFSPOT.length : 5;
+      /* a healthy cell is not crowded: the first scenes show a few receptors, the tumour ones many */
+      const nStand = K === 'crowded' ? SFSPOT.length : (K === 'quiet' || K === 'signal' || K === 'cleared') ? 3 : 5;
       for (let k = 1; k < nStand; k++) {
         const sp = SFSPOT[k], dip = (si === 4 && k === 1) ? 0 : 0;
         for (const b of SF.her2) push(b, sp[0], sp[1], dip, null, 2.1);
       }
       /* the pair itself, at the middle: HER2 and, from scene 1 on, its partner and the signal */
       const sink = -pull * 150, gone = pull > 0.98 ? 1 : 0;
-      for (const b of SF.her2) push(b, 0, 0, si === 4 ? sink : 0);
-      const zz = si === 4 ? sink : 0;
+      const sinking = (K === 'adc' || K === 'cleared');
+      for (const b of SF.her2) push(b, 0, 0, sinking ? sink : 0);
+      const zz = sinking ? sink : 0;
       tag('HER2', SF.aTop, 0, 0, zz, SFC.I);
       tag('its pairing arm', SF.aArm, 0, 0, zz, SFC.II);
       tag('kinase, inside the cell', SF.aKin, 0, 0, zz, SFC.kin);
-      if (si === 1) {
-        const come = ease((within - 0.1) / 0.35), gap = (1 - come) * 90;
-        for (const b of SF.her3) push(b, gap, gap * 0.4, 0);
-        for (const b of SF.nrg) push(b, gap, gap * 0.4, 0, null, 2.8);
-        tag('the partner it pairs with', SF.aHer3, gap, gap * 0.4, 0, SFC.her3);
-        tag('growth signal', SF.aNrg, gap, gap * 0.4, 0, SFC.nrg);
+      if (K === 'pair' || K === 'signal' || K === 'cleared') {
+        const come = K === 'cleared' ? 1 : ease((within - 0.1) / 0.35), gap = (1 - come) * 90;
+        for (const b of SF.her3) push(b, gap, gap * 0.4, sinking ? sink : 0);
+        for (const b of SF.nrg) push(b, gap, gap * 0.4, sinking ? sink : 0, null, 2.8);
+        tag('the partner it pairs with', SF.aHer3, gap, gap * 0.4, sinking ? sink : 0, SFC.her3);
+        tag(K === 'signal' ? 'the growth signal, from a neighbour' : 'growth signal', SF.aNrg, gap, gap * 0.4, sinking ? sink : 0, SFC.nrg);
       }
-      if (si === 2 || si === 4) {
+      if (K === 'tras' || K === 'adc') {
         const off = (1 - arrive) * 230;
         for (const b of SF.tras) push(b, off * 0.6, off, si === 4 ? sink : 0, null, 2.1);
         for (const b of SF.trasStem) push(b, off * 0.6, off, si === 4 ? sink : 0, null, 2.1);
-        if (si === 4) for (const b of SF.pay) push(b, off * 0.6 + cut * (b.p[0] * 0.2 + 40), off, sink + cut * -170, null, 3.1);
-        tag(si === 4 ? 'Enhertu: the same antibody' : 'trastuzumab', SF.aTras, off * 0.6, off, si === 4 ? sink : 0, SFC.tras);
-        if (si === 4) tag('the drug it carries', SF.aPay, off * 0.6, off, sink, SFC.pay);
+        if (K === 'adc') for (const b of SF.pay) push(b, off * 0.6 + cut * (b.p[0] * 0.2 + 40), off, sink + cut * -170, null, 3.1);
+        tag(K === 'adc' ? 'Enhertu: the same antibody' : 'trastuzumab', SF.aTras, off * 0.6, off, K === 'adc' ? sink : 0, SFC.tras);
+        if (K === 'adc') tag('the drug it carries', SF.aPay, off * 0.6, off, sink, SFC.pay);
       }
-      if (si === 3) {
+      if (K === 'pert') {
         const off = (1 - arrive) * 230;
         for (const b of SF.pert) push(b, -off * 0.6, off, 0, null, 2.1);
         for (const b of SF.pertStem) push(b, -off * 0.6, off, 0, null, 2.1);
         tag('pertuzumab, on the arm', SF.aPert, -off * 0.6, off, 0, SFC.pert);
       }
       /* scene 5 ends inside the cell: a stretch of DNA taking breaks from the drug */
-      if (si === 4 && cut > 0) {
+      if (K === 'adc' && cut > 0) {
         for (let i = 0; i < 90; i++) {
           const u = i / 89, x = -200 + u * 400, y = -230 + Math.sin(u * 7) * 14, z = 60;
           const q = sfProj([x, y, z]); marks.push({x: q[0], y: q[1], z: q[2], c: SFC.dna, r: 2.4 * q[2]});
@@ -667,7 +692,7 @@
       ctx.moveTo(W - sbw - 14, fy - 16); ctx.lineTo(W - 14, fy - 16); ctx.stroke();
       ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.textAlign = 'right';
       ctx.fillText('10 nm', W - 14, fy - 21);
-      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom', W - 14, fy - 38);
+      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
       /* which scene, and a key to the colours */
       ctx.textAlign = 'left'; ctx.font = '10px -apple-system,system-ui,sans-serif';
       const keys = [['HER2', SFC.I], ['its arm', SFC.II], ['kinase', SFC.kin], ['partner', SFC.her3],
@@ -678,9 +703,12 @@
         ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, fy - 62, 8, 8);
         ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, fy - 55); kx += w + 24;
       }
+      sfDots = [];
       for (let i = 0; i < SFSCENE.length; i++) {
+        const dx = 13 + i * 18, dy = fy - 78;
         ctx.fillStyle = i === si ? 'rgba(235,242,255,0.95)' : 'rgba(120,140,175,0.6)';
-        ctx.fillRect(13 + i * 16, fy - 76, 11, 3);
+        ctx.fillRect(dx, dy, 13, i === si ? 4 : 3);
+        sfDots.push({i: i, x: dx - 3, w: 19, y: dy - 7, h: 18});   // a comfortable target for a click
       }
     }
     function wrapText(txt, x, y, max, lh, maxLines) {

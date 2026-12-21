@@ -1507,6 +1507,11 @@ if os.path.exists(proc_json):
 # (made outside this repo by ../genomics/cellsim/build_cellsim.py: the gene copy numbers, findings and wording for the 3D cell energy map)
 cell_json = os.path.join(os.path.dirname(out), "cellsim", "cellsim.json")
 if os.path.exists(cell_json):
+    # her2_structure.json is in this repo, not local/: it is public measured coordinates of the HER2
+    # protein from the Protein Data Bank (build_her2_structure.py), nothing about the patient.
+    her2_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "her2_structure.json")
+    procjs += "\nconst HER2_STRUCT=" + (open(her2_json).read().strip().replace("</", "<\\/")
+                                        if os.path.exists(her2_json) else "null") + ";\n"
     procjs += ("\nconst CELL_DATA=" + open(cell_json).read().strip().replace("</", "<\\/") + ";\n"
                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cell_view.js")).read())
 # Body CT slice viewer (Library → Imaging → CT → Body slice viewer; ct_viewer_view.js, after ct_view.js): only if

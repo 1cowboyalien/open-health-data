@@ -61,7 +61,20 @@
 .cellsim .cnote{margin:8px 0 0}
 .cellsim .radonly{display:none}.cellsim.rad .radonly{display:block}.cellsim.rad .cards.radonly{display:grid}
 .cellsim button.radbtn{display:none}.cellsim.rad button.radbtn{display:inline-block}
-.cellsim.surf .hint{display:none}`; document.head.appendChild(s); }
+.cellsim.surf .hint{display:none}
+.cellsim .brows{display:flex;flex-direction:column;gap:3px;margin-top:8px}
+.cellsim .brow{display:grid;grid-template-columns:minmax(150px,1.5fr) minmax(60px,3fr) minmax(120px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer}
+.cellsim .brow:hover{background:rgba(125,150,195,0.10)}
+.cellsim .bnm{font-size:12px;color:var(--ink)}
+.cellsim .btag{font-size:10px;margin-left:7px;opacity:0.85}
+.cellsim .bbar{height:13px;background:rgba(125,150,195,0.14);border-radius:3px;overflow:hidden}
+.cellsim .bfill{height:100%;border-radius:3px}
+.cellsim .bval{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.cellsim .bmore{display:none;grid-column:1/-1;font-size:11px;color:var(--muted);line-height:1.5;padding:4px 0 2px}
+.cellsim .brow.open .bmore{display:block}
+.cellsim .bsrc{opacity:0.75;margin-top:3px}
+.cellsim p.warn{border-left:3px solid rgba(255,150,80,0.8);padding-left:9px}
+@media (max-width:760px){.cellsim .brow{grid-template-columns:minmax(0,1fr) minmax(50px,1.4fr) auto;gap:7px}}`; document.head.appendChild(s); }
 
   /* ---- the cell's parts: made once, the same for every mount (fixed random seed) ---- */
   let sd = 11; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
@@ -785,32 +798,119 @@
     requestAnimationFrame(frame);
   }
 
+  /* ---------- the damage tally: how many DNA breaks each gray of her radiation made ----------
+     Every dose comes from CELL_DATA.rad.cells (the private data file, built from the plans and dose
+     files). Everything per gray is a textbook average for a typical cell and lives in RADN, never in
+     anyone's records. The caveats are on the panel itself, not only in the notes, because the
+     arithmetic is easy to misread: a cell carrying dozens of unmended breaks is not a living cell. */
+  const BID = 'cell:breaks', BTITLE = 'Radiation damage \u00b7 DNA breaks per cell';
+  const BCELLS = (C.rad && C.rad.cells) || [];
+  const BHAVE = BCELLS.length > 1;
+  const BMODE = [
+    ['dsb', 'Breaks through both strands', RADN.dsb, 'The dangerous kind. A cell mends most of them over hours.'],
+    ['ssb', 'Breaks in one strand', 1000, 'Far more common, and mended off the other strand within minutes.'],
+    ['keep', 'Never mended', RADN.dsb * 0.04, 'A drawn share of the two-strand breaks: 1 in 25, inside the range the literature gives. Not measured in any cell here.']];
+  const BKIND = {tumor: ['#ff5f7d', 'tumour'], healthy: ['#5fc7ff', 'healthy tissue'], other: ['#ffb45f', 'other tissue']};
+  const BWARN = 'Read this before the numbers. Each row adds grays across three years and five courses as if they '
+    + 'were one exposure, which they were not: the same total given in more, smaller sessions does far less harm to '
+    + 'normal tissue, because repair happens in between. And a cell still carrying dozens of unmended two-strand '
+    + 'breaks is not a living cell \u2014 one or two is usually enough to kill it at its next division. So read these as '
+    + 'how much damage was dealt, not as damage walking around today.';
+  /* General radiobiology only. Anything particular to the patient — which courses she had, what dose
+     each place received, how the targets compared with the tissue beside them — belongs in the private
+     data file (rad.cells and rad.cells_note) and is appended after these. */
+  const BNOTE = ['The dose in each row comes from the data file and carries its own source, shown when the row is opened. Everything per gray is a textbook average for a typical cell, not a measurement of anyone\'s: about '
+    + RADN.dsb + ' breaks through both strands and about 1,000 in one strand, per gray. The two-strand figure is '
+    + 'really a range of 20 to 40, so every number here could be a third smaller or a third larger.',
+    'A whole-brain course gives healthy brain and tumour the same dose, so a healthy brain cell and a tumour cell '
+    + 'side by side take about the same number of breaks from it; there is no sparing in such a course at all. '
+    + 'Radiosurgery is where the sparing comes from, by shaping the dose onto the target so that tissue a few '
+    + 'centimetres away receives a small fraction of it.',
+    'Why the brain stands a course like that: neurons mostly do not divide, so they never reach the moment where '
+    + 'unmended breaks kill a cell. Radiation injury to the brain shows up by another route instead \u2014 white '
+    + 'matter, small vessels, memory and processing speed, over months to years.',
+    'What these numbers do not answer. How fast any particular cell mends a break, healthy or tumour, is not '
+    + 'something a dose tells you; the cell sim draws a difference and says on the canvas that it is an '
+    + 'illustration. Whether a given cell survived its dose is not answered here either.'];
+
+  function mountBreaks(body) {
+    body.innerHTML = '';
+    const root = el('div', 'cellsim brk');
+    const bar = el('div', 'bar');
+    let mode = store.get('cell.brk', 'dsb');
+    if (!BMODE.some(m => m[0] === mode)) mode = 'dsb';
+    const warn = el('p', 'cnote warn nfKeep', BWARN); root.appendChild(warn);
+    const btns = BMODE.map(m => { const b = el('button', '', m[1]); b.onclick = () => { mode = m[0]; store.set('cell.brk', mode); draw(); }; bar.appendChild(b); return [m[0], b]; });
+    root.appendChild(bar);
+    const sub = el('p', 'sub'); root.appendChild(sub);
+    const list = el('div', 'brows'); root.appendChild(list);
+    const key = el('p', 'sub'); root.appendChild(key);
+    for (const t of BNOTE) root.appendChild(el('p', 'cnote nfHide', t));
+    for (const t of ((C.rad && C.rad.cells_notes) || [])) root.appendChild(el('p', 'cnote nfHide', t));
+    if (C.rad && C.rad.cells_note) root.appendChild(el('p', 'cnote nfHide', C.rad.cells_note));
+    function draw() {
+      const M = BMODE.find(m => m[0] === mode);
+      btns.forEach(([k, b]) => b.classList.toggle('on', k === mode));
+      sub.textContent = M[3];
+      const rows = BCELLS.map(c => ({c: c, n: c.gy * M[2]})).sort((a, b) => b.n - a.n);
+      const top = rows.length ? rows[0].n : 1;
+      list.innerHTML = '';
+      for (const r of rows) {
+        const kind = BKIND[r.c.kind] || BKIND.other, line = el('div', 'brow');
+        const nm = el('div', 'bnm'); nm.textContent = r.c.label;
+        const tag = el('span', 'btag'); tag.textContent = kind[1]; tag.style.color = kind[0]; nm.appendChild(tag);
+        const wrap = el('div', 'bbar'), fill = el('div', 'bfill');
+        fill.style.width = Math.max(1.5, 100 * r.n / top) + '%'; fill.style.background = kind[0];
+        wrap.appendChild(fill);
+        const val = el('div', 'bval');
+        val.textContent = (r.n >= 10 ? Math.round(r.n).toLocaleString() : r.n.toFixed(1)) + '  \u00b7  ' + r.c.gy + ' Gy';
+        line.append(nm, wrap, val);
+        const more = el('div', 'bmore');
+        for (const t of (r.c.e || [])) more.appendChild(el('div', '', t));
+        if (r.c.s) more.appendChild(el('div', 'bsrc', 'Source: ' + r.c.s));
+        line.appendChild(more);
+        line.onclick = () => line.classList.toggle('open');
+        list.appendChild(line);
+      }
+      key.textContent = 'Click a row for where its dose comes from. Colour: '
+        + Object.keys(BKIND).map(k => BKIND[k][1]).join(', ') + '.';
+    }
+    draw();
+    body.appendChild(root);
+  }
+
   /* ================= plug into the viewer's hooks ================= */
   const o = {isId: MRD.isId, title: MRD.title, unit: MRD.unit, h0: MRD.h0, panel: MRD.panel, refresh: MRD.refresh, section: MRD.section};
-  const mine = id => id === ID, H0 = 640;   /* tall enough that the cell fills the picture; − / + still change it */
+  const mine = id => id === ID || id === BID, H0 = 640, BH0 = 430;   /* tall enough that the cell fills the picture; − / + still change it */
   MRD.isId = id => mine(id) || o.isId(id);
-  MRD.title = id => mine(id) ? TITLE : o.title(id);
+  MRD.title = id => id === ID ? TITLE : id === BID ? BTITLE : o.title(id);
   MRD.unit = id => mine(id) ? (C.unit || '') : o.unit(id);
-  MRD.h0 = id => mine(id) ? H0 : o.h0(id);
-  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body); mount(body, hOf(id, H0)); };
-  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (b && b.isConnected) mount(b, hOf(id, H0)); };
+  MRD.h0 = id => id === ID ? H0 : id === BID ? BH0 : o.h0(id);
+  MRD.panel = (id, body) => { if (!mine(id)) return o.panel(id, body); BODIES.set(id, body);
+    if (id === BID) return mountBreaks(body); mount(body, hOf(id, H0)); };
+  MRD.refresh = id => { if (!mine(id)) return o.refresh(id); const b = BODIES.get(id); if (!b || !b.isConnected) return;
+    if (id === BID) return mountBreaks(b); mount(b, hOf(id, H0)); };
 
   /* Library: its own section, "Cell sim", first in the list */
   MRD.section = (elx, q) => {
     o.section(elx, q);
-    if (q && !'cell sim simulation 3d energy map radiation photon beam dose her2 erbb2 receptor gene copies nucleus ribosome golgi membrane signal pathway mitochondria ecdna'.includes(q)) return;
+    if (q && !'cell sim simulation 3d energy map radiation photon beam dose gray gy dna breaks damage repair her2 erbb2 receptor gene copies nucleus ribosome golgi membrane signal pathway mitochondria ecdna trastuzumab pertuzumab enhertu antibody surface'.includes(q)) return;
     const SEC = section(elx, 'cellsim', TITLE, C.count || '', false, 'sec', q);
     const first = [...elx.children].find(d => d.tagName === 'DETAILS' && d !== SEC);
     if (first) elx.insertBefore(SEC, first);
     panelBtns(SEC, 'Cell sim panel', 'grp:cellsim', [ID], TITLE);
-    const d = document.createElement('div'); d.className = 't';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(ID); cb.setAttribute('aria-label', 'Show ' + TITLE);
-    cb.onclick = e => { e.stopPropagation(); setLabSel([ID], cb.checked); };
-    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = TITLE; nm.title = C.short || 'One tumor cell in 3D as an energy map';
-    const n = document.createElement('span'); n.className = 'n'; n.textContent = C.count || '';
-    const only = onlyBtn('Show only ' + TITLE + ' (deselect the others)', () => onlyLab('id:' + ID, [ID], TITLE), soloLab && soloLab.key === 'id:' + ID);   // shows on hover, like the imaging rows
-    d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([ID], cb.checked); };
-    SEC.appendChild(d);
+    const row = (pid, title, tip, count) => {
+      const d = document.createElement('div'); d.className = 't';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(pid); cb.setAttribute('aria-label', 'Show ' + title);
+      cb.onclick = e => { e.stopPropagation(); setLabSel([pid], cb.checked); };
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = title; nm.title = tip;
+      const n = document.createElement('span'); n.className = 'n'; n.textContent = count || '';
+      const only = onlyBtn('Show only ' + title + ' (deselect the others)', () => onlyLab('id:' + pid, [pid], title), soloLab && soloLab.key === 'id:' + pid);   // shows on hover, like the imaging rows
+      d.append(cb, nm, only, n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([pid], cb.checked); };
+      SEC.appendChild(d);
+    };
+    row(ID, TITLE, C.short || 'One tumor cell in 3D as an energy map', C.count || '');
+    if (BHAVE) row(BID, BTITLE, 'How many DNA breaks each gray of her radiation made, per cell', BCELLS.length + ' places');
   };
 
   const saved = store.get('selected', []);

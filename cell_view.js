@@ -164,6 +164,9 @@
     marks: 'Tumor cells pick up small spelling changes as they divide. Most do nothing to the cell; they work like a family name, showing which cells descend from which. Nothing on hand shows that these changes alter how the cell works, so the map marks where they sit in the DNA and leaves the energy picture unchanged. Blue marks are in about every tumor cell (the trunk); green marks are in part of the tumor (a branch).',
     other: 'TNFAIP3 (also called A20) is a brake on the NF-kB chain, which handles inflammation signals. CTCFL (also called BORIS) helps organize DNA and is normally active only in the testis; some tumors switch it on.'};
   /* radiation: rough textbook averages per gray (Gy) for X-rays of a few million volts and one cell about 15 micrometres across */
+  /* The session, then the mending. RT_BEAM is the beam, RT_REP the hours after it, and the clock then holds
+     at the settled state: some breaks are never mended, and that is what the whole treatment rests on. */
+  const RT_BEAM = 12, RT_GAP = 0.5, RT_REP = 16, RT_END = RT_BEAM + RT_GAP + RT_REP, RT_HOURS = 24;
   const RADN = {ph: 250000, hit: 15, ion: 350000, oh: 90000, dsb: 30, pj: 1.8, degc: 0.00024};
   const RADG = [
     'The beam is made of X-ray photons: packets of light with no charge, each carrying up to a few million electron-volts, about a million times the energy of a photon of visible light.',
@@ -179,7 +182,7 @@
     'A cell with wrongly joined or open breaks usually keeps working until it next tries to divide, and fails then. That is one reason a treated lesion changes over weeks, not hours. It is not the only ending: some cells die earlier by a built-in death programme, some make a mess of one division and leave unusable fragments, and some settle into a long rest and stop dividing. A rested cell is not always finished with: cells that looked settled after a large dose have been seen to start dividing again weeks later. Healthy cells get the same kinds of damage; shaping the dose to the target and splitting it into sessions is how the difference is made.',
     'The four stages run at very different speeds: energy deposited in a millionth of a billionth of a second, water split within a trillionth, radicals done reacting within billionths, repair over hours. They look simultaneous here because photons keep arriving all through a session, so while one electron is still ionising, an earlier one\'s radicals are already reacting and earlier breaks are already being repaired.',
     'On the energy map: a whole session leaves less energy in the cell than the cell burns by itself in a few seconds, and warms it by thousandths of a degree. Radiation works by where the energy lands, not by how much there is. What it does switch on is the repair crew (turn on the DNA repair group to see it light up).'];
-  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated.';
+  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated. The clock: the beam, then the mending over about a day, sped up, and then it stops at the ending and stays there, because the ending is the point. Pick the course again to play it once more. One-strand breaks go out in the first minutes, mended off the other strand; breaks through both strands take hours, and a few are never mended at all. That last number is what the whole treatment rests on: if every break were mended, radiation would do nothing. The share left unmended here is a drawn proportion in the range the literature gives, not a measurement of her cells, and whether a break was wrongly rejoined or simply left open is not told apart in this picture.';
   const CUKEY = 'Close-up key. The box is 24 nanometres of this cell beside one stretch of DNA, with every distance drawn to scale, which the big picture cannot do: there a radical\'s whole walk would be under one pixel. Measured, and to scale here: DNA is 2 nm across, a hydroxyl radical covers about 6 nm before something consumes it (the dashed line), and its distance grows as the square root of time. White pop: a water molecule splitting. Green dot: the radical from it. Radicals born above the dashed line fade out without arriving, which is the usual ending. Those born below it reach the strand, and the white flash is the moment one pulls a hydrogen off the sugar backbone. Then oxygen decides: pink means the damage is locked in, teal means a sulfur-carrying molecule handed the hydrogen back and the lesion is undone. '
     + 'What is NOT to scale, and matters. How crowded it is: a gray makes about 175 hydroxyl radicals in a cubic micrometre of water, so a box this small would see one only once in the number of boxes given at the top, for a whole session. The dots here are drawn thousands of times denser, or there would be nothing to watch. At molecular scale the damage radiation does is extremely sparse, and that is a real and surprising thing about it. Time: the walk takes billionths of a second and mending takes hours, and both run on the same few-second loop here. Arrival: every radical born inside 6 nm is drawn reaching the DNA, while a real one takes a three-dimensional random walk and many born that close still miss or are consumed first; 6 nm is an average, not a wall. Spacing: real ionisations come in small clusters along one electron\'s path rather than spread evenly, and clustered damage is the kind hardest to mend. And the DNA is drawn bare, where in a cell it is wound on proteins that soak up many radicals before they arrive. The share that sticks (about three quarters with normal oxygen, about a quarter with low) stands for the measured oxygen effect of roughly threefold; it is a drawn proportion, not a measurement of these molecules.';
   const CUNOTE = 'The close-up (\U0001f52c Close-up, with radiation on) is the same chain at the scale it happens on. A cell is about 15 micrometres across and a radical travels about 6 nanometres, so the whole of what the close-up shows would be about a thousandth of the width of the cell in the main picture. The "Oxygen: normal / low" button switches the ending: with oxygen most of the damage is locked in, without it most is handed back. That is why a tumor starved of oxygen is roughly three times harder to kill with radiation, and why oxygen in a tumor is something radiation doctors care about. Whether any part of her tumor is short of oxygen is not something the records on hand measure. One thing to hold on to while watching it: the distances are true but the crowd is not. A box this small would really see a radical only once in many hundreds of such boxes over a whole session, so what is drawn as a steady shower is in life a rare, scattered event. The key under the picture gives the number and lists what else is simplified.';
@@ -461,7 +464,7 @@
       if (playing) { tl += dt / 18; if (tl >= 1) { tl = 1; setPlay(false); } tls.value = Math.round(tl * 100); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
-      dimF = R ? 0.5 : 1; if (R) { rt += dt; if (rt > 25) rt = 0; }
+      dimF = R ? 0.5 : 1; if (R) { rt = Math.min(rt + dt, RT_END); }   // runs to the settled state and stays there
       const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), DG = DRUG[drug] || DRUG.none, fire = DG.fire, rd = DG.rd == null ? 1 : DG.rd, rc = DG.rc == null ? 1 : DG.rc, resp = 0.35 + 0.65 * fire;
       for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
       for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
@@ -508,7 +511,7 @@
       for (const p of mito) hot(p, 0.22 + 0.45 * f * tl * resp, 1.3, mv * 0.8);
       let made = 0, open = 0, nD = 0;
       if (R) {
-        const per = R.per, BEAM = 12, on = rt < BEAM, rp = Math.max(0, Math.min(1, (rt - BEAM - 0.5) / 9));
+        const per = R.per, BEAM = RT_BEAM, on = rt < BEAM, rp = Math.max(0, Math.min(1, (rt - BEAM - RT_GAP) / RT_REP));
         const BL = [150, 205, 255], PK = [255, 70, 125], WH = [255, 255, 255];
         ctx.lineWidth = 1;
         if (on) { const nPh = Math.min(rPh.length, Math.max(2, Math.round(per * 5))); for (let i = 0; i < nPh; i++) { const m = rPh[i], u = (T / 0.6 + m.ph) % 1, a = add(m.o, sc(BD, -2 + 4 * u)); line(a, add(a, sc(BD, 0.45)), [170, 200, 255], 0.3); } }
@@ -534,7 +537,9 @@
           else { const fd = (1 - w) * (1 - w); dot(q, 2.6, OH, 0.14 * fd); dot(q, 1.6, OH, 0.9 * fd); }
         }
         ctx.globalCompositeOperation = 'lighter';
-        if (on) { const nS = Math.min(rSsb.length, Math.round(per * 33)); for (let i = 0; i < nS; i++) { const m = rSsb[i]; if (Math.sin(T * 7 + m.ph * 60) > 0.93) dot(m.p, 1.2, [255, 185, 110], 0.7); } }
+        /* One-strand breaks are mended in minutes, using the other strand as the pattern, so they go early. */
+        const ssbA = on ? 1 : Math.max(0, 1 - rp / 0.12);
+        if (ssbA > 0) { const nS = Math.min(rSsb.length, Math.round(per * 33)); for (let i = 0; i < nS; i++) { const m = rSsb[i]; if (Math.sin(T * 7 + m.ph * 60) > 0.93) dot(m.p, 1.2, [255, 185, 110], 0.7 * ssbA); } }
         nD = Math.min(rDsb.length, Math.round(per * RADN.dsb));
         for (let i = 0; i < nD; i++) {
           const d = rDsb[i], age = rt - d.tf * BEAM; if (age < 0) continue; made++;
@@ -545,11 +550,21 @@
       }
       ctx.globalCompositeOperation = 'source-over';
       if (R) {
-        const on = rt < 12, txt = on ? 'Beam on · ' + (R.per * rt / 12).toFixed(1) + ' of ' + R.per + ' Gy · breaks through both DNA strands so far: ' + made
-          : 'Beam off · repair over the next hours (sped up) · breaks still open: ' + open + ' of ' + nD;
+        /* One line while the beam is on, then a clock through the mending, then the ending, which is held. */
+        const on = rt < RT_BEAM, done = rt >= RT_END - 0.01;
+        const rpN = Math.max(0, Math.min(1, (rt - RT_BEAM - RT_GAP) / RT_REP)), hrs = rpN * RT_HOURS;
+        const clock = hrs < 1 ? Math.max(1, Math.round(hrs * 60)) + ' min after the session' : Math.round(hrs) + ' h after the session';
+        const lines = on
+          ? ['Beam on · ' + (R.per * rt / RT_BEAM).toFixed(1) + ' of ' + R.per + ' Gy · breaks through both DNA strands so far: ' + made]
+          : done
+            ? ['Settled, about a day later · ' + open + ' of ' + nD + ' breaks were never mended',
+               'The cell works on as usual and fails when it next tries to divide. Pick the course again to replay.']
+            : ['Beam off · ' + clock + ' (sped up) · breaks still open: ' + open + ' of ' + nD];
         ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-        const tw = Math.min(W - 24, ctx.measureText(txt).width); ctx.fillStyle = 'rgba(4,6,10,0.6)'; ctx.fillRect(9, 23, tw + 8, 20);
-        ctx.fillStyle = on ? 'rgba(190,220,255,0.98)' : 'rgba(255,150,180,0.98)'; ctx.fillText(txt, 13, 33, W - 24);
+        let wmax = 0; for (const l of lines) wmax = Math.max(wmax, ctx.measureText(l).width);
+        ctx.fillStyle = 'rgba(4,6,10,0.6)'; ctx.fillRect(9, 23, Math.min(W - 24, wmax) + 8, 20 + (lines.length - 1) * 16);
+        ctx.fillStyle = on ? 'rgba(190,220,255,0.98)' : 'rgba(255,150,180,0.98)'; ctx.fillText(lines[0], 13, 33, W - 24);
+        if (lines[1]) { ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(215,225,240,0.9)'; ctx.fillText(lines[1], 13, 49, W - 24); }
       }
       if (st.lb) {
         ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';

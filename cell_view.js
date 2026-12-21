@@ -260,6 +260,20 @@
     o.pertStem = o.pert.length ? stem(fabTop(o.pert), [-0.4, 0.88, -0.25]).map(x => ({p: x.p, c: SFC.pert, d: true})) : [];
     /* the drug Enhertu carries: about 8 per antibody, drawn as beads on the stem */
     o.pay = o.trasStem.length ? [2, 6, 10, 14, 17, 20, 23, 25].map(i => ({p: o.trasStem[Math.min(i, o.trasStem.length - 1)].p.slice(), c: SFC.pay, d: true})) : [];
+    /* One anchor per named part, so the labels point at the thing itself rather than at a guess.
+       Each is worked out from the measured coordinates: the top of the outside part, the middle of
+       the pairing arm, the middle of the kinase, and so on. */
+    const mid = (bs, f) => { const q = f ? bs.filter(f) : bs; if (!q.length) return null;
+      return [0, 1, 2].map(i => q.reduce((t, b) => t + b.p[i], 0) / q.length); };
+    const same = c => b => b.c === c;
+    o.aTop = o.her2.reduce((t, b) => (!t || b.p[1] > t[1]) ? b.p.slice() : t, null);
+    o.aArm = mid(o.her2, same(SFC.II));
+    o.aKin = mid(o.her2, same(SFC.kin));
+    o.aHer3 = o.her3 ? mid(o.her3, same(SFC.her3)) : null;
+    o.aNrg = o.nrg ? mid(o.nrg) : null;
+    o.aTras = mid(o.tras);
+    o.aPert = mid(o.pert);
+    o.aPay = o.pay.length ? o.pay[Math.floor(o.pay.length / 2)].p.slice() : null;
     return o;
   })();
   const SFHAVE = !!SF && SF.her2.length > 50 && !!SF.her3;
@@ -451,6 +465,15 @@
       const arrive = ease((within - 0.08) / 0.3);          // the drug coming in
       const pull = si === 4 ? ease((within - 0.5) / 0.28) : 0;   // Enhertu being taken inside
       const cut = si === 4 ? ease((within - 0.78) / 0.14) : 0;   // the tie cut, the drug let go
+      /* Labels: an anchor on the part, then a short line out to the text. Kept apart afterwards so
+         two never land on each other, and only drawn when the Labels tick is on. */
+      const lab = [];
+      const tag = (txt, pt, dx, dz, lift, col) => {
+        if (!pt) return;
+        const q = sfProj([pt[0] + dx, pt[1] + (lift || 0), pt[2] + dz]);
+        if (q[0] < -40 || q[0] > W + 40 || q[1] < 60 || q[1] > H - 80) return;
+        lab.push({t: txt, ax: q[0], ay: q[1], c: col || [215, 228, 245]});
+      };
       const push = (b, dx, dz, lift, col, r) => { const q = sfProj(sfAt(b, dx, dz, lift)); marks.push({x: q[0], y: q[1], z: q[2], c: col || b.c, r: (r || 2.3) * q[2], d: b.d, g: b.g}); };
       /* the membrane: two sheets of heads with the oily middle between them */
       for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) {
@@ -467,36 +490,77 @@
       /* the pair itself, at the middle: HER2 and, from scene 1 on, its partner and the signal */
       const sink = -pull * 150, gone = pull > 0.98 ? 1 : 0;
       for (const b of SF.her2) push(b, 0, 0, si === 4 ? sink : 0);
+      const zz = si === 4 ? sink : 0;
+      tag('HER2', SF.aTop, 0, 0, zz, SFC.I);
+      tag('its pairing arm', SF.aArm, 0, 0, zz, SFC.II);
+      tag('kinase, inside the cell', SF.aKin, 0, 0, zz, SFC.kin);
       if (si === 1) {
         const come = ease((within - 0.1) / 0.35), gap = (1 - come) * 90;
         for (const b of SF.her3) push(b, gap, gap * 0.4, 0);
         for (const b of SF.nrg) push(b, gap, gap * 0.4, 0, null, 2.8);
+        tag('the partner it pairs with', SF.aHer3, gap, gap * 0.4, 0, SFC.her3);
+        tag('growth signal', SF.aNrg, gap, gap * 0.4, 0, SFC.nrg);
       }
       if (si === 2 || si === 4) {
         const off = (1 - arrive) * 230;
         for (const b of SF.tras) push(b, off * 0.6, off, si === 4 ? sink : 0, null, 2.1);
         for (const b of SF.trasStem) push(b, off * 0.6, off, si === 4 ? sink : 0, null, 2.1);
         if (si === 4) for (const b of SF.pay) push(b, off * 0.6 + cut * (b.p[0] * 0.2 + 40), off, sink + cut * -170, null, 3.1);
+        tag(si === 4 ? 'Enhertu: the same antibody' : 'trastuzumab', SF.aTras, off * 0.6, off, si === 4 ? sink : 0, SFC.tras);
+        if (si === 4) tag('the drug it carries', SF.aPay, off * 0.6, off, sink, SFC.pay);
       }
       if (si === 3) {
         const off = (1 - arrive) * 230;
         for (const b of SF.pert) push(b, -off * 0.6, off, 0, null, 2.1);
         for (const b of SF.pertStem) push(b, -off * 0.6, off, 0, null, 2.1);
+        tag('pertuzumab, on the arm', SF.aPert, -off * 0.6, off, 0, SFC.pert);
       }
       /* scene 5 ends inside the cell: a stretch of DNA taking breaks from the drug */
       if (si === 4 && cut > 0) {
         for (let i = 0; i < 90; i++) {
           const u = i / 89, x = -200 + u * 400, y = -230 + Math.sin(u * 7) * 14, z = 60;
           const q = sfProj([x, y, z]); marks.push({x: q[0], y: q[1], z: q[2], c: SFC.dna, r: 2.4 * q[2]});
+          if (i === 10) tag('DNA, inside the cell', [x, y, z], 0, 0, 0, SFC.dna);
           if (cut > 0.4 && (i === 22 || i === 48 || i === 71)) { const w = sfProj([x, y, z]); marks.push({x: w[0], y: w[1], z: w[2], c: [255, 70, 125], r: 6 * w[2] * cut}); }
         }
       }
+      tag('the cell membrane', [-190, -15, 150], 0, 0, 0, [150, 180, 225]);
       marks.sort((a, b) => a.z - b.z);
       for (const m of marks) {
         const a = m.m ? 0.55 : m.d ? 0.55 : 0.45 + 0.5 * Math.min(1.1, m.r / 2.3);
         ctx.fillStyle = 'rgba(' + m.c[0] + ',' + m.c[1] + ',' + m.c[2] + ',' + a.toFixed(2) + ')';
         ctx.beginPath(); ctx.arc(m.x, m.y, Math.max(0.5, m.r), 0, 6.283); ctx.fill();
         if (m.g) { ctx.fillStyle = 'rgba(150,235,225,0.75)'; ctx.beginPath(); ctx.arc(m.x + 3.4, m.y - 2.6, Math.max(0.5, m.r * 0.8), 0, 6.283); ctx.fill(); }
+      }
+      /* The labels, once the picture is down. Each goes out to the nearer side, and any two that
+         would land on each other are pushed apart, so none is ever hidden by another. */
+      if (st.lb && lab.length) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle';
+        for (const L of lab) { L.right = L.ax >= W * 0.5; L.w = ctx.measureText(L.t).width; L.ty = L.ay; }
+        lab.sort((a, b) => a.ty - b.ty);
+        for (const side of [false, true]) {
+          const col = lab.filter(L => L.right === side);
+          for (let i = 1; i < col.length; i++) if (col[i].ty - col[i - 1].ty < 18) col[i].ty = col[i - 1].ty + 18;
+          const over = col.length ? col[col.length - 1].ty - (H - 92) : 0;
+          if (over > 0) for (const L of col) L.ty -= over;
+        }
+        /* Two columns down the sides, clear of the picture, so no label sits on what it names. */
+        const colL = Math.max(84, Math.round(W * 0.17)), colR = Math.min(W - 84, Math.round(W * 0.83));
+        for (const L of lab) {
+          const tx = L.right ? colR : colL;
+          const ex = L.right ? tx - 5 : tx + 5;              // where the line meets the text
+          ctx.strokeStyle = 'rgba(' + L.c + ',0.55)'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(L.ax, L.ay); ctx.lineTo(ex, L.ty); ctx.stroke();
+          ctx.fillStyle = 'rgba(' + L.c + ',0.9)';
+          ctx.beginPath(); ctx.arc(L.ax, L.ay, 2.4, 0, 6.283); ctx.fill();
+          ctx.textAlign = L.right ? 'left' : 'right';
+          const bx = L.right ? tx - 4 : tx - L.w - 4;
+          if (L.right ? tx + L.w > W - 6 : tx - L.w < 6) continue;   // no room on this side
+          ctx.fillStyle = 'rgba(4,6,10,0.72)'; ctx.fillRect(bx, L.ty - 8, L.w + 8, 16);
+          ctx.fillStyle = 'rgba(' + L.c + ',0.98)'; ctx.fillText(L.t, tx, L.ty);
+        }
+        ctx.textAlign = 'left';
       }
       /* wording */
       const S = SFSCENE[si];

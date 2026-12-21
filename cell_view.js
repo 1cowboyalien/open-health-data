@@ -62,6 +62,7 @@
 .cellsim .radonly{display:none}.cellsim.rad .radonly{display:block}.cellsim.rad .cards.radonly{display:grid}
 .cellsim button.radbtn{display:none}.cellsim.rad button.radbtn{display:inline-block}
 .cellsim.surf .hint{display:none}
+.cellsim.tl .zoom{bottom:46px}
 .cellsim .brows{display:flex;flex-direction:column;gap:3px;margin-top:8px}
 .cellsim .brow{display:grid;grid-template-columns:minmax(150px,1.5fr) minmax(60px,3fr) minmax(120px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer}
 .cellsim .brow:hover{background:rgba(125,150,195,0.10)}
@@ -291,6 +292,10 @@
     [8, 'Pertuzumab covers the arm', 'The blue clamp sits on the orange arm itself, the part HER2 needs in order to pair. With it covered, the pair cannot form and the message is never sent.'],
     [12, 'Enhertu: the same grip, carrying a drug', 'Enhertu is trastuzumab with about eight drug molecules tied to it (orange beads). It grips, the receptor and antibody are pulled inside, the tie is cut, and the drug goes to work on the DNA \u2014 the same kind of break radiation makes.']];
 
+  /* The viewer's time window and locked cursor. Read here, outside mount(), because inside it W is
+     the canvas width: the page declares both with let, so neither is a property of window. */
+  const tlWin = () => (typeof W !== 'undefined' && W && isFinite(W.a) && isFinite(W.b)) ? W : null;
+  const tlLock = () => (typeof LOCK !== 'undefined' && LOCK && isFinite(LOCK.t)) ? LOCK.t : null;
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
   function mount(body, h) {
@@ -307,7 +312,10 @@
     let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, sfT = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
     const SFROOM = () => SFHAVE && W >= 420 && H >= 260;   // the surface view needs this much canvas
     const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
-    const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (cuFit) cuFit(); };
+    const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h;
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      root.classList.toggle('tl', TLROOM());   // the zoom buttons move up when the strip is there
+      if (cuFit) cuFit(); };
     const L = k => !!st.layers[k] && !!LY[k];
 
     /* short row: always shown */
@@ -427,7 +435,19 @@
     cps.oninput = () => setCopies(cps.value);
     const setZoom = z => { zoom = Math.max(0.5, Math.min(4, z)); };
     zin.onclick = () => setZoom(zoom * 1.25); zout.onclick = () => setZoom(zoom / 1.25); zre.onclick = () => { zoom = 1; yaw = 0.6; pit = 0.22; };
-    cv.addEventListener('pointerdown', e => { drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
+    const tlPress = e => {
+      if (!TLROOM()) return false;
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (y < H - TLH - 6) return false;
+      for (const h of tlHit) if (x >= h.x - 3 && x <= h.x + h.w + 3) { setRad(h.k); return true; }
+      const w = tlWin();
+      if (w && typeof setLock === 'function') {
+        const t = w.a + (w.b - w.a) * Math.max(0, Math.min(1, (x - 12) / Math.max(1, W - 24)));
+        setLock(t);   // the same cursor every other panel follows
+      }
+      return true;
+    };
+    cv.addEventListener('pointerdown', e => { if (tlPress(e)) return; drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
     cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - lx) * 0.008; pit = Math.max(-1.3, Math.min(1.3, pit + (e.clientY - ly) * 0.008)); lx = e.clientX; ly = e.clientY; });
     const up = () => { drag = false; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.926)); }, {passive: false});
@@ -446,6 +466,63 @@
     const cRad = []; for (let i = 0; i < 26; i++) cRad.push({x: rnd(), y: rnd() * 11, tf: rnd(), ang: (rnd() - 0.5) * 1.5, sd: rnd()});
     const cWat = []; for (let i = 0; i < 70; i++) cWat.push({x: rnd(), y: rnd() * 12});
     const ctext = (t, x, y, col, sz) => { ctx.font = (sz || 10) + 'px -apple-system,system-ui,sans-serif'; ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    /* ---------- the timeline strip under the picture ----------
+       The panel is not a time chart, but what it plays did happen on a date, so a strip along the
+       bottom puts it on the viewer's own time window: one mark per radiation course at its real
+       dates, the span of the window, and a line where the viewer's cursor sits (or today). Clicking
+       a mark picks that course; clicking anywhere else on the strip moves the shared cursor there.
+       The dates come from the data file, never from this code. */
+    const TLH = 34;                                   // how much of the picture the strip takes
+    const TLPAD = () => (TLROOM() ? TLH : 0);
+    const TLROOM = () => RC.some(c => c.from) && W >= 380 && H >= 260;
+    const tlAt = (t, x0, wpx) => { const w = tlWin(); return x0 + wpx * (t - w.a) / (w.b - w.a); };
+    const tlSpan = ms => { const d = ms / 86400000;
+      return d >= 730 ? (d / 365.25).toFixed(1) + ' years' : d >= 60 ? Math.round(d / 30.44) + ' months' : Math.round(d) + ' days'; };
+    const tlFmt = t => { const d = new Date(t); return MON3[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+    const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    let tlHit = [];                                   // where each course mark was drawn, for clicks
+    function drawTimeline() {
+      const w = tlWin(); if (!w) return;
+      const y = H - TLH, x0 = 12, wpx = W - 24;
+      tlHit = [];
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(2,4,8,0.82)'; ctx.fillRect(0, y - 6, W, TLH + 6);
+      ctx.fillStyle = 'rgba(125,150,195,0.30)'; ctx.fillRect(x0, y + 9, wpx, 3);
+      /* one mark per course, at the dates it ran */
+      for (const c of RC) {
+        if (!c.from) continue;
+        const a = Date.parse(c.from + 'T00:00:00Z'), b = Date.parse((c.to || c.from) + 'T00:00:00Z');
+        if (!isFinite(a) || b < w.a || a > w.b) continue;
+        const xa = Math.max(x0, tlAt(a, x0, wpx)), xb = Math.min(x0 + wpx, tlAt(b, x0, wpx));
+        const on = R && c.k === R.k, bw = Math.max(3, xb - xa);
+        ctx.fillStyle = on ? 'rgba(255,170,90,0.98)' : 'rgba(170,195,235,0.72)';
+        ctx.fillRect(xa, y + 4, bw, 13);
+        tlHit.push({k: c.k, x: xa, w: bw, y: y + 2, h: 17});
+        if (on) { ctx.font = '10px -apple-system,system-ui,sans-serif';
+          const t = c.label, tw = ctx.measureText(t).width;
+          ctx.fillStyle = 'rgba(255,205,150,0.98)';
+          ctx.fillText(t, Math.max(x0, Math.min(W - tw - 12, xa + bw / 2 - tw / 2)), y + 1); }
+      }
+      /* where the viewer's cursor sits, or today */
+      const lk = tlLock() != null ? tlLock() : Date.now();
+      if (lk >= w.a && lk <= w.b) {
+        const x = tlAt(lk, x0, wpx);
+        ctx.strokeStyle = 'rgba(120,185,255,0.95)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x, y + 1); ctx.lineTo(x, y + 20); ctx.stroke();
+        ctx.fillStyle = 'rgba(120,185,255,0.95)';
+        ctx.beginPath(); ctx.arc(x, y + 1, 3, 0, 6.283); ctx.fill();
+      }
+      ctx.font = '10px -apple-system,system-ui,sans-serif';
+      ctx.fillStyle = 'rgba(165,185,215,0.9)';
+      ctx.fillText(tlFmt(w.a), x0, y + 29);
+      const sp = tlSpan(w.b - w.a) + ' in view';
+      ctx.textAlign = 'center'; ctx.fillText(sp, W / 2, y + 29);
+      ctx.textAlign = 'right'; ctx.fillText(tlFmt(w.b), x0 + wpx, y + 29);
+      ctx.restore();
+    }
+
     /* The surface close-up takes the whole picture rather than sitting in a corner of it: the
        receptors need the room, and stacking boxes over the cell made it unreadable. Drag turns it
        and + - zoom, the same as the cell. One scene at a time, on a loop. */
@@ -546,7 +623,7 @@
         for (const side of [false, true]) {
           const col = lab.filter(L => L.right === side);
           for (let i = 1; i < col.length; i++) if (col[i].ty - col[i - 1].ty < 18) col[i].ty = col[i - 1].ty + 18;
-          const over = col.length ? col[col.length - 1].ty - (H - 92) : 0;
+          const over = col.length ? col[col.length - 1].ty - (H - 92 - TLPAD()) : 0;
           if (over > 0) for (const L of col) L.ty -= over;
         }
         /* Two columns down the sides, clear of the picture, so no label sits on what it names. */
@@ -579,10 +656,11 @@
       const a0 = sfProj([0, 0, 0]), a1 = sfProj([100, 0, 0]);
       const sbw = Math.abs(a1[0] - a0[0]);
       ctx.strokeStyle = 'rgba(205,218,240,0.85)'; ctx.lineWidth = 1; ctx.beginPath();
-      ctx.moveTo(W - sbw - 14, H - 16); ctx.lineTo(W - 14, H - 16); ctx.stroke();
+      const fy = H - TLPAD();
+      ctx.moveTo(W - sbw - 14, fy - 16); ctx.lineTo(W - 14, fy - 16); ctx.stroke();
       ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.textAlign = 'right';
-      ctx.fillText('10 nm', W - 14, H - 21);
-      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom', W - 14, H - 38);
+      ctx.fillText('10 nm', W - 14, fy - 21);
+      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom', W - 14, fy - 38);
       /* which scene, and a key to the colours */
       ctx.textAlign = 'left'; ctx.font = '10px -apple-system,system-ui,sans-serif';
       const keys = [['HER2', SFC.I], ['its arm', SFC.II], ['kinase', SFC.kin], ['partner', SFC.her3],
@@ -590,12 +668,12 @@
       let kx = 13;
       for (const [nm, col] of keys) {
         const w = ctx.measureText(nm).width; if (kx + w + 22 > W - sbw - 24) break;
-        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, H - 62, 8, 8);
-        ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, H - 55); kx += w + 24;
+        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, fy - 62, 8, 8);
+        ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, fy - 55); kx += w + 24;
       }
       for (let i = 0; i < SFSCENE.length; i++) {
         ctx.fillStyle = i === si ? 'rgba(235,242,255,0.95)' : 'rgba(120,140,175,0.6)';
-        ctx.fillRect(13 + i * 16, H - 76, 11, 3);
+        ctx.fillRect(13 + i * 16, fy - 76, 11, 3);
       }
     }
     function wrapText(txt, x, y, max, lh, maxLines) {
@@ -743,7 +821,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
       sfT += dt;
-      if (st.prot && SFROOM()) { drawSurface(); return; }   // the surface view takes the whole picture
+      if (st.prot && SFROOM()) { drawSurface(); if (TLROOM()) drawTimeline(); return; }   // the surface view takes the whole picture
       /* Runs to the settled state, holds it for RT_HOLD seconds so the ending can be read, then plays again. */
       dimF = R ? 0.5 : 1;
       if (R) { if (rt < RT_END) rt = Math.min(rt + dt, RT_END); else { hold += dt; if (hold >= RT_HOLD) { rt = 0; hold = 0; } } }
@@ -852,12 +930,13 @@
         ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         for (const l of labels) { if (!l[2]()) continue; const p = typeof l[1] === 'function' ? l[1]() : l[1], q = proj(p), tw = ctx.measureText(l[0]).width, tx = (q[0] + tw + 14 > W - 56) ? q[0] - tw - 10 : q[0] + 8; ctx.fillStyle = 'rgba(4,6,10,0.55)'; ctx.fillRect(tx - 3, q[1] - 9, tw + 6, 18); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText(l[0], tx, q[1]); ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); }
       }
-      const bx = W - 30, by = 44, bh = Math.max(60, H - 120);
+      const bx = W - 30, by = 44, bh = Math.max(60, H - 120 - TLPAD());
       for (let i = 0; i < 60; i++) { const c = ramp(1 - i / 59); ctx.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'; ctx.fillRect(bx, by + i * bh / 60, 12, bh / 60 + 1); }
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       ctx.fillText('more energy', W - 10, by - 12); ctx.fillText('less', W - 10, by + bh + 12); ctx.fillText('relative scale, simulated', W - 10, by + bh + 27);
       if (drug !== 'none') { ctx.fillStyle = 'rgb(60,215,200)'; ctx.fillRect(W - 100, by + bh + 38, 9, 9); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText('= the drug', W - 10, by + bh + 43); }
       if (R && st.closeup) drawCloseup();   // last, so nothing is drawn over it
+      if (TLROOM()) drawTimeline();
     }
     body.appendChild(root);
     body._cellStop = () => { dead = true; };

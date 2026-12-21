@@ -702,7 +702,7 @@ function updateBar(){$('mCompare').textContent='Compare selected ('+sel.length+'
  $('hint').textContent=mode==='compare'?'Hover any chart to line up a date across all of them.':''}
 /* phone (sideways or upright): a chart you haven't resized gets at most the screen height less its panel's title and buttons, so one panel fills the view */
 function hOf(id,def){return heights[id]||(document.documentElement.classList.contains('fitwide')||matchMedia('(max-width:760px)').matches?Math.max(200,Math.min(def,innerHeight-170)):def)}
-function setH(id,h){heights[id]=Math.max(70,Math.min(600,h));store.set('heights',heights)}
+function setH(id,h){heights[id]=Math.max(70,Math.min(1600,h));store.set('heights',heights)}
 
 /* Stage order: every panel in the Stage has ↑↓. One list holds the order: in Compare it is the
    chart panels (sel) with the Treatment panel ('__tx') at txPos; in One test view it is the

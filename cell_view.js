@@ -23,7 +23,7 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   /* The close-up went from an extra to part of the picture, so switch it on once even for a browser
      that saved a view before it existed. After that the button decides, and this never runs again. */
@@ -168,8 +168,9 @@
     other: 'TNFAIP3 (also called A20) is a brake on the NF-kB chain, which handles inflammation signals. CTCFL (also called BORIS) helps organize DNA and is normally active only in the testis; some tumors switch it on.'};
   /* radiation: rough textbook averages per gray (Gy) for X-rays of a few million volts and one cell about 15 micrometres across */
   /* The session, then the mending. RT_BEAM is the beam, RT_REP the hours after it, and the clock then holds
-     at the settled state: some breaks are never mended, and that is what the whole treatment rests on. */
-  const RT_BEAM = 12, RT_GAP = 0.5, RT_REP = 16, RT_END = RT_BEAM + RT_GAP + RT_REP, RT_HOURS = 24;
+     at the settled state for RT_HOLD seconds -- some breaks are never mended, and that is what the whole
+     treatment rests on -- before looping back to the start. */
+  const RT_BEAM = 12, RT_GAP = 0.5, RT_REP = 16, RT_END = RT_BEAM + RT_GAP + RT_REP, RT_HOURS = 24, RT_HOLD = 7;
   const RADN = {ph: 250000, hit: 15, ion: 350000, oh: 90000, dsb: 30, pj: 1.8, degc: 0.00024};
   const RADG = [
     'The beam is made of X-ray photons: packets of light with no charge, each carrying up to a few million electron-volts, about a million times the energy of a photon of visible light.',
@@ -185,13 +186,25 @@
     'A cell with wrongly joined or open breaks usually keeps working until it next tries to divide, and fails then. That is one reason a treated lesion changes over weeks, not hours. It is not the only ending: some cells die earlier by a built-in death programme, some make a mess of one division and leave unusable fragments, and some settle into a long rest and stop dividing. A rested cell is not always finished with: cells that looked settled after a large dose have been seen to start dividing again weeks later. Healthy cells get the same kinds of damage; shaping the dose to the target and splitting it into sessions is how the difference is made.',
     'The four stages run at very different speeds: energy deposited in a millionth of a billionth of a second, water split within a trillionth, radicals done reacting within billionths, repair over hours. They look simultaneous here because photons keep arriving all through a session, so while one electron is still ionising, an earlier one\'s radicals are already reacting and earlier breaks are already being repaired.',
     'On the energy map: a whole session leaves less energy in the cell than the cell burns by itself in a few seconds, and warms it by thousandths of a degree. Radiation works by where the energy lands, not by how much there is. What it does switch on is the repair crew (turn on the DNA repair group to see it light up).'];
-  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated. The clock: the beam, then the mending over about a day, sped up, and then it stops at the ending and stays there, because the ending is the point. Pick the course again to play it once more. One-strand breaks go out in the first minutes, mended off the other strand; breaks through both strands take hours, and a few are never mended at all. That last number is what the whole treatment rests on: if every break were mended, radiation would do nothing. The share left unmended here is a drawn proportion in the range the literature gives, not a measurement of her cells, and whether a break was wrongly rejoined or simply left open is not told apart in this picture.';
+  const RADKEY = 'Radiation key. Pale streaks: photons passing through, 1 drawn for about 2,500 real ones. White flash: a photon hitting an electron inside this cell, drawn one for one. Blue trails: electrons knocked loose, each dot a place where one tore another electron off a molecule; trails that start outside the cell are drawn 1 for about 100. A real electron of this energy runs on for millimetres, through hundreds of cells, so a trail here is only the short piece that crosses this one. White pops on the trails: a water molecule splitting, within a trillionth of a second. Pale green dots: hydroxyl radicals (•OH) from that water, 1 drawn for about 1,900; each drifts as the square root of time, the way diffusion goes, and nearly all fade without reaching anything, which is what scavenging looks like. The few that hold their brightness are the ones born within a few nanometres of the DNA. Their real walk is about 6 nanometres, roughly a thousandth of the width of this cell, so it is drawn far larger than life. Orange flickers in the nucleus: one-strand breaks, 1 for about 30. Pink: a break through both DNA strands, drawn one for one; most fade as the cell rejoins them, a few stay. How many of each: textbook averages per gray for a typical cell, scaled to the dose of one session. Where each lands, and the timing: simulated. The clock: the beam, then the mending over about a day, sped up, and then it holds at the ending for a few seconds, because the ending is the point, before the session plays again from the start. One-strand breaks go out in the first minutes, mended off the other strand; breaks through both strands take hours, and a few are never mended at all. That last number is what the whole treatment rests on: if every break were mended, radiation would do nothing. The share left unmended here is a drawn proportion in the range the literature gives, not a measurement of her cells, and whether a break was wrongly rejoined or simply left open is not told apart in this picture.';
   const CUKEY = 'Close-up key. The box is 24 nanometres of this cell beside one stretch of DNA, with every distance drawn to scale, which the big picture cannot do: there a radical\'s whole walk would be under one pixel. Measured, and to scale here: DNA is 2 nm across, a hydroxyl radical covers about 6 nm before something consumes it (the dashed line), and its distance grows as the square root of time. White pop: a water molecule splitting. Green dot: the radical from it. Radicals born above the dashed line fade out without arriving, which is the usual ending. Those born below it reach the strand, and the white flash is the moment one pulls a hydrogen off the sugar backbone. Then oxygen decides: pink means the damage is locked in, teal means a sulfur-carrying molecule handed the hydrogen back and the lesion is undone. '
     + 'What is NOT to scale, and matters. How crowded it is: a gray makes about 175 hydroxyl radicals in a cubic micrometre of water, so a box this small would see one only once in the number of boxes given at the top, for a whole session. The dots here are drawn thousands of times denser, or there would be nothing to watch. At molecular scale the damage radiation does is extremely sparse, and that is a real and surprising thing about it. Time: the walk takes billionths of a second and mending takes hours, and both run on the same few-second loop here. Arrival: every radical born inside 6 nm is drawn reaching the DNA, while a real one takes a three-dimensional random walk and many born that close still miss or are consumed first; 6 nm is an average, not a wall. Spacing: real ionisations come in small clusters along one electron\'s path rather than spread evenly, and clustered damage is the kind hardest to mend. And the DNA is drawn bare, where in a cell it is wound on proteins that soak up many radicals before they arrive. The share that sticks (about three quarters with normal oxygen, about a quarter with low) stands for the measured oxygen effect of roughly threefold; it is a drawn proportion, not a measurement of these molecules.';
   const CUNOTE = 'The close-up (\U0001f52c Close-up, with radiation on) is the same chain at the scale it happens on. A cell is about 15 micrometres across and a radical travels about 6 nanometres, so the whole of what the close-up shows would be about a thousandth of the width of the cell in the main picture. The "Oxygen: normal / low" button switches the ending: with oxygen most of the damage is locked in, without it most is handed back. That is why a tumor starved of oxygen is roughly three times harder to kill with radiation, and why oxygen in a tumor is something radiation doctors care about. Whether any part of her tumor is short of oxygen is not something the records on hand measure. One thing to hold on to while watching it: the distances are true but the crowd is not. A box this small would really see a radical only once in many hundreds of such boxes over a whole session, so what is drawn as a steady shower is in life a rare, scattered event. The key under the picture gives the number and lists what else is simplified.';
   const CMPKEY = 'Compare repair key. Two cells side by side, each the same close-up at the same scale, with exactly the same damage arriving: the radicals start in the same places at the same moments on both sides, because a tumor cell and a healthy cell take much the same damage per gray. The only difference drawn is what happens afterwards. On the left a locked-in break (pink) is mended and goes out quickly. On the right it stays far longer, and the running count under each strand is how many are open at that moment. The repair speeds here are an illustration, not a measurement: nothing on hand measures how fast a break is mended in either cell. What the records do show about the repair crew is in its own gene group.';
   const CMPNOTE = 'Why a healthy cell is not drawn with less damage. The same photons, the same water and the same radicals reach both, so a healthy cell in the beam gets much the same number of breaks per gray as a tumor cell. Drawing fewer of them in the healthy cell would teach something untrue. The real difference radiation treatment leans on is partly that the dose is shaped onto the target and split into sessions, and partly that cells differ in how well they mend what they get. That is why the comparison here holds the damage the same and changes only the clearing. Which repair genes are short in this tumor, if any, is in the DNA repair crew group, which reads from her records; how fast her tumor cells actually mend a break has not been measured, so the speeds here stand for the idea, not for her. It is an area of interest, and a fair question for the care team.';
   const RC = (C.rad && C.rad.courses) || [];
+  /* Radiation and the repair comparison became the point of the panel, so switch both on once, even for a browser
+     that saved a view before. After that the ☢ and ⇄ buttons decide, and this never runs again. */
+  if (!st.radOn1) {
+    st.radOn1 = true; st.cmp = true;
+    const k = (C.rad && C.rad.start) || (RC[0] && RC[0].k);
+    if (k && RC.some(c => c.k === k)) { st.rad = k; st.radLast = k; }
+    save();
+    /* The panel also grew taller. A browser that saved a shorter height kept the old small picture,
+       so drop that saved height once and let the new default stand; − / + set it again from there. */
+    const hh = store.get('heights', {});
+    if (hh[ID] && hh[ID] < 640) { delete hh[ID]; store.set('heights', hh); try { delete heights[ID]; } catch (e) {} }
+  }
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
   function mount(body, h) {
@@ -205,7 +218,7 @@
     stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
     const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
     const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (cuFit) cuFit(); };
     const L = k => !!st.layers[k] && !!LY[k];
@@ -284,7 +297,7 @@
       r6.textContent = 'about ' + big(R.per * RADN.oh);
     };
     const setRad = k => {
-      R = RC.find(c => c.k === k) || null; st.rad = R ? R.k : 'none'; if (R) st.radLast = R.k; save(); rt = 0; markRad();
+      R = RC.find(c => c.k === k) || null; st.rad = R ? R.k : 'none'; if (R) st.radLast = R.k; save(); rt = 0; hold = 0; markRad();
       if (R) { focus = -1; sb.forEach(x => x.classList.remove('on')); endBuild(); }
       showDetail();
     };
@@ -321,7 +334,7 @@
     const up = () => { drag = false; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.926)); }, {passive: false});
 
-    const proj = p => { const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit); const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, f = 3.2 / (3.2 - z), s = Math.min(H * 0.4, W * 0.36) * zoom; return [W * 0.46 + x * f * s, H * 0.5 - y * f * s, f * zoom * Math.min(1, H / 560 + 0.25)]; };
+    const proj = p => { const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit); const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy, y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp, f = 3.2 / (3.2 - z), s = Math.min(H * 0.455, W * 0.40) * zoom; return [W * 0.46 + x * f * s, H * 0.5 - y * f * s, f * zoom * Math.min(1, H / 560 + 0.25)]; };
     const dot = (p, r, col, a) => { const q = proj(p); ctx.fillStyle = 'rgba(' + col[0] + ',' + col[1] + ',' + col[2] + ',' + a + ')'; ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(0.4, r * q[2]), 0, 6.283); ctx.fill(); };
     /* The close-up: a box of CNM nanometres of this cell beside the DNA, drawn at true relative scale
        (the main picture cannot be: a radical's whole walk there is under a pixel). Flat, not projected.
@@ -467,7 +480,9 @@
       if (playing) { tl += dt / 18; if (tl >= 1) { tl = 1; setPlay(false); } tls.value = Math.round(tl * 100); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
-      dimF = R ? 0.5 : 1; if (R) { rt = Math.min(rt + dt, RT_END); }   // runs to the settled state and stays there
+      /* Runs to the settled state, holds it for RT_HOLD seconds so the ending can be read, then plays again. */
+      dimF = R ? 0.5 : 1;
+      if (R) { if (rt < RT_END) rt = Math.min(rt + dt, RT_END); else { hold += dt; if (hold >= RT_HOLD) { rt = 0; hold = 0; } } }
       const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), DG = DRUG[drug] || DRUG.none, fire = DG.fire, rd = DG.rd == null ? 1 : DG.rd, rc = DG.rc == null ? 1 : DG.rc, resp = 0.35 + 0.65 * fire;
       for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
       for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
@@ -561,7 +576,7 @@
           ? ['Beam on · ' + (R.per * rt / RT_BEAM).toFixed(1) + ' of ' + R.per + ' Gy · breaks through both DNA strands so far: ' + made]
           : done
             ? ['Settled, about a day later · ' + open + ' of ' + nD + ' breaks were never mended',
-               'The cell works on as usual and fails when it next tries to divide. Pick the course again to replay.']
+               'The cell works on as usual and fails when it next tries to divide. Playing again in a moment.']
             : ['Beam off · ' + clock + ' (sped up) · breaks still open: ' + open + ' of ' + nD];
         ctx.font = '12px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
         let wmax = 0; for (const l of lines) wmax = Math.max(wmax, ctx.measureText(l).width);
@@ -589,7 +604,7 @@
 
   /* ================= plug into the viewer's hooks ================= */
   const o = {isId: MRD.isId, title: MRD.title, unit: MRD.unit, h0: MRD.h0, panel: MRD.panel, refresh: MRD.refresh, section: MRD.section};
-  const mine = id => id === ID, H0 = 440;
+  const mine = id => id === ID, H0 = 640;   /* tall enough that the cell fills the picture; − / + still change it */
   MRD.isId = id => mine(id) || o.isId(id);
   MRD.title = id => mine(id) ? TITLE : o.title(id);
   MRD.unit = id => mine(id) ? (C.unit || '') : o.unit(id);

@@ -46,6 +46,15 @@ DOMAINS = [
 TM_FROM, TM_TO = 653, 675          # the membrane-crossing helix, modelled
 ECD_ID, ECD_CHAIN = "6OGE", "A"
 KIN_ID, KIN_CHAIN = "3PP0", "A"
+# 6OGE holds both antibodies bound to that same HER2, so their positions come out of the same
+# experiment and need no guesswork. Which Fab is which was read off the file's own entity names
+# and confirmed by contact: pertuzumab touches HER2 150-337 (domain II, the arm), trastuzumab
+# touches 579-627 (domain IV, by the membrane).
+FABS = {"pertuzumab": ("B", "C", "the arm HER2 pairs with (domain II)"),
+        "trastuzumab": ("D", "E", "domain IV, close to the membrane")}
+# 7MN5 is a HER2 ECD paired with HER3 and the growth signal that brings them together.
+PAIR_ID = "7MN5"
+PAIR_HER2, PAIR_HER3, PAIR_NRG = "B", "A", "H"
 
 
 def fetch(pdb_id, keep):
@@ -158,14 +167,99 @@ def turn_to_y(pts, axis):
     return out
 
 
-def stand_up(pts, head_first=True):
-    """Centre, stand on the long axis, and make sure the chain starts at the top."""
+def stand_up(pts, head_first=True, others=()):
+    """Centre, stand on the long axis, and make sure the chain starts at the top.
+
+    Anything in `others` is carried through exactly the same move, so chains solved in one
+    experiment (the two antibody Fabs, the partner receptor) keep their measured positions
+    relative to this one.
+    """
     c = centre(pts)
-    pts = [[p[0], p[1] - c[0], p[2] - c[1], p[3] - c[2]] for p in pts]
-    pts = turn_to_y(pts, long_axis(pts))
+    shift = lambda q: [[p[0], p[1] - c[0], p[2] - c[1], p[3] - c[2]] for p in q]
+    pts, others = shift(pts), [shift(o) for o in others]
+    axis = long_axis(pts)
+    pts, others = turn_to_y(pts, axis), [turn_to_y(o, axis) for o in others]
     if head_first and pts[0][2] < pts[-1][2]:      # flip: first residue must be the high one
-        pts = [[p[0], -p[1], -p[2], p[3]] for p in pts]
-    return pts
+        flip = lambda q: [[p[0], -p[1], -p[2], p[3]] for p in q]
+        pts, others = flip(pts), [flip(o) for o in others]
+    return (pts, others) if others else pts
+
+
+def kabsch(P, Q):
+    """The rotation and shift that best lays point set P onto Q (both lists of 3-tuples)."""
+    n = len(P)
+    cp = [sum(p[i] for p in P) / n for i in range(3)]
+    cq = [sum(q[i] for q in Q) / n for i in range(3)]
+    h = [[0.0] * 3 for _ in range(3)]
+    for p, q in zip(P, Q):
+        a = [p[i] - cp[i] for i in range(3)]
+        b = [q[i] - cq[i] for i in range(3)]
+        for i in range(3):
+            for j in range(3):
+                h[i][j] += a[i] * b[j]
+    r = _svd_rot(h)
+    return r, cp, cq
+
+
+def _svd_rot(h):
+    """Rotation from the covariance matrix, by Jacobi eigen-decomposition of h^T h (no numpy)."""
+    hth = [[sum(h[k][i] * h[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    v = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+    a = [row[:] for row in hth]
+    for _ in range(100):
+        p, q, big = 0, 1, 0.0
+        for i in range(3):
+            for j in range(i + 1, 3):
+                if abs(a[i][j]) > big:
+                    big, p, q = abs(a[i][j]), i, j
+        if big < 1e-12:
+            break
+        th = 0.5 * math.atan2(2 * a[p][q], a[p][p] - a[q][q])
+        c, sn = math.cos(th), math.sin(th)
+        for k in range(3):
+            akp, akq = a[k][p], a[k][q]
+            a[k][p], a[k][q] = c * akp + sn * akq, -sn * akp + c * akq
+        for k in range(3):
+            apk, aqk = a[p][k], a[q][k]
+            a[p][k], a[q][k] = c * apk + sn * aqk, -sn * apk + c * aqk
+        for k in range(3):
+            vkp, vkq = v[k][p], v[k][q]
+            v[k][p], v[k][q] = c * vkp + sn * vkq, -sn * vkp + c * vkq
+    ev = [a[i][i] for i in range(3)]
+    order = sorted(range(3), key=lambda i: -ev[i])
+    vv = [[v[i][o] for o in order] for i in range(3)]
+    sig = [math.sqrt(max(ev[o], 1e-12)) for o in order]
+    u = [[0.0] * 3 for _ in range(3)]
+    for j in range(2):
+        col = [sum(h[i][k] * vv[k][j] for k in range(3)) / sig[j] for i in range(3)]
+        for i in range(3):
+            u[i][j] = col[i]
+    u[0][2] = u[1][0] * u[2][1] - u[2][0] * u[1][1]
+    u[1][2] = u[2][0] * u[0][1] - u[0][0] * u[2][1]
+    u[2][2] = u[0][0] * u[1][1] - u[1][0] * u[0][1]
+    # R = V * U^T, with the third column of V flipped if that would mirror rather than rotate
+    r = [[sum(vv[i][k] * u[j][k] for k in range(3)) for j in range(3)] for i in range(3)]
+    det = (r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+           - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+           + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]))
+    if det < 0:
+        for i in range(3):
+            vv[i][2] = -vv[i][2]
+        r = [[sum(vv[i][k] * u[j][k] for k in range(3)) for j in range(3)] for i in range(3)]
+    return r
+
+
+def apply_fit(pts, r, cp, cq):
+    """Move points that live in P's frame into Q's frame."""
+    out = []
+    for p in pts:
+        v = [p[1] - cp[0], p[2] - cp[1], p[3] - cp[2]]
+        out.append([p[0]] + [sum(r[i][k] * v[k] for k in range(3)) + cq[i] for i in range(3)])
+    return out
+
+
+def rmsd(P, Q):
+    return math.sqrt(sum(math.dist(p, q) ** 2 for p, q in zip(P, Q)) / len(P))
 
 
 def tm_helix(top, bottom):
@@ -190,33 +284,74 @@ def main():
     keep = "--keep" in sys.argv
     ecd_path, ecd_text = fetch(ECD_ID, keep)
     kin_path, kin_text = fetch(KIN_ID, keep)
-    ecd_rows, kin_rows = atom_rows(ecd_text), atom_rows(kin_text)
+    pair_path, pair_text = fetch(PAIR_ID, keep)
+    ecd_rows, kin_rows, pair_rows = atom_rows(ecd_text), atom_rows(kin_text), atom_rows(pair_text)
 
-    ecd = stand_up(backbone(ecd_rows, ECD_CHAIN))
-    kin = stand_up(backbone(kin_rows, KIN_CHAIN), head_first=False)
+    raw_ecd = backbone(ecd_rows, ECD_CHAIN)
     glyco = sugar_sites(ecd_rows, ECD_CHAIN)
 
-    # The membrane sits at y = 0: the outside part above it, the kinase below.
+    # --- the partner receptor, laid onto this HER2 while it was still in 6OGE's own frame ---
+    p_her2 = backbone(pair_rows, PAIR_HER2)
+    p_her3 = backbone(pair_rows, PAIR_HER3)
+    p_nrg = backbone(pair_rows, PAIR_NRG)
+    by_n = {q[0]: q[1:] for q in raw_ecd}
+    shared = [(q[1:], by_n[q[0]]) for q in p_her2 if q[0] in by_n]
+    fit_note, partner_ok = "", len(shared) > 150
+    if partner_ok:
+        rot, cp, cq = kabsch([a for a, _ in shared], [b for _, b in shared])
+        moved = apply_fit([[0] + list(a) for a, _ in shared], rot, cp, cq)
+        err = rmsd([tuple(m[1:]) for m in moved], [b for _, b in shared])
+        fit_note = ("laid onto this HER2 on %d shared residues, %.1f A apart on average"
+                    % (len(shared), err))
+        sys.stderr.write("partner fit: %s\n" % fit_note)
+        p_her3 = apply_fit(p_her3, rot, cp, cq)
+        p_nrg = apply_fit(p_nrg, rot, cp, cq)
+
+    # --- stand the whole assembly up together ---
+    carry = []
+    fab_keys = []
+    for name, (lc, hc, _) in FABS.items():
+        for ch in (lc, hc):
+            carry.append(backbone(ecd_rows, ch))
+            fab_keys.append((name, ch))
+    n_fab = len(carry)
+    carry += [p_her3, p_nrg]
+    ecd, moved = stand_up(raw_ecd, others=carry)
+    fabs_moved, partner_moved, nrg_moved = moved[:n_fab], moved[n_fab], moved[n_fab + 1]
+    kin = stand_up(backbone(kin_rows, KIN_CHAIN), head_first=False)
+
+    # --- the membrane at y = 0: the outside part above it, the kinase below ---
     foot = min(p[2] for p in ecd)
-    ecd = [[p[0], p[1], p[2] - foot + 2.0, p[3]] for p in ecd]
+    lift = lambda q: [[p[0], p[1], p[2] - foot + 2.0, p[3]] for p in q]
+    ecd = lift(ecd)
+    fabs_moved = [lift(f) for f in fabs_moved]
+    partner_moved, nrg_moved = lift(partner_moved), lift(nrg_moved)
     kmid = sum(p[2] for p in kin) / len(kin)
     kin = [[p[0], p[1], p[2] - kmid - 42.0, p[3]] for p in kin]
 
-    last = ecd[-1]
-    first = kin[0]
+    last, first = ecd[-1], kin[0]
     tm = tm_helix([last[1], last[2], last[3]], [first[1], first[2] + 6.0, first[3]])
 
     rnd = lambda pts: [[p[0], round(p[1], 1), round(p[2], 1), round(p[3], 1)] for p in pts]
+    fabs = {}
+    for (name, ch), pts in zip(fab_keys, fabs_moved):
+        fabs.setdefault(name, []).append(rnd(pts))
+
     data = {
-        "note": "One HER2 receptor. Measured backbone coordinates from the Protein Data Bank; "
-                "see 'sources'. Distances are angstroms (1 A = 0.1 nanometre). The membrane "
-                "sits at y = 0, the outside of the cell above it.",
+        "note": "One HER2 receptor, the two antibodies that bind it, and the partner it pairs with. "
+                "Measured backbone coordinates from the Protein Data Bank; see 'sources'. Distances "
+                "are angstroms (1 A = 0.1 nanometre). The membrane sits at y = 0, the outside of the "
+                "cell above it.",
         "domains": DOMAINS,
         "tm_range": [TM_FROM, TM_TO],
         "glyco": glyco,
         "ecd": rnd(ecd),
         "tm": rnd(tm),
         "kin": rnd(kin),
+        "fabs": fabs,
+        "fab_where": {k: v[2] for k, v in FABS.items()},
+        "partner": ({"name": "HER3", "ecd": rnd(partner_moved), "signal": rnd(nrg_moved)}
+                    if partner_ok else None),
         "sources": {
             "ecd": {"pdb": ECD_ID, "chain": ECD_CHAIN, "what": "the outside part of HER2, "
                     "residues %d-%d, and its sugars" % (ecd[0][0], ecd[-1][0]),
@@ -224,6 +359,16 @@ def main():
             "kin": {"pdb": KIN_ID, "chain": KIN_CHAIN, "what": "the kinase inside the cell, "
                     "residues %d-%d" % (kin[0][0], kin[-1][0]),
                     "method": "X-ray crystallography", "measured": True},
+            "fabs": {"pdb": ECD_ID, "what": "the business end of trastuzumab and of pertuzumab, "
+                     "bound to that same HER2 in that same experiment, so where each sits on the "
+                     "receptor is measured, not placed by us",
+                     "method": "cryo-electron microscopy", "measured": True},
+            "antibody_rest": {"what": "the rest of each antibody beyond the part that grips",
+                              "measured": False,
+                              "why": "6OGE holds only the gripping end; the stem is drawn"},
+            "partner": {"pdb": PAIR_ID, "what": "HER3, the partner, and the growth signal held "
+                        "between them", "method": "cryo-electron microscopy", "measured": True,
+                        "placed_by": fit_note or "not placed"},
             "tm": {"what": "the helix crossing the membrane, residues %d-%d" % (TM_FROM, TM_TO),
                    "measured": False,
                    "why": "no experiment has it together with the rest of the receptor"},
@@ -238,14 +383,15 @@ def main():
     with open(OUT, "w") as f:
         json.dump(data, f, separators=(",", ":"))
     if not keep:
-        for p in (ecd_path, kin_path):
+        for q in (ecd_path, kin_path, pair_path):
             try:
-                os.remove(p)
+                os.remove(q)
             except OSError:
                 pass
-    print("wrote %s: %d residues outside, %d modelled in the membrane, %d inside; "
-          "sugars measured on %s" % (OUT, len(ecd), len(tm), len(kin),
-                                     ", ".join("N%d" % n for n in glyco)))
+    print("wrote %s: %d residues outside, %d in the membrane, %d inside; sugars on %s; "
+          "fabs %s; partner %s"
+          % (OUT, len(ecd), len(tm), len(kin), ", ".join("N%d" % n for n in glyco),
+             ", ".join(fabs), fit_note or "none"))
 
 
 if __name__ == "__main__":

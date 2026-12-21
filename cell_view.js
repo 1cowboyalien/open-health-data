@@ -63,6 +63,9 @@
 .cellsim button.radbtn{display:none}.cellsim.rad button.radbtn{display:inline-block}
 .cellsim.surf .hint{display:none}
 .cellsim.tl .zoom{bottom:46px}
+.cellsim .otbox{margin-top:10px}
+.cellsim .otbox canvas{display:block;width:100%;height:230px}
+@media (max-width:760px){.cellsim .otbox canvas{height:190px}}
 .cellsim .brows{display:flex;flex-direction:column;gap:3px;margin-top:8px}
 .cellsim .brow{display:grid;grid-template-columns:minmax(150px,1.5fr) minmax(60px,3fr) minmax(120px,auto);gap:10px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer}
 .cellsim .brow:hover{background:rgba(125,150,195,0.10)}
@@ -296,6 +299,10 @@
      the canvas width: the page declares both with let, so neither is a property of window. */
   const tlWin = () => (typeof W !== 'undefined' && W && isFinite(W.a) && isFinite(W.b)) ? W : null;
   const tlLock = () => (typeof LOCK !== 'undefined' && LOCK && isFinite(LOCK.t)) ? LOCK.t : null;
+  const tlSpan = ms => { const d = ms / 86400000;
+    return d >= 730 ? (d / 365.25).toFixed(1) + ' years' : d >= 60 ? Math.round(d / 30.44) + ' months' : Math.round(d) + ' days'; };
+  const tlFmt = t => { const d = new Date(t); return MON3[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
+  const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
   function mount(body, h) {
@@ -476,10 +483,6 @@
     const TLPAD = () => (TLROOM() ? TLH : 0);
     const TLROOM = () => RC.some(c => c.from) && W >= 380 && H >= 260;
     const tlAt = (t, x0, wpx) => { const w = tlWin(); return x0 + wpx * (t - w.a) / (w.b - w.a); };
-    const tlSpan = ms => { const d = ms / 86400000;
-      return d >= 730 ? (d / 365.25).toFixed(1) + ' years' : d >= 60 ? Math.round(d / 30.44) + ' months' : Math.round(d) + ' days'; };
-    const tlFmt = t => { const d = new Date(t); return MON3[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
-    const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     let tlHit = [];                                   // where each course mark was drawn, for clicks
     function drawTimeline() {
       const w = tlWin(); if (!w) return;
@@ -980,6 +983,82 @@
     + 'something a dose tells you; the cell sim draws a difference and says on the canvas that it is an '
     + 'illustration. Whether a given cell survived its dose is not answered here either.'];
 
+  /* The same damage, building up over time. One step line per place a cell could have sat, rising at
+     each radiation course on the date it ran, drawn on the viewer's own time window so it lines up
+     with every other panel. Only rows whose whole history is known get a line (`parts` in the data);
+     the two that are one course seen on its own stay bars, and the panel says why. */
+  const BCOURSE = {}; for (const c of RC) BCOURSE[c.k] = c;
+  const BLINES = BCELLS.filter(c => c.parts && c.parts.length && c.parts.every(p => BCOURSE[p[0]] && BCOURSE[p[0]].from));
+  const bDate = k => Date.parse(((BCOURSE[k] || {}).to || (BCOURSE[k] || {}).from) + 'T00:00:00Z');
+  function drawOverTime(cv, mode) {
+    const w = tlWin(); if (!w || !BLINES.length) return;
+    const ctx = cv.getContext('2d'), dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const per = (BMODE.find(m => m[0] === mode) || BMODE[0])[2];
+    const L = 46, Rp = Math.min(210, Math.max(120, W * 0.26)), T = 14, B = 26, pw = Math.max(10, W - L - Rp), ph = Math.max(10, H - T - B);
+    const xOf = t => L + pw * Math.max(0, Math.min(1, (t - w.a) / (w.b - w.a)));
+    /* every line's steps, so the tallest sets the scale */
+    const series = BLINES.map(c => {
+      const pts = c.parts.map(p => ({t: bDate(p[0]), gy: p[1], k: p[0]})).sort((a, b) => a.t - b.t);
+      let run = 0; for (const p of pts) { run += p.gy; p.cum = run * per; }
+      return {c: c, pts: pts, end: run * per};
+    });
+    const top = Math.max(1, ...series.map(s => s.end)) * 1.12;
+    const yOf = v => T + ph * (1 - v / top);
+    /* grid */
+    ctx.font = '10px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle';
+    for (let i = 0; i <= 4; i++) {
+      const v = top * i / 4, y = yOf(v);
+      ctx.strokeStyle = 'rgba(125,150,195,0.16)'; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + pw, y); ctx.stroke();
+      ctx.fillStyle = 'rgba(150,170,205,0.85)'; ctx.textAlign = 'right';
+      ctx.fillText(v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v), L - 6, y);
+    }
+    /* a faint rule on each course date, named once along the bottom */
+    ctx.textAlign = 'center';
+    for (const c of RC) {
+      if (!c.from) continue;
+      const t = Date.parse(c.from + 'T00:00:00Z'); if (t < w.a || t > w.b) continue;
+      const x = xOf(t);
+      ctx.strokeStyle = 'rgba(255,180,110,0.28)'; ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke();
+    }
+    /* the lines */
+    for (const s of series) {
+      const col = (BKIND[s.c.kind] || BKIND.other)[0];
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+      let x0 = L, y0 = yOf(0), started = false;
+      for (const p of s.pts) {
+        const x = xOf(p.t), y = yOf(p.cum);
+        if (!started) { ctx.moveTo(x0, y0); started = true; }
+        ctx.lineTo(x, y0); ctx.lineTo(x, y);      // flat, then the step on the day it was given
+        x0 = x; y0 = y;
+      }
+      ctx.lineTo(L + pw, y0); ctx.stroke();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(L + pw, y0, 2.6, 0, 6.283); ctx.fill();
+      s.labelY = y0;
+    }
+    /* names down the right, pushed apart so none covers another */
+    series.sort((a, b) => a.labelY - b.labelY);
+    for (let i = 1; i < series.length; i++) if (series[i].labelY - series[i - 1].labelY < 13) series[i].labelY = series[i - 1].labelY + 13;
+    ctx.textAlign = 'left';
+    for (const s of series) {
+      const col = (BKIND[s.c.kind] || BKIND.other)[0];
+      ctx.strokeStyle = col; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(L + pw + 3, yOf(s.end)); ctx.lineTo(L + pw + 10, s.labelY); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.fillStyle = col;
+      let t = s.c.label; while (t.length > 8 && ctx.measureText(t).width > Rp - 18) t = t.slice(0, -2);
+      if (t !== s.c.label) t = t.slice(0, -1) + '\u2026';
+      ctx.fillText(t, L + pw + 13, s.labelY);
+    }
+    /* the window's own dates */
+    ctx.fillStyle = 'rgba(150,170,205,0.85)'; ctx.textAlign = 'left';
+    ctx.fillText(tlFmt(w.a), L, H - 12); ctx.textAlign = 'right'; ctx.fillText(tlFmt(w.b), L + pw, H - 12);
+    ctx.textAlign = 'center';
+    ctx.fillText('orange lines: a radiation course', L + pw / 2, H - 12);
+  }
+
   function mountBreaks(body) {
     body.innerHTML = '';
     const root = el('div', 'cellsim brk');
@@ -987,17 +1066,32 @@
     let mode = store.get('cell.brk', 'dsb');
     if (!BMODE.some(m => m[0] === mode)) mode = 'dsb';
     const warn = el('p', 'cnote warn nfKeep', BWARN); root.appendChild(warn);
+    /* The same numbers building up over time, on the viewer's own window. Redrawn on a timer rather
+       than requestAnimationFrame, so it keeps up with the window and the Future setting without
+       stopping in a hidden tab. */
     const btns = BMODE.map(m => { const b = el('button', '', m[1]); b.onclick = () => { mode = m[0]; store.set('cell.brk', mode); draw(); }; bar.appendChild(b); return [m[0], b]; });
     root.appendChild(bar);
     const sub = el('p', 'sub'); root.appendChild(sub);
+    let otCv = null, otStop = false;
+    if (BLINES.length) {
+      const box = el('div', 'otbox'); otCv = el('canvas'); box.appendChild(otCv);
+      box.appendChild(el('p', 'sub', 'Damage building up, on the same timeline as the rest of the viewer. '
+        + 'A line steps on the day a course was given and stays flat in between. Drag or zoom the window above and it follows.'));
+      root.appendChild(box);
+      const tick = () => { if (otStop || !otCv.isConnected) return; if (otCv.clientWidth) drawOverTime(otCv, mode); setTimeout(tick, 400); };
+      setTimeout(tick, 50);
+    }
+
     const list = el('div', 'brows'); root.appendChild(list);
     const key = el('p', 'sub'); root.appendChild(key);
     for (const t of BNOTE) root.appendChild(el('p', 'cnote nfHide', t));
+    if (C.rad && C.rad.cells_overtime_note) root.appendChild(el('p', 'cnote nfHide', C.rad.cells_overtime_note));
     for (const t of ((C.rad && C.rad.cells_notes) || [])) root.appendChild(el('p', 'cnote nfHide', t));
     if (C.rad && C.rad.cells_note) root.appendChild(el('p', 'cnote nfHide', C.rad.cells_note));
     function draw() {
       const M = BMODE.find(m => m[0] === mode);
       btns.forEach(([k, b]) => b.classList.toggle('on', k === mode));
+      if (otCv && otCv.clientWidth) drawOverTime(otCv, mode);
       sub.textContent = M[3];
       const rows = BCELLS.map(c => ({c: c, n: c.gy * M[2]})).sort((a, b) => b.n - a.n);
       const top = rows.length ? rows[0].n : 1;
@@ -1024,6 +1118,7 @@
     }
     draw();
     body.appendChild(root);
+    body._cellStop = () => { otStop = true; };
   }
 
   /* ================= plug into the viewer's hooks ================= */

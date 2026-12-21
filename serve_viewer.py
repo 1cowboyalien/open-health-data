@@ -20,6 +20,10 @@ Usage:
 - Media (media_view.js): GET /media/web/<name>.(mp4|mov|m4a|mp3) with byte ranges and /media/poster/<name>.jpg from local/media/ only.
   Requests for /media/web/ may reuse their connection (HTTP/1.1 keep-alive, idle limit 60 s): a player asks for a video in many
   small byte ranges. Every other answer closes its connection as before.
+- Tissue cut plan (l02cut_view.js): GET /l02-cut/ = local/l02cut/model.html (a self-contained 3D model page, made outside this repo)
+  and GET /l02-cut/state = {"rw": false, rev, at, state} from local/l02cut/state.json (the model's settings, saved by a separate
+  home server). Both may be links to files elsewhere. Read-only here: nothing is ever written, so the model shows those settings
+  with its controls switched off and re-reads them every few seconds. /l02-cut/state is not logged (it is polled).
 - Photos (photo story panels, photos_view.js): GET /photos/thumb/<id>.jpg and /photos/web/<id>.(jpg|mov|mp4) from local/photos/ only
   (website copies made by local/photos/build_web.py, with location and camera data removed). Videos answer byte ranges
   (Safari needs them to play). GET /photos/stories.json = every story in local/photos/stories/<id>.json; a story with
@@ -125,7 +129,7 @@ USAGE = None   # usage.Usage, set in __main__
 USAGE_JS = os.path.join(HERE, "usage.js")
 STATS_HTML = os.path.join(HERE, "stats_view.html")
 USAGE_CONF = os.path.join(LOCAL, "usage.json")
-NOLOG = ("/stats", "/api/stats", "/api/stats/name", "/api/ping", "/usage.js", "/api/usage")
+NOLOG = ("/stats", "/api/stats", "/api/stats/name", "/api/ping", "/usage.js", "/api/usage", "/l02-cut/state")
 ASK_CONF = os.path.join(LOCAL, "ask.json")
 START = os.path.join(LOCAL, "start_view.json")
 CONSENT = consent.Consent(LOCAL, HERE)   # consent.py: the /consent page and Recipient Copies (off until local/consent/settings.json exists)
@@ -175,6 +179,10 @@ SLIDES_JS = os.path.join(HERE, "slides_view.js")
 # The protein music page: one self-contained file (made outside this repo), served as it is; the only file of its folder.
 MUSIC_AT = "/protein-music"
 MUSIC_PAGE = os.path.join(LOCAL, "protein_music", "protein-music.html")
+# The tissue cut-plan model (l02cut_view.js): one self-contained page and its saved settings, both read-only here.
+L02CUT_AT = "/l02-cut"
+L02CUT_PAGE = os.path.join(LOCAL, "l02cut", "model.html")
+L02CUT_STATE = os.path.join(LOCAL, "l02cut", "state.json")
 SLIDES_SHIM = ("(function(){try{var u=new URL(location.href);if(u.searchParams.get('phone')==null){u.searchParams.set('phone','0');"
                "history.replaceState(history.state,'',u.pathname+u.search+u.hash)}}catch(e){}"
                "try{var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem,"
@@ -350,6 +358,24 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             conn.close()
+
+    def l02cut(self, sub):
+        """Tissue cut-plan model (l02cut_view.js): the page at /l02-cut/ and its settings at /l02-cut/state, read-only.
+        The settings answer always says rw: false, so the page switches its controls off and follows the saved view."""
+        if sub == "":
+            self.send_response(301); self.send_header("Location", L02CUT_AT + "/")
+            self.send_header("Content-Length", "0"); self.end_headers(); return
+        if sub == "/state":
+            try:
+                with open(L02CUT_STATE, encoding="utf-8") as f:
+                    d = json.load(f)
+            except Exception:
+                d = {}
+            return self.send(200, {"rw": False, "rev": d.get("rev", 0), "at": d.get("at"), "state": d.get("state")})
+        if not os.path.isfile(L02CUT_PAGE):
+            return self.send(404, {"error": "not found"})
+        return self.send(200, open(L02CUT_PAGE, "rb").read(), "text/html; charset=utf-8",
+                         headers=(("X-Robots-Tag", "noindex, nofollow"),))
 
     def media_file(self, rel):
         """Media panel (media_view.js): /media/web/<name> (video or sound, with byte ranges so the player can seek)
@@ -538,6 +564,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "not found"})
             return self.send(200, open(MUSIC_PAGE, "rb").read(), "text/html; charset=utf-8",
                              headers=(("X-Robots-Tag", "noindex, nofollow"),))
+        if path in (L02CUT_AT, L02CUT_AT + "/", L02CUT_AT + "/state"):   # tissue cut-plan model: page + its settings, read-only
+            return self.l02cut(path[len(L02CUT_AT):])
         if path in ("/review", "/review/"):   # the review page's first address
             return self.review_moved()
         if path.startswith("/media/"):   # Media panel: videos, sound and preview pictures in local/media/{web,poster}/ only

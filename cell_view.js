@@ -23,8 +23,11 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: false, o2: 'norm', cmp: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
+  /* The close-up went from an extra to part of the picture, so switch it on once even for a browser
+     that saved a view before it existed. After that the button decides, and this never runs again. */
+  if (!st.cuOn1) { st.closeup = true; st.cuOn1 = true; save(); }
   const BODIES = new Map();
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 

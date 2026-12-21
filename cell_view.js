@@ -71,7 +71,11 @@
 .cellsim .brow:hover{background:rgba(125,150,195,0.10)}
 .cellsim .bnm{font-size:12px;color:var(--ink)}
 .cellsim .btag{font-size:10px;margin-left:7px;opacity:0.85}
-.cellsim .bbar{height:13px;background:rgba(125,150,195,0.14);border-radius:3px;overflow:hidden}
+.cellsim .bbar{position:relative;height:13px;background:rgba(125,150,195,0.14);border-radius:3px;overflow:hidden}
+.cellsim .bghost{position:absolute;inset:0 auto 0 0;opacity:0.22;border-radius:3px}
+.cellsim .bfill{position:absolute;inset:0 auto 0 0;transition:width .25s}
+.cellsim .bwhen{font-size:12px;color:var(--muted);margin:6px 0 0}
+.cellsim .bwhen.on{color:rgb(120,185,255)}
 .cellsim .bfill{height:100%;border-radius:3px}
 .cellsim .bval{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 .cellsim .bmore{display:none;grid-column:1/-1;font-size:11px;color:var(--muted);line-height:1.5;padding:4px 0 2px}
@@ -989,6 +993,18 @@
      the two that are one course seen on its own stay bars, and the panel says why. */
   const BCOURSE = {}; for (const c of RC) BCOURSE[c.k] = c;
   const BLINES = BCELLS.filter(c => c.parts && c.parts.length && c.parts.every(p => BCOURSE[p[0]] && BCOURSE[p[0]].from));
+  /* How much a cell in that place had taken by a given moment: the courses given on or before it.
+     This is what makes the panel read as of the viewer's cursor rather than only as a final total. */
+  const bAsOf = (c, t, per) => {
+    if (!c.parts) return c.gy * per;
+    let gy = 0, all = true;
+    for (const p of c.parts) { if (bDate(p[0]) <= t) gy += p[1]; else all = false; }
+    /* Once every course is in, show the row's own total rather than the sum of the parts: for the
+       most-treated spot those differ by about one per cent, the parts being a plain addition and the
+       total the dose model's own highest point, and the row states the latter. */
+    return (all ? c.gy : gy) * per;
+  };
+  const bWhen = t => new Date(t).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
   const bDate = k => Date.parse(((BCOURSE[k] || {}).to || (BCOURSE[k] || {}).from) + 'T00:00:00Z');
   function drawOverTime(cv, mode) {
     const w = tlWin(); if (!w || !BLINES.length) return;
@@ -1027,6 +1043,7 @@
     /* the lines */
     for (const s of series) {
       const col = (BKIND[s.c.kind] || BKIND.other)[0];
+      ctx.setLineDash(s.c.alone ? [5, 4] : []);   // dashed: one course on its own, no earlier history recorded
       ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
       let x0 = L, y0 = yOf(0), started = false;
       for (const p of s.pts) {
@@ -1035,9 +1052,17 @@
         ctx.lineTo(x, y0); ctx.lineTo(x, y);      // flat, then the step on the day it was given
         x0 = x; y0 = y;
       }
-      ctx.lineTo(L + pw, y0); ctx.stroke();
+      ctx.lineTo(L + pw, y0); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(L + pw, y0, 2.6, 0, 6.283); ctx.fill();
       s.labelY = y0;
+    }
+    /* where the viewer's cursor sits: the moment the bars below are read at */
+    const cur = tlLock() != null ? tlLock() : Date.now();
+    if (cur >= w.a && cur <= w.b) {
+      const x = xOf(cur);
+      ctx.strokeStyle = 'rgba(120,185,255,0.95)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(x, T); ctx.lineTo(x, T + ph); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(120,185,255,0.95)'; ctx.beginPath(); ctx.arc(x, T, 3, 0, 6.283); ctx.fill();
     }
     /* names down the right, pushed apart so none covers another */
     series.sort((a, b) => a.labelY - b.labelY);
@@ -1072,6 +1097,7 @@
     const btns = BMODE.map(m => { const b = el('button', '', m[1]); b.onclick = () => { mode = m[0]; store.set('cell.brk', mode); draw(); }; bar.appendChild(b); return [m[0], b]; });
     root.appendChild(bar);
     const sub = el('p', 'sub'); root.appendChild(sub);
+    const when = el('p', 'bwhen'); root.appendChild(when);
     let otCv = null, otStop = false;
     if (BLINES.length) {
       const box = el('div', 'otbox'); otCv = el('canvas'); box.appendChild(otCv);
@@ -1093,18 +1119,27 @@
       btns.forEach(([k, b]) => b.classList.toggle('on', k === mode));
       if (otCv && otCv.clientWidth) drawOverTime(otCv, mode);
       sub.textContent = M[3];
-      const rows = BCELLS.map(c => ({c: c, n: c.gy * M[2]})).sort((a, b) => b.n - a.n);
-      const top = rows.length ? rows[0].n : 1;
+      const now = tlLock() != null ? tlLock() : Date.now();
+      const rows = BCELLS.map(c => ({c: c, n: bAsOf(c, now, M[2]), full: c.gy * M[2]})).sort((a, b) => b.full - a.full);
+      const top = Math.max(1, ...rows.map(r => r.full));   // the scale stays put, so the bars grow into it
+      const ended = rows.every(r => r.n >= r.full - 0.001);
+      when.textContent = ended
+        ? 'Everything so far \u00b7 move the cursor on the timeline to see it build up'
+        : 'As of ' + bWhen(now) + ' \u00b7 what each cell had taken by then';
+      when.classList.toggle('on', !ended);
       list.innerHTML = '';
       for (const r of rows) {
         const kind = BKIND[r.c.kind] || BKIND.other, line = el('div', 'brow');
         const nm = el('div', 'bnm'); nm.textContent = r.c.label;
         const tag = el('span', 'btag'); tag.textContent = kind[1]; tag.style.color = kind[0]; nm.appendChild(tag);
-        const wrap = el('div', 'bbar'), fill = el('div', 'bfill');
-        fill.style.width = Math.max(1.5, 100 * r.n / top) + '%'; fill.style.background = kind[0];
-        wrap.appendChild(fill);
+        const wrap = el('div', 'bbar'), ghost = el('div', 'bghost'), fill = el('div', 'bfill');
+        ghost.style.width = Math.max(1.5, 100 * r.full / top) + '%'; ghost.style.background = kind[0];
+        fill.style.width = (100 * r.n / top) + '%'; fill.style.background = kind[0];
+        wrap.append(ghost, fill);
         const val = el('div', 'bval');
-        val.textContent = (r.n >= 10 ? Math.round(r.n).toLocaleString() : r.n.toFixed(1)) + '  \u00b7  ' + r.c.gy + ' Gy';
+        const num = v => v >= 10 ? Math.round(v).toLocaleString() : v > 0 ? v.toFixed(1) : '0';
+        val.textContent = r.n >= r.full - 0.001 ? num(r.n) + '  \u00b7  ' + r.c.gy + ' Gy'
+                                                : num(r.n) + '  of  ' + num(r.full);
         line.append(nm, wrap, val);
         const more = el('div', 'bmore');
         for (const t of (r.c.e || [])) more.appendChild(el('div', '', t));
@@ -1117,8 +1152,10 @@
         + Object.keys(BKIND).map(k => BKIND[k][1]).join(', ') + '.';
     }
     draw();
+    const onDate = () => { if (root.isConnected) draw(); };   // the cursor every other panel follows
+    document.addEventListener('ohd:date', onDate);
     body.appendChild(root);
-    body._cellStop = () => { otStop = true; };
+    body._cellStop = () => { otStop = true; document.removeEventListener('ohd:date', onDate); };
   }
 
   /* ================= plug into the viewer's hooks ================= */

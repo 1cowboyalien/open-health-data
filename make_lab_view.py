@@ -1424,6 +1424,7 @@ __DNAJS__
 __COSTJS__
 __DECJS__
 __DRUGJS__
+__NEOJS__
 __MEDIAJS__
 __ASKJS__
 </script><script>
@@ -1594,6 +1595,15 @@ drugjs = ""
 if os.path.exists(drug_json):
     drugjs = ("const DRUG_DATA=" + open(drug_json).read().strip().replace("</", "<\\/") + ";\n"
               + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "drugtest_view.js")).read())
+# Neoantigens (its own Library section): only if local/neoantigen/neoantigen.json exists. It is made outside this repo
+# (the tumor's protein-changing mutations turned into peptides and scored against the patient's own class I HLA
+# molecules: predicted binding, how much worse the normal peptide binds, where the change sits in the tumor);
+# drawn by neoantigen_view.js.
+neo_json = os.path.join(os.path.dirname(out), "neoantigen", "neoantigen.json")
+neojs = ""
+if os.path.exists(neo_json):
+    neojs = ("const NEO_DATA=" + open(neo_json).read().strip().replace("</", "<\\/") + ";\n"
+             + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "neoantigen_view.js")).read())
 # Media (Library → Media): only if local/media/media.json exists. It is made outside this repo (videos and sound made for the
 # family: title, date, length, file names); the viewer server serves the files from local/media/{web,poster}/; drawn by media_view.js.
 media_json = os.path.join(os.path.dirname(out), "media", "media.json")
@@ -1622,7 +1632,7 @@ if os.path.exists(os.path.join(os.path.dirname(out), "phone", "model.json")):
                    + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "brain_scan_view.js")).read() + "\n" + phonejs)
 # Concern graph in the Moments panel (milestones_view.js): draws moments that have a concern rating (1-10).
 msjs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "milestones_view.js")).read()
-open(out, "w").write(html.replace("__TXJS__", txjs).replace("__MSJS__", msjs).replace("__MRDJS__", mrdjs).replace("__DATA__", data).replace("__IMGJS__", imgjs).replace("__PROCJS__", procjs).replace("__PATHJS__", pathjs).replace("__PHOTOJS__", photojs).replace("__DNAJS__", dnajs).replace("__COSTJS__", costjs).replace("__DECJS__", decjs).replace("__DRUGJS__", drugjs).replace("__MEDIAJS__", mediajs).replace("__ASKJS__", askjs).replace("__PHONEJS__", phonejs).replace("__PHONEFITJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_fit.js")).read()).replace("__NAVFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "navfold.js")).read()).replace("__NOTEFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "notefold.js")).read()))
+open(out, "w").write(html.replace("__TXJS__", txjs).replace("__MSJS__", msjs).replace("__MRDJS__", mrdjs).replace("__DATA__", data).replace("__IMGJS__", imgjs).replace("__PROCJS__", procjs).replace("__PATHJS__", pathjs).replace("__PHOTOJS__", photojs).replace("__DNAJS__", dnajs).replace("__COSTJS__", costjs).replace("__DECJS__", decjs).replace("__DRUGJS__", drugjs).replace("__NEOJS__", neojs).replace("__MEDIAJS__", mediajs).replace("__ASKJS__", askjs).replace("__PHONEJS__", phonejs).replace("__PHONEFITJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone_fit.js")).read()).replace("__NAVFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "navfold.js")).read()).replace("__NOTEFOLDJS__", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "notefold.js")).read()))
 print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {sources}"
       f"; Treatment panel: {len(tx)} drug rows" + (f"; your edits from {edits_file}" if edits else "")
       + (f"; MRD: {len(mrd['rows'])} Signatera draws, {len({a['draw_date'] for a in mrd['alleles']})} allele files, {len(mrd['other'])} Northstar draws" if mrd else "")
@@ -1634,6 +1644,7 @@ print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {so
       + ("; protein music: local/protein_music/protein_music.json" if os.path.exists(pmus_json) else "")
       + ("; decisions: local/decisions/decisions.json" if decjs else "")
       + ("; drug test: local/drugtest/drugtest.json" if drugjs else "")
+      + ("; neoantigens: local/neoantigen/neoantigen.json" if neojs else "")
       + ("; media: local/media/media.json" if mediajs else "")
       + ("; ask: local/ask.json" if askjs else "")
       + ("; phone start screen: local/phone/model.json" if phonejs else ""))

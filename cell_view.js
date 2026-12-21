@@ -23,7 +23,7 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, prot: true, surf1: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, prot: true, surf1: false, sflb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   /* The close-up went from an extra to part of the picture, so switch it on once even for a browser
      that saved a view before it existed. After that the button decides, and this never runs again. */
@@ -211,6 +211,10 @@
   const RC = (C.rad && C.rad.courses) || [];
   /* Radiation and the repair comparison became the point of the panel, so switch both on once, even for a browser
      that saved a view before. After that the ☢ and ⇄ buttons decide, and this never runs again. */
+  /* The surface labels used to ride on the cell's own Labels tick, so a browser that had turned the
+     gene names off never saw them. They have their own tick now; switch it on once, whatever the
+     other one says, and the two are independent from then on. */
+  if (st.sflb === undefined) { st.sflb = true; save(); }
   if (!st.radOn1) {
     st.radOn1 = true; st.cmp = true;
     const k = (C.rad && C.rad.start) || (RC[0] && RC[0].k);
@@ -317,10 +321,10 @@
     bar0.appendChild(el('span', 'sp'));
     const exp = el('button', '', ''); bar0.appendChild(exp);
     root.appendChild(bar0);
-    if (RC.length) root.appendChild(el('p', 'cnote radonly nfKeep', RADKEY));
-    const cuKey = el('p', 'cnote radonly nfKeep', CUKEY); if (RC.length) root.appendChild(cuKey);
-    const cmpKey = el('p', 'cnote radonly nfKeep', CMPKEY); if (RC.length) root.appendChild(cmpKey);
-    const prKey = el('p', 'cnote nfKeep', SFKEY); if (SFHAVE) root.appendChild(prKey);
+    if (RC.length) root.appendChild(el('p', 'cnote radonly', RADKEY));
+    const cuKey = el('p', 'cnote radonly', CUKEY); if (RC.length) root.appendChild(cuKey);
+    const cmpKey = el('p', 'cnote radonly', CMPKEY); if (RC.length) root.appendChild(cmpKey);
+    const prKey = el('p', 'cnote', SFKEY); if (SFHAVE) root.appendChild(prKey);
     /* One picture at a time: the surface view replaces the whole cell rather than sitting on top of it. */
     const markPr = () => { const room = SFROOM(), on = st.prot && room;
       prTog.textContent = on ? '← Whole cell' : '🧬 Surface close-up';
@@ -347,7 +351,7 @@
     const radBtns = [['none', 'None']].concat(RC.map(c => [c.k, c.label])).map(([k, t]) => { const x = el('button', '', t); x.onclick = () => setRad(k); br.appendChild(x); return [k, x]; });
     if (RC.length) full.appendChild(br);
     const bs = el('div', 'bar'); bs.appendChild(el('span', 'lab', 'Show'));
-    for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
+    for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels on the cell'], ['sflb', 'Labels in the surface close-up']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
     full.appendChild(bs);
     const cards = el('div', 'cards'), k1 = el('b'), k2 = el('b'), k3 = el('b');
     for (const [t, b] of [['Gene copies per tumor cell', k1], ['Receptors on surface (rough, model)', k2], ['Share of protein making (rough, model)', k3]]) { const d = el('div'); d.append(b, t); cards.appendChild(d); }
@@ -534,7 +538,7 @@
       }
       /* The labels, once the picture is down. Each goes out to the nearer side, and any two that
          would land on each other are pushed apart, so none is ever hidden by another. */
-      if (st.lb && lab.length) {
+      if (st.sflb && lab.length) {
         ctx.globalCompositeOperation = 'source-over';
         ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle';
         for (const L of lab) { L.right = L.ax >= W * 0.5; L.w = ctx.measureText(L.t).width; L.ty = L.ay; }

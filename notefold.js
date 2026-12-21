@@ -25,10 +25,12 @@
   const HEADS = '.cmph, .txh, #single > .dethead, #mrd > .dethead, section.det > .dethead';
   const panelOf = h => h.closest('.cmp, .dosebox, #txCard, #single, #mrd, section.det') || h.parentElement;
   const keyOf = (p, h) => p.id && p.id !== 'cmp' ? p.id : ((h.querySelector('b, h2') || h).textContent.trim().replace(/💬.*$/, '').slice(0, 60) || 'panel');
-  // Phones (760 px and under) start with the notes hidden until a choice is made; each panel then ends with a
-  // "ⓘ Show notes and key" button, so it is clear there is more to read.
+  // Notes and colour keys start hidden everywhere until a choice is made: a panel is a picture or a chart
+  // first, and the explanation and its sources are a click away. Each panel then ends with a
+  // "ⓘ Show notes and key" button, so it is clear there is more to read. A browser that has already chosen,
+  // for one panel or for all of them, keeps what it chose.
   const narrow = window.matchMedia('(max-width:760px)');
-  const hidden = k => k in st ? !!st[k] : 'all' in st ? !!st.all : narrow.matches;
+  const hidden = k => k in st ? !!st[k] : 'all' in st ? !!st.all : true;
   const KEYS = '.legend, .txlegend, [class*="-leg"]';   // colour keys: hidden whatever their length (e.g. .dna-leg, .cst-leg)
   const MORE = '.nfHide, .hint, .msw-warn, .rtb figcaption, .pth-lesson, .pth-look, .pth-li .tx, .pth-ex .tx';
   const KEEP = '.nvread, .nvside, .nfKeep';   // live readouts (the slice viewer's pointer and scan line) are data, not notes

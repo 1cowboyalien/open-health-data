@@ -23,7 +23,7 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, prot: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   /* The close-up went from an extra to part of the picture, so switch it on once even for a browser
      that saved a view before it existed. After that the button decides, and this never runs again. */
@@ -192,6 +192,8 @@
   const CUNOTE = 'The close-up (\U0001f52c Close-up, with radiation on) is the same chain at the scale it happens on. A cell is about 15 micrometres across and a radical travels about 6 nanometres, so the whole of what the close-up shows would be about a thousandth of the width of the cell in the main picture. The "Oxygen: normal / low" button switches the ending: with oxygen most of the damage is locked in, without it most is handed back. That is why a tumor starved of oxygen is roughly three times harder to kill with radiation, and why oxygen in a tumor is something radiation doctors care about. Whether any part of her tumor is short of oxygen is not something the records on hand measure. One thing to hold on to while watching it: the distances are true but the crowd is not. A box this small would really see a radical only once in many hundreds of such boxes over a whole session, so what is drawn as a steady shower is in life a rare, scattered event. The key under the picture gives the number and lists what else is simplified.';
   const CMPKEY = 'Compare repair key. Two cells side by side, each the same close-up at the same scale, with exactly the same damage arriving: the radicals start in the same places at the same moments on both sides, because a tumor cell and a healthy cell take much the same damage per gray. The only difference drawn is what happens afterwards. On the left a locked-in break (pink) is mended and goes out quickly. On the right it stays far longer, and the running count under each strand is how many are open at that moment. The repair speeds here are an illustration, not a measurement: nothing on hand measures how fast a break is mended in either cell. What the records do show about the repair crew is in its own gene group.';
   const CMPNOTE = 'Why a healthy cell is not drawn with less damage. The same photons, the same water and the same radicals reach both, so a healthy cell in the beam gets much the same number of breaks per gray as a tumor cell. Drawing fewer of them in the healthy cell would teach something untrue. The real difference radiation treatment leans on is partly that the dose is shaped onto the target and split into sessions, and partly that cells differ in how well they mend what they get. That is why the comparison here holds the damage the same and changes only the clearing. Which repair genes are short in this tumor, if any, is in the DNA repair crew group, which reads from her records; how fast her tumor cells actually mend a break has not been measured, so the speeds here stand for the idea, not for her. It is an area of interest, and a fair question for the care team.';
+  const PRKEY = 'Receptor key. The shape is measured, not drawn: every bead is one amino acid of a real HER2 receptor, at the position an experiment put it. Blue, orange, green and pink are its four outside domains, in order from the far end down to the membrane. The orange one is the arm HER2 uses to grab a partner receptor, and the thing that makes HER2 different from its cousins is that this arm is held out all the time instead of being tucked away until a growth signal arrives. The pink domain nearest the membrane is where trastuzumab clamps on. Yellow crosses the membrane; purple, inside the cell, is the kinase, the part a pill like neratinib blocks. Pale blue-green beads are sugars. Inside the box the receptor is at true scale against its own 10 nm bar. What is NOT measured. The yellow helix crossing the membrane: no experiment has it together with the rest, so a plain helix is drawn. How the outside part and the kinase sit relative to each other: no single structure holds both, so they are placed either side of the membrane at a plausible spacing. The squiggle at the ribosome: nobody has the shape of a half-made receptor, so the unfolded chain and the way it tightens into the measured shape are drawn. The tail past the kinase is left out, because it has no fixed shape. And the journey itself is not to scale or to time: it crosses micrometres of cell and takes minutes to hours, and it is laid out here as four stops on a loop of a few seconds. The sugars are real sites, though: the five marked here are the ones carrying a sugar in the measured structure. Which of the receptor\'s sites carry one varies from cell to cell, and nothing on hand measures that for this tumor.';
+  const PRNOTE = 'The receptor close-up (🧬 Receptor) draws one HER2 at the shape measured for it, rather than as a dot. The dots in the main picture are the honest size: a receptor is about a thousandth of the width of the cell, so at true scale in the big picture it is smaller than one pixel, which is why it gets a box of its own. Two things in it are worth knowing. First, the arm: HER2\'s outside part is held open all the time, where its cousins keep theirs folded shut until a growth signal arrives, and that open arm is why extra copies of the gene matter so much — more receptors means more pairs forming without any signal telling them to. Second, where the drugs act: trastuzumab and pertuzumab bind the outside part (pertuzumab on the arm itself), while a pill like neratinib works on the purple kinase inside the cell. The sources, and what is drawn rather than measured, are in the key under the picture.';
   const RC = (C.rad && C.rad.courses) || [];
   /* Radiation and the repair comparison became the point of the panel, so switch both on once, even for a browser
      that saved a view before. After that the ☢ and ⇄ buttons decide, and this never runs again. */
@@ -205,6 +207,53 @@
     const hh = store.get('heights', {});
     if (hh[ID] && hh[ID] < 640) { delete hh[ID]; store.set('heights', hh); try { delete heights[ID]; } catch (e) {} }
   }
+  /* ---------- the receptor close-up: one HER2 made and delivered ----------
+     The shape is measured. HER2_STRUCT holds the backbone of one receptor from the Protein Data
+     Bank (build_her2_structure.py): the outside part and its sugars from 6OGE, the kinase from
+     3PP0. The helix crossing the membrane, and how the two halves sit either side of it, are
+     drawn, not measured, and the file and the key both say so.
+     Inside the box the receptor is at true scale against its own 10 nm bar. The journey is not:
+     it crosses micrometres and takes minutes to hours, and it is laid out as four stops here. */
+  const PR = (typeof HER2_STRUCT !== 'undefined' && HER2_STRUCT) || null;
+  const PRCYC = 22;                                  // seconds for one trip, then it starts again
+  const PRSTEP = 2;                                  // every 2nd residue is drawn, to keep it light
+  const PRC = {I: [90, 170, 255], II: [255, 150, 60], III: [120, 220, 150], IV: [230, 110, 190],
+               tm: [235, 225, 120], kin: [200, 120, 255], sug: [150, 235, 225]};
+  /* One point per drawn residue: where it really is, and where it sits while still unfolded.
+     The unfolded layout is a drawn squiggle, not a measurement: no one has the shape of a
+     half-made HER2 coming off a ribosome. */
+  const prChain = (() => {
+    if (!PR) return null;
+    const segs = [['ecd', PR.ecd], ['tm', PR.tm], ['kin', PR.kin]], out = [];
+    const domOf = n => { for (const d of PR.domains) if (n >= d[0] && n <= d[1]) return d[2]; return null; };
+    for (const [which, pts] of segs) {
+      for (let i = 0; i < pts.length; i += PRSTEP) {
+        const p = pts[i], key = which === 'ecd' ? (domOf(p[0]) || 'IV') : which;
+        out.push({n: p[0], f: [p[1], p[2], p[3]], c: PRC[key], gl: (PR.glyco || []).indexOf(p[0]) >= 0,
+                  j: i + PRSTEP < pts.length});   // j: the next drawn point really follows this one
+      }
+      if (out.length) out[out.length - 1].j = false;
+    }
+    /* the unfolded squiggle: a walk with the real step between neighbours (3.8 A), loosely coiled */
+    let c = [0, 0, 0], dir = [1, 0.2, 0.1];
+    for (const o of out) {
+      dir = [dir[0] + (rnd() - 0.5) * 1.1, dir[1] + (rnd() - 0.5) * 1.1, dir[2] + (rnd() - 0.5) * 1.1];
+      const m = Math.hypot(dir[0], dir[1], dir[2]) || 1; dir = dir.map(v => v / m);
+      c = [c[0] + dir[0] * 3.8 * PRSTEP, c[1] + dir[1] * 3.8 * PRSTEP, c[2] + dir[2] * 3.8 * PRSTEP];
+      o.u = c.slice();
+    }
+    const n = out.length, mid = [0, 1, 2].map(i => out.reduce((s, o) => s + o.u[i], 0) / n);
+    for (const o of out) o.u = [(o.u[0] - mid[0]) * 0.42, (o.u[1] - mid[1]) * 0.42 + 40, (o.u[2] - mid[2]) * 0.42];
+    return out;
+  })();
+  /* The four stops, as fractions of one trip: where the receptor is, and what is happening. */
+  const PRSTOP = [
+    [0.00, 0.34, 0.12, 'At the ribosome', 'The chain is read off the message and threaded into the ER as it is made. It has no shape yet.'],
+    [0.34, 0.52, 0.34, 'Folded in the ER', 'It folds into the shape measured here, and the first sugars go on.'],
+    [0.52, 0.72, 0.62, 'Through the Golgi', 'The sugars are trimmed and finished. Five sites carry one in the measured structure.'],
+    [0.72, 1.00, 0.88, 'At the cell surface', 'Planted in the membrane: the arm outside, the kinase inside, ready to pair.']];
+  const PRHAVE = !!prChain && prChain.length > 50;
+
   const LKEYS = Object.keys(LAYG).filter(k => LY[k]);
 
   function mount(body, h) {
@@ -218,7 +267,8 @@
     stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, prT = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
+    const PRROOM = () => PRHAVE && W >= 560 && H >= 330;   // the receptor box needs this much canvas
     const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
     const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); if (cuFit) cuFit(); };
     const L = k => !!st.layers[k] && !!LY[k];
@@ -228,6 +278,7 @@
     bar0.appendChild(play);
     const cpBtns = (C.copies.presets || []).map(p => { const b = el('button', '', p.label); b.onclick = () => setCopies(p.n); bar0.appendChild(b); return [p, b]; });
     const radTog = el('button', '', '☢ Radiation'); if (RC.length) bar0.appendChild(radTog);
+    const prTog = el('button', '', '🧬 Receptor'); if (PRHAVE) bar0.appendChild(prTog);
     const cuTog = el('button', 'radbtn', '🔬 Close-up'), o2Tog = el('button', 'radbtn', ''), cmpTog = el('button', 'radbtn', '⇄ Compare repair');
     if (RC.length) { bar0.append(cuTog, o2Tog, cmpTog); }
     bar0.appendChild(el('span', 'sp'));
@@ -236,6 +287,10 @@
     if (RC.length) root.appendChild(el('p', 'cnote radonly nfKeep', RADKEY));
     const cuKey = el('p', 'cnote radonly nfKeep', CUKEY); if (RC.length) root.appendChild(cuKey);
     const cmpKey = el('p', 'cnote radonly nfKeep', CMPKEY); if (RC.length) root.appendChild(cmpKey);
+    const prKey = el('p', 'cnote nfKeep', PRKEY); if (PRHAVE) root.appendChild(prKey);
+    const markPr = () => { const room = PRROOM(), on = st.prot && room;
+      prTog.classList.toggle('on', on); prTog.style.display = room ? '' : 'none'; prKey.style.display = on ? '' : 'none'; };
+    prTog.onclick = () => { st.prot = !st.prot; save(); markPr(); showDetail(); };
     const setOpen = o => { st.open = o; save(); root.classList.toggle('open', o); exp.textContent = o ? 'Fewer settings ▴' : 'Expand settings ▾'; exp.setAttribute('aria-expanded', o); };
     exp.onclick = () => setOpen(!st.open);
 
@@ -282,8 +337,9 @@
     };
     const showDetail = () => {
       if (focus >= 0) { const s = STAGES[focus], d = C.stages[focus] || {}; fill((focus + 1) + '. ' + s[0], s[1], 'What happens (general biology)', d.e, 'In the data', d.s); return; }
-      if (R) { fill(R.name, st.closeup ? RADG.concat(st.cmp ? [CUNOTE, CMPNOTE] : [CUNOTE]) : RADG, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
-      const o = C.overview || {}; fill(o.h || 'In the data', '', '', o.items, 'Pick a step or a gene group to see what the records show for it', o.s);
+      if (R) { const g = st.closeup ? RADG.concat(st.cmp ? [CUNOTE, CMPNOTE] : [CUNOTE]) : RADG; fill(R.name, (st.prot && PRHAVE) ? g.concat([PRNOTE]) : g, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
+      const o = C.overview || {}, extra = (st.prot && PRHAVE) ? (o.items || []).concat([PRNOTE]) : o.items;
+      fill(o.h || 'In the data', '', '', extra, 'Pick a step or a gene group to see what the records show for it', o.s);
     };
     const showLayer = k => fill(LY[k].t, LAYG[k], 'What these do (general biology)', LY[k].e, 'In the data', LY[k].s);
     const endBuild = () => { if (tl < 1) { tl = 1; tls.value = 100; setPlay(false); } };
@@ -309,11 +365,11 @@
       o2Tog.style.display = on ? '' : 'none'; cuKey.style.display = on ? '' : 'none';
       cmpTog.style.display = on ? '' : 'none'; cmpTog.classList.toggle('on', !!st.cmp); cmpKey.style.display = (on && st.cmp) ? '' : 'none';
     };
-    cuFit = markCu;
+    cuFit = () => { markCu(); markPr(); };
     cuTog.onclick = () => { st.closeup = !st.closeup; save(); markCu(); showDetail(); };
     o2Tog.onclick = () => { st.o2 = st.o2 === 'low' ? 'norm' : 'low'; save(); markCu(); };
     cmpTog.onclick = () => { st.cmp = !st.cmp; save(); markCu(); showDetail(); };
-    markCu();
+    markCu(); markPr();
     const setPlay = p => { playing = p; play.textContent = p ? 'Pause' : 'Play'; };
     play.onclick = () => { if (playing) setPlay(false); else { if (tl >= 1) tl = 0; setPlay(true); } };
     tls.oninput = () => { tl = tls.value / 100; setPlay(false); };
@@ -348,6 +404,88 @@
     const cRad = []; for (let i = 0; i < 26; i++) cRad.push({x: rnd(), y: rnd() * 11, tf: rnd(), ang: (rnd() - 0.5) * 1.5, sd: rnd()});
     const cWat = []; for (let i = 0; i < 70; i++) cWat.push({x: rnd(), y: rnd() * 12});
     const ctext = (t, x, y, col, sz) => { ctx.font = (sz || 10) + 'px -apple-system,system-ui,sans-serif'; ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    function drawProtein() {
+      if (!PRROOM() || !prChain) return;
+      const BW = Math.min(452, W * 0.46);
+      const x0 = 12, y0 = (R ? 58 : 14);
+      /* The radiation close-up owns the bottom right. Stop short of it rather than draw over it;
+         if that leaves too little room to read, the receptor box stands down for this frame. */
+      let BH = Math.min(238, H * 0.46);
+      if (R && st.closeup && CUROOM()) {
+        const cuTop = H - Math.min(st.cmp ? 196 : 164, H * (st.cmp ? 0.58 : 0.54)) - 12;
+        if (x0 + BW > W - Math.min(st.cmp ? 352 : 306, W * (st.cmp ? 0.5 : 0.44)) - 148) BH = Math.min(BH, cuTop - y0 - 10);
+      }
+      if (BH < 150) return;
+      ctx.save();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = 'rgb(3,5,10)'; ctx.fillRect(x0, y0, BW, BH);
+      ctx.strokeStyle = 'rgba(120,150,195,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, BW - 1, BH - 1);
+      ctx.beginPath(); ctx.rect(x0, y0, BW, BH); ctx.clip();
+      const t = (prT % PRCYC) / PRCYC;
+      let S = PRSTOP[PRSTOP.length - 1];
+      for (const s of PRSTOP) if (t >= s[0] && t < s[1]) S = s;
+      const si = PRSTOP.indexOf(S), nx = PRSTOP[Math.min(PRSTOP.length - 1, si + 1)];
+      const within = Math.max(0, Math.min(1, (t - S[0]) / (S[1] - S[0])));
+      /* across the box: it rests at a stop, then slides to the next in the last third of each leg */
+      const slide = Math.max(0, (within - 0.66) / 0.34);
+      const fx = x0 + BW * (S[2] + (nx[2] - S[2]) * (si === PRSTOP.length - 1 ? 0 : slide));
+      /* measured shape or still a squiggle: u runs 0 to 1 across the first stop's second half */
+      const u = si === 0 ? Math.max(0, Math.min(1, (within - 0.55) / 0.45)) : 1;
+      const grow = si === 0 ? Math.min(1, within / 0.55) : 1;   // how much of the chain exists yet
+      const sug = si >= 2 ? Math.min(1, si === 2 ? within / 0.5 : 1) : 0;
+      /* The whole receptor has to fit: the outside part reaches about 126 A up from the membrane and
+         the kinase about 70 A down. y = 0 in the data is the outside face of the membrane. */
+      const head = y0 + 32, foot = y0 + BH - 42, scale = (foot - head) / 196, memY = head + 126 * scale;
+      ctx.font = '11px -apple-system,system-ui,sans-serif';
+      ctx.fillStyle = 'rgba(225,232,245,0.95)';
+      ctx.fillText('One HER2 receptor, made and delivered', x0 + 9, y0 + 15);
+      ctx.fillStyle = 'rgba(165,185,215,0.9)'; ctx.font = '9px -apple-system,system-ui,sans-serif';
+      ctx.fillText('shape measured · the trip is drawn, and crosses the whole cell', x0 + 9, y0 + 26);
+      /* the membrane, only at the last stop */
+      const mb = x0 + BW * 0.73;
+      ctx.fillStyle = 'rgba(70,95,140,0.38)'; ctx.fillRect(mb, memY, BW + x0 - mb, 30 * scale);
+      ctx.fillStyle = 'rgba(150,175,215,0.8)'; ctx.font = '9px -apple-system,system-ui,sans-serif';
+      ctx.fillText('membrane', mb + 4, memY + 30 * scale + 9);
+      /* the receptor */
+      const spin = prT * 0.35, cs = Math.cos(spin), sn = Math.sin(spin), marks = [];
+      const n = Math.max(2, Math.round(prChain.length * grow));
+      for (let i = 0; i < n; i++) {
+        const o = prChain[i];
+        const p = [o.f[0] * u + o.u[0] * (1 - u), o.f[1] * u + o.u[1] * (1 - u), o.f[2] * u + o.u[2] * (1 - u)];
+        const X = p[0] * cs + p[2] * sn, Z = -p[0] * sn + p[2] * cs, f = 620 / (620 - Z);
+        marks.push({x: fx + X * scale * f, y: memY - p[1] * scale * f, z: Z, c: o.c, r: 2.4 * f, gl: o.gl});
+      }
+      marks.sort((a, b) => a.z - b.z);
+      for (const m of marks) {
+        const a = 0.42 + 0.5 * Math.min(1.1, m.r / 2.5);
+        ctx.fillStyle = 'rgba(' + m.c[0] + ',' + m.c[1] + ',' + m.c[2] + ',' + a.toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, 6.283); ctx.fill();
+        if (m.gl && sug > 0) {   // a sugar, on one of the five sites that carry one in the structure
+          ctx.fillStyle = 'rgba(' + PRC.sug + ',' + (0.85 * sug).toFixed(2) + ')';
+          ctx.beginPath(); ctx.arc(m.x + 4.5, m.y - 3.5, 3.1 * sug, 0, 6.283); ctx.fill();
+        }
+      }
+      /* scale bar: 10 nm = 100 angstrom, true inside this box */
+      const sb = 100 * scale;
+      ctx.strokeStyle = 'rgba(200,215,240,0.8)'; ctx.beginPath();
+      ctx.moveTo(x0 + BW - sb - 12, y0 + 22); ctx.lineTo(x0 + BW - 12, y0 + 22); ctx.stroke();
+      ctx.fillStyle = 'rgba(200,215,240,0.85)'; ctx.textAlign = 'right';
+      ctx.fillText('10 nm', x0 + BW - 12, y0 + 18); ctx.textAlign = 'left';
+      /* the four stops along the bottom, the one it is at picked out */
+      ctx.font = '9px -apple-system,system-ui,sans-serif';
+      for (let i = 0; i < PRSTOP.length; i++) {
+        const s = PRSTOP[i], px = x0 + BW * s[2], on = i === si;
+        ctx.fillStyle = on ? 'rgba(235,242,255,0.95)' : 'rgba(135,155,185,0.7)';
+        const tw = ctx.measureText(s[3]).width;
+        ctx.fillText(s[3], Math.max(x0 + 4, Math.min(x0 + BW - tw - 4, px - tw / 2)), y0 + BH - 20);
+        ctx.fillRect(px - 1, y0 + BH - 15, 2, on ? 6 : 3);
+      }
+      ctx.fillStyle = 'rgba(190,205,230,0.9)';
+      ctx.fillText(S[4], x0 + 9, y0 + BH - 5, BW - 18);
+      ctx.restore();
+    }
+
     function drawCloseup() {
       if (!CUROOM()) return;
       const cmp = !!st.cmp;
@@ -483,6 +621,7 @@
       /* Runs to the settled state, holds it for RT_HOLD seconds so the ending can be read, then plays again. */
       dimF = R ? 0.5 : 1;
       if (R) { if (rt < RT_END) rt = Math.min(rt + dt, RT_END); else { hold += dt; if (hold >= RT_HOLD) { rt = 0; hold = 0; } } }
+      prT += dt;   // the receptor's trip runs on its own loop, with or without radiation
       const copies = st.copies, drug = st.drug, f = Math.min(1, Math.pow(copies / MAXC, 0.6)), DG = DRUG[drug] || DRUG.none, fire = DG.fire, rd = DG.rd == null ? 1 : DG.rd, rc = DG.rc == null ? 1 : DG.rc, resp = 0.35 + 0.65 * fire;
       for (const p of memb) dot(p, 1.2, [80, 100, 135], 0.42);
       for (const p of nuc) dot(p, 1.1, [90, 80, 130], 0.28);
@@ -593,6 +732,7 @@
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       ctx.fillText('more energy', W - 10, by - 12); ctx.fillText('less', W - 10, by + bh + 12); ctx.fillText('relative scale, simulated', W - 10, by + bh + 27);
       if (drug !== 'none') { ctx.fillStyle = 'rgb(60,215,200)'; ctx.fillRect(W - 100, by + bh + 38, 9, 9); ctx.fillStyle = 'rgba(225,230,240,0.95)'; ctx.fillText('= the drug', W - 10, by + bh + 43); }
+      if (st.prot) drawProtein();
       if (R && st.closeup) drawCloseup();   // last, so nothing is drawn over it
     }
     body.appendChild(root);

@@ -1611,6 +1611,12 @@ mediajs = ""
 if os.path.exists(media_json):
     mediajs = ("const MEDIA_DATA=" + open(media_json).read().strip().replace("</", "<\\/") + ";\n"
                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "media_view.js")).read())
+# Tissue cut plan (its own Library section; l02cut_view.js): only if local/l02cut/l02cut.json exists (made outside this repo:
+# section name, title and notes). The 3D model page and its saved settings are served read-only by serve_viewer.py at /l02-cut/.
+l02_json = os.path.join(os.path.dirname(out), "l02cut", "l02cut.json")
+if os.path.exists(l02_json):
+    mediajs += ("\nconst L02CUT_DATA=" + open(l02_json).read().strip().replace("</", "<\\/") + ";\n"
+                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "l02cut_view.js")).read())
 # Ask (chat about the records, drawn by ask_view.js): only if local/ask.json exists, e.g.
 # {"chatServer": "http://127.0.0.1:8820"}. The chat server is separate and not part of this repo;
 # the page shows the Ask features only when that server answers.
@@ -1645,6 +1651,7 @@ print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {so
       + ("; decisions: local/decisions/decisions.json" if decjs else "")
       + ("; drug test: local/drugtest/drugtest.json" if drugjs else "")
       + ("; neoantigens: local/neoantigen/neoantigen.json" if neojs else "")
-      + ("; media: local/media/media.json" if mediajs else "")
+      + ("; media: local/media/media.json" if os.path.exists(media_json) else "")
+      + ("; tissue cut plan: local/l02cut/l02cut.json" if os.path.exists(l02_json) else "")
       + ("; ask: local/ask.json" if askjs else "")
       + ("; phone start screen: local/phone/model.json" if phonejs else ""))

@@ -23,7 +23,7 @@
 (() => {
   if (typeof CELL_DATA === 'undefined' || !CELL_DATA.stages) return;
   const ID = 'cell:sim', C = CELL_DATA, TITLE = 'Cell sim', LB = C.labels || {}, LY = C.layers || {};
-  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, prot: true, surf1: false, sflb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
+  const st = Object.assign({open: false, mode: 'both', where: 'circle', drug: 'none', rad: 'none', nb: true, oth: true, lb: true, closeup: true, cuOn1: false, o2: 'norm', cmp: true, radOn1: false, prot: true, surf1: false, sflb: true, path: false, pwlb: true, copies: C.copies.start, layers: {}}, store.get('cell.view', {}));
   const save = () => store.set('cell.view', st);
   /* The close-up went from an extra to part of the picture, so switch it on once even for a browser
      that saved a view before it existed. After that the button decides, and this never runs again. */
@@ -289,6 +289,16 @@
     return o;
   })();
   const SFHAVE = !!SF && SF.her2.length > 50 && !!SF.her3;
+  /* The receptor's own parts, for the inside-the-cell view: the measured kinase, centred on itself
+     so it can be put anywhere, and a cheap outline of the outside part for the crowd above. */
+  const pwCentred = (pts, step) => {
+    if (!pts || !pts.length) return [];
+    const c = [0, 1, 2].map(i => pts.reduce((t, q) => t + q[i + 1], 0) / pts.length), out = [];
+    for (let i = 0; i < pts.length; i += step) out.push([pts[i][1] - c[0], pts[i][2] - c[1], pts[i][3] - c[2]]);
+    return out;
+  };
+  const PWKIN = PR ? pwCentred(PR.kin, 2) : [];
+  const PWREC = PR ? pwCentred(PR.ecd, 10) : [];
   /* Where receptors stand on the patch of membrane, in angstroms. Drawn: nothing measures how
      they are spread, only that an amplified cell carries far more of them than a typical one. */
   const SFSPOT = [[0, 0], [62, 18], [-85, 40], [120, -70], [-130, -55], [40, -120], [-40, 110], [150, 80]];
@@ -308,6 +318,59 @@
     [8, 'Trastuzumab grips low on the receptor', 'The red clamp is the business end of trastuzumab, on domain IV, right down by the membrane, exactly where the experiment found it. It also flags the cell for the immune system, which is not drawn.', 'tras'],
     [8, 'Pertuzumab covers the arm', 'The blue clamp sits on the orange arm itself, the part HER2 needs in order to pair. With it covered, the pair cannot form and the message is never sent.', 'pert'],
     [12, 'Enhertu: the same grip, carrying a drug', 'Enhertu is trastuzumab with about eight drug molecules tied to it (orange beads). It grips, the receptor and antibody are pulled inside, the tie is cut, and the drug goes to work on the DNA \u2014 the same kind of break radiation makes.', 'adc']];
+
+  /* ---- Inside the cell: what the signal does once it is through the membrane ----
+     The molecules are measured: PATHWAY_STRUCT holds one backbone point every few residues for
+     each of them, in angstroms, from the Protein Data Bank. Four of the pairs were solved
+     together, so those grips are measured too. Everything about where they sit, how far apart
+     they are and how they move is drawn: a cell is thousands of times bigger than these, and at
+     true spacing they would be specks. PWKEY says so on the canvas. */
+  const PW = (typeof PATHWAY_STRUCT !== 'undefined' && PATHWAY_STRUCT) || null;
+  const PWHAVE = !!PW && !!PW.mols && !!PW.mols.ras && !!PR;
+  const PWC = {kin: SFC.kin, tail: [170, 190, 225], p: [255, 220, 90], grb2: [120, 225, 255],
+               sos1: [255, 150, 60], ras: [120, 220, 150], braf: [255, 125, 160], mek1: [255, 175, 70],
+               erk2: [160, 255, 200], pi3k: [120, 180, 255], p85: [150, 165, 215], akt1: [255, 200, 110],
+               mtor: [210, 140, 255], mlst8: [170, 150, 210], pten: [110, 235, 255],
+               lip: [255, 120, 185], mem: SFC.mem, dna: SFC.dna, gene: [235, 242, 255]};
+  /* one drawn bead per stored point of a measured chain; PWA turns its angstroms into layout units */
+  const PWA = 1.15;
+  const pwMol = k => (PW && PW.mols[k]) || null;
+  /* Where each molecule stands in each scene. Layout units, not angstroms: drawn, not measured. */
+  const PWSCENE = [
+    [10, 'Two kinases, and the message is a shape', 'Below the membrane each receptor carries a kinase (purple) and a '
+      + 'long floppy tail. When two receptors pair, each kinase switches the other on, and they stick phosphate groups (yellow) along '
+      + 'both tails. Nothing has been made and nothing has moved yet: the cell has simply changed the shape of something it already had.', 'tails'],
+    [10, 'A docking site appears, and something sticks to it', 'Each phosphate on the tail is a handle. GRB2 (blue) is already '
+      + 'drifting about in the cell doing nothing; its grabbing end fits a phosphate exactly, so it sticks. That is the whole mechanism of this '
+      + 'pathway \u2014 not messengers being sent, but handles appearing and proteins falling onto them.', 'dock'],
+    [11, 'RAS is a switch, and SOS1 flips it', 'GRB2 is holding SOS1 (orange), and SOS1 grips RAS (green) and makes it drop the '
+      + 'worn-out GDP it holds so a fresh GTP can take its place. RAS with GTP is ON. This grip is measured: one experiment caught SOS1 and RAS '
+      + 'together, and that is the pair you are looking at.', 'ras'],
+    [12, 'The relay to the nucleus', 'Switched-on RAS pulls BRAF (pink) to the membrane and wakes it. BRAF switches on MEK1 (amber), MEK1 '
+      + 'switches on ERK2 (pale green), and ERK2 travels into the nucleus and turns genes on. BRAF and MEK1 were solved gripping each other, so that '
+      + 'handover is measured. Three steps, because each one is a place the cell can turn the message up or down.', 'relay'],
+    [12, 'The other branch: stay alive, keep growing', 'The same tail also calls PI3K (blue) down to the membrane, where it turns a '
+      + 'lipid of the membrane itself into a message (pink). AKT (amber) has an end that only sticks to that lipid, so it gathers where the message is, '
+      + 'and drives growth and survival through mTOR (purple). PTEN (cyan) is the brake: it wipes the lipid message off again.', 'akt'],
+    [11, 'Why more receptors change everything', 'None of this machinery is faulty, and none of it is a target of her antibodies: '
+      + 'the drugs work above the membrane. What amplification changes is how often the message starts. With a crowded surface, pairs keep forming '
+      + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop']];
+  const PWKEY = 'Inside the cell, key. What is measured: the shape and the size of every molecule here. Each is drawn from a '
+    + 'public experiment in the Protein Data Bank, one bead every few building blocks, and they are all drawn to one scale, so a molecule twice '
+    + 'the width of another really is about twice as wide. Four of them were solved while holding their partner, so those grips are measured as '
+    + 'well, not arranged by us: SOS1 holding RAS, BRAF holding MEK1, PI3K with its p85 brake, and mTOR with mLST8. The receptor kinase is the '
+    + 'same measured one as in the surface close-up. What is drawn, not measured: where any of them sits, how far apart they are, which way up '
+    + 'they face, and all the movement. A real cell is thousands of times bigger than these molecules and packed solid with others, so nothing '
+    + 'here could be drawn at true spacing and still be visible. Also drawn: the receptor tails, the phosphate groups, the lipid message, the '
+    + 'membrane, the nucleus and the arrows. Whether any of this is running in her tumor right now is not something the records measure.';
+  const PWNOTE = 'The inside-the-cell view (\u2699 Inside the cell) follows the signal on from where the surface close-up leaves it. '
+    + 'It is worth saying plainly what a signalling pathway is, because the word suggests something travelling, and nothing does. Each step is '
+    + 'a shape change that makes a handle, and a protein already floating nearby falls onto that handle. Two branches come off the same tail: '
+    + 'one through RAS, BRAF, MEK and ERK into the nucleus, which is mostly about dividing; one through PI3K and AKT to mTOR, which is mostly '
+    + 'about staying alive and growing. Both have brakes built in \u2014 the pair gets cleared away, and PTEN wipes the lipid message \u2014 and '
+    + 'both run off the same thing: how often two receptors meet. That is why the number of receptors on the surface matters so much, and it is '
+    + 'also why the antibodies work where they do, above the membrane, rather than anywhere in this picture. The key under the picture lists what '
+    + 'is measured and what is drawn.';
 
   /* The viewer's time window and locked cursor. Read here, outside mount(), because inside it W is
      the canvas width: the page declares both with let, so neither is a property of window. */
@@ -330,8 +393,9 @@
     stage.append(cv, el('div', 'hint', 'Drag to turn · + − to zoom · brighter = more energy (simulated)'), zoomBox);
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, sfT = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
+    let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, sfT = 0, pwT = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
     const SFROOM = () => SFHAVE && W >= 420 && H >= 260;   // the surface view needs this much canvas
+    const PWROOM = () => PWHAVE && W >= 520 && H >= 300;   // the pathway needs more: it is a whole cascade
     const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
     const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -345,6 +409,7 @@
     const cpBtns = (C.copies.presets || []).map(p => { const b = el('button', '', p.label); b.onclick = () => setCopies(p.n); bar0.appendChild(b); return [p, b]; });
     const radTog = el('button', '', '☢ Radiation'); if (RC.length) bar0.appendChild(radTog);
     const prTog = el('button', '', ''); if (SFHAVE) bar0.appendChild(prTog);
+    const pwTog = el('button', '', '⚙ Inside the cell'); if (PWHAVE) bar0.appendChild(pwTog);
     const cuTog = el('button', 'radbtn', '🔬 Close-up'), o2Tog = el('button', 'radbtn', ''), cmpTog = el('button', 'radbtn', '⇄ Compare repair');
     if (RC.length) { bar0.append(cuTog, o2Tog, cmpTog); }
     bar0.appendChild(el('span', 'sp'));
@@ -354,12 +419,19 @@
     const cuKey = el('p', 'cnote radonly', CUKEY); if (RC.length) root.appendChild(cuKey);
     const cmpKey = el('p', 'cnote radonly', CMPKEY); if (RC.length) root.appendChild(cmpKey);
     const prKey = el('p', 'cnote', SFKEY); if (SFHAVE) root.appendChild(prKey);
-    /* One picture at a time: the surface view replaces the whole cell rather than sitting on top of it. */
-    const markPr = () => { const room = SFROOM(), on = st.prot && room;
+    const pwKey = el('p', 'cnote', PWKEY); if (PWHAVE) root.appendChild(pwKey);
+    /* One picture at a time: the surface and inside views each replace the whole cell rather than
+       sitting on top of it, and they replace each other, so only ever one is on. */
+    const sfOn = () => st.prot && !st.path && SFROOM();
+    const pwOn = () => st.path && PWROOM();
+    const markPr = () => { const room = SFROOM(), on = sfOn(), proom = PWROOM(), pon = pwOn();
       prTog.textContent = on ? '← Whole cell' : '🧬 Surface close-up';
-      prTog.classList.toggle('on', on); prTog.style.display = room ? '' : 'none'; prKey.style.display = on ? '' : 'none';
-      root.classList.toggle('surf', on); };
-    prTog.onclick = () => { st.prot = !st.prot; save(); markPr(); markCu(); showDetail(); };
+      prTog.classList.toggle('on', on); prTog.style.display = (room && !pon) ? '' : 'none'; prKey.style.display = on ? '' : 'none';
+      pwTog.textContent = pon ? '← Whole cell' : '⚙ Inside the cell';
+      pwTog.classList.toggle('on', pon); pwTog.style.display = (proom && !on) ? '' : 'none'; pwKey.style.display = pon ? '' : 'none';
+      root.classList.toggle('surf', on || pon); };
+    prTog.onclick = () => { st.prot = !st.prot; st.path = false; save(); markPr(); markCu(); showDetail(); };
+    pwTog.onclick = () => { st.path = !st.path; if (st.path) st.prot = false; save(); markPr(); markCu(); showDetail(); };
     const setOpen = o => { st.open = o; save(); root.classList.toggle('open', o); exp.textContent = o ? 'Fewer settings ▴' : 'Expand settings ▾'; exp.setAttribute('aria-expanded', o); };
     exp.onclick = () => setOpen(!st.open);
 
@@ -380,7 +452,7 @@
     const radBtns = [['none', 'None']].concat(RC.map(c => [c.k, c.label])).map(([k, t]) => { const x = el('button', '', t); x.onclick = () => setRad(k); br.appendChild(x); return [k, x]; });
     if (RC.length) full.appendChild(br);
     const bs = el('div', 'bar'); bs.appendChild(el('span', 'lab', 'Show'));
-    for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels on the cell'], ['sflb', 'Labels in the surface close-up']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
+    for (const [k, t] of [['nb', 'Neighbor genes copied along'], ['oth', 'Other gene findings'], ['lb', 'Labels on the cell'], ['sflb', 'Labels in the surface close-up'], ['pwlb', 'Labels inside the cell']]) { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.checked = !!st[k]; c.onchange = () => { st[k] = c.checked; save(); }; l.append(c, t); bs.appendChild(l); }
     full.appendChild(bs);
     const cards = el('div', 'cards'), k1 = el('b'), k2 = el('b'), k3 = el('b');
     for (const [t, b] of [['Gene copies per tumor cell', k1], ['Receptors on surface (rough, model)', k2], ['Share of protein making (rough, model)', k3]]) { const d = el('div'); d.append(b, t); cards.appendChild(d); }
@@ -404,10 +476,12 @@
       if (e && e.length) { det.appendChild(el('h4', '', eh)); const ul = el('ul'); e.forEach(x => ul.appendChild(el('li', '', x))); det.appendChild(ul); }
       if (s) det.appendChild(el('p', 'src', 'Source: ' + s));
     };
+    /* The paragraph that explains whichever picture is on screen, added after the usual ones. */
+    const viewNotes = () => (st.prot && SFHAVE ? [SFNOTE] : []).concat(st.path && PWHAVE ? [PWNOTE] : []);
     const showDetail = () => {
       if (focus >= 0) { const s = STAGES[focus], d = C.stages[focus] || {}; fill((focus + 1) + '. ' + s[0], s[1], 'What happens (general biology)', d.e, 'In the data', d.s); return; }
-      if (R) { const g = st.closeup ? RADG.concat(st.cmp ? [CUNOTE, CMPNOTE] : [CUNOTE]) : RADG; fill(R.name, (st.prot && SFHAVE) ? g.concat([SFNOTE]) : g, 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
-      const o = C.overview || {}, extra = (st.prot && SFHAVE) ? (o.items || []).concat([SFNOTE]) : o.items;
+      if (R) { const g = st.closeup ? RADG.concat(st.cmp ? [CUNOTE, CMPNOTE] : [CUNOTE]) : RADG; fill(R.name, g.concat(viewNotes()), 'What a photon does to a cell (general physics, not from her records)', (R.e || []).concat(C.rad.caveat || []), 'In the data', R.s); return; }
+      const o = C.overview || {}, extra = (o.items || []).concat(viewNotes());
       fill(o.h || 'In the data', '', '', extra, 'Pick a step or a gene group to see what the records show for it', o.s);
     };
     const showLayer = k => fill(LY[k].t, LAYG[k], 'What these do (general biology)', LY[k].e, 'In the data', LY[k].s);
@@ -428,12 +502,13 @@
     };
     radTog.onclick = () => setRad(R ? 'none' : (st.radLast || (C.rad && C.rad.start) || RC[0].k));
     const markCu = () => {
-      const room = CUROOM() && !(st.prot && SFROOM()), on = st.closeup && room;
+      const room = CUROOM() && !sfOn() && !pwOn(), on = st.closeup && room;
       cuTog.classList.toggle('on', on); cuTog.style.display = room ? '' : 'none';   // no room on a phone or a short panel
       o2Tog.textContent = st.o2 === 'low' ? 'Oxygen: low' : 'Oxygen: normal'; o2Tog.classList.toggle('on', st.o2 === 'low');
       o2Tog.style.display = on ? '' : 'none'; cuKey.style.display = on ? '' : 'none';
-      radTog.style.display = (st.prot && SFROOM()) ? 'none' : '';   // radiation belongs to the whole-cell view
-      radBtns.forEach(([, x]) => { x.style.display = (st.prot && SFROOM()) ? 'none' : ''; });
+      const other = sfOn() || pwOn();
+      radTog.style.display = other ? 'none' : '';   // radiation belongs to the whole-cell view
+      radBtns.forEach(([, x]) => { x.style.display = other ? 'none' : ''; });
       cmpTog.style.display = on ? '' : 'none'; cmpTog.classList.toggle('on', !!st.cmp); cmpKey.style.display = (on && st.cmp) ? '' : 'none';
     };
     cuFit = () => { markCu(); markPr(); };
@@ -469,7 +544,7 @@
       return true;
     };
     const sfPress = e => {
-      if (!(st.prot && SFROOM()) || !sfDots.length) return false;
+      if (!sfOn() || !sfDots.length) return false;
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       for (const d of sfDots) if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) {
         let acc = 0; for (let i = 0; i < d.i; i++) acc += SFSCENE[i][0];
@@ -478,7 +553,17 @@
       }
       return false;
     };
-    cv.addEventListener('pointerdown', e => { if (tlPress(e) || sfPress(e)) return; drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
+    const pwPress = e => {
+      if (!pwOn() || !pwDots.length) return false;
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      for (const d of pwDots) if (x >= d.x && x <= d.x + d.w && y >= d.y && y <= d.y + d.h) {
+        let acc = 0; for (let i = 0; i < d.i; i++) acc += PWSCENE[i][0];
+        pwT = acc + 0.01;            // the start of that scene, on the same loop
+        return true;
+      }
+      return false;
+    };
+    cv.addEventListener('pointerdown', e => { if (tlPress(e) || sfPress(e) || pwPress(e)) return; drag = true; lx = e.clientX; ly = e.clientY; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } cv.style.cursor = 'grabbing'; });
     cv.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - lx) * 0.008; pit = Math.max(-1.3, Math.min(1.3, pit + (e.clientY - ly) * 0.008)); lx = e.clientX; ly = e.clientY; });
     const up = () => { drag = false; cv.style.cursor = 'grab'; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); setZoom(zoom * (e.deltaY < 0 ? 1.08 : 0.926)); }, {passive: false});
@@ -509,6 +594,7 @@
     const tlAt = (t, x0, wpx) => { const w = tlWin(); return x0 + wpx * (t - w.a) / (w.b - w.a); };
     let tlHit = [];                                   // where each course mark was drawn, for clicks
     let sfDots = [];                                  // where the scene dots were drawn, for clicks
+    let pwDots = [];                                  // the same, for the inside-the-cell scenes
     function drawTimeline() {
       const w = tlWin(); if (!w) return;
       const y = H - TLH, x0 = 12, wpx = W - 24;
@@ -645,9 +731,38 @@
         ctx.beginPath(); ctx.arc(m.x, m.y, Math.max(0.5, m.r), 0, 6.283); ctx.fill();
         if (m.g) { ctx.fillStyle = 'rgba(150,235,225,0.75)'; ctx.beginPath(); ctx.arc(m.x + 3.4, m.y - 2.6, Math.max(0.5, m.r * 0.8), 0, 6.283); ctx.fill(); }
       }
-      /* The labels, once the picture is down. Each goes out to the nearer side, and any two that
-         would land on each other are pushed apart, so none is ever hidden by another. */
-      if (st.sflb && lab.length) {
+      if (st.sflb) drawLabels(lab);
+      /* wording */
+      const S = SFSCENE[si];
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(2,4,8,0.72)'; ctx.fillRect(0, 0, W, 64);
+      ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
+      ctx.fillText('The cell surface, close up \u00b7 ' + S[1], 13, 21, W - 26);
+      ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
+      wrapText(S[2], 13, 38, W - 26, 15, 2);
+      /* scale bar: 10 nm = 100 A, true here */
+      const a0 = sfProj([0, 0, 0]), a1 = sfProj([100, 0, 0]);
+      const sbw = Math.abs(a1[0] - a0[0]);
+      ctx.strokeStyle = 'rgba(205,218,240,0.85)'; ctx.lineWidth = 1; ctx.beginPath();
+      const fy = H - TLPAD();
+      ctx.moveTo(W - sbw - 14, fy - 16); ctx.lineTo(W - 14, fy - 16); ctx.stroke();
+      ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.textAlign = 'right';
+      ctx.fillText('10 nm', W - 14, fy - 21);
+      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
+      /* which scene, and a key to the colours */
+      ctx.textAlign = 'left'; ctx.font = '10px -apple-system,system-ui,sans-serif';
+      const keys = [['HER2', SFC.I], ['its arm', SFC.II], ['kinase', SFC.kin], ['partner', SFC.her3],
+                    ['growth signal', SFC.nrg], ['trastuzumab', SFC.tras], ['pertuzumab', SFC.pert], ['the drug', SFC.pay]];
+      drawKeyRow(keys, fy - 62, W - sbw - 24);
+      sfDots = drawDots(SFSCENE, si, fy - 78);
+    }
+    /* The labels, once the picture is down. Each goes out to the nearer side, and any two that
+       would land on each other are pushed apart, so none is ever hidden by another. Shared by
+       both close-up views, so a label behaves the same wherever it appears. */
+    function drawLabels(lab) {
+      if (!lab || !lab.length) return;
+      {
         ctx.globalCompositeOperation = 'source-over';
         ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.textBaseline = 'middle';
         for (const L of lab) { L.right = L.ax >= W * 0.5; L.w = ctx.measureText(L.t).width; L.ty = L.ay; }
@@ -675,41 +790,28 @@
         }
         ctx.textAlign = 'left';
       }
-      /* wording */
-      const S = SFSCENE[si];
-      ctx.globalCompositeOperation = 'source-over';
+    }
+    /* The colour key along the bottom, stopping before it runs into whatever is on its right. */
+    function drawKeyRow(keys, y, stopAt) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = 'rgba(2,4,8,0.72)'; ctx.fillRect(0, 0, W, 64);
-      ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
-      ctx.fillText('The cell surface, close up \u00b7 ' + S[1], 13, 21, W - 26);
-      ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
-      wrapText(S[2], 13, 38, W - 26, 15, 2);
-      /* scale bar: 10 nm = 100 A, true here */
-      const a0 = sfProj([0, 0, 0]), a1 = sfProj([100, 0, 0]);
-      const sbw = Math.abs(a1[0] - a0[0]);
-      ctx.strokeStyle = 'rgba(205,218,240,0.85)'; ctx.lineWidth = 1; ctx.beginPath();
-      const fy = H - TLPAD();
-      ctx.moveTo(W - sbw - 14, fy - 16); ctx.lineTo(W - 14, fy - 16); ctx.stroke();
-      ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.textAlign = 'right';
-      ctx.fillText('10 nm', W - 14, fy - 21);
-      ctx.fillStyle = 'rgba(150,170,205,0.8)'; ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
-      /* which scene, and a key to the colours */
-      ctx.textAlign = 'left'; ctx.font = '10px -apple-system,system-ui,sans-serif';
-      const keys = [['HER2', SFC.I], ['its arm', SFC.II], ['kinase', SFC.kin], ['partner', SFC.her3],
-                    ['growth signal', SFC.nrg], ['trastuzumab', SFC.tras], ['pertuzumab', SFC.pert], ['the drug', SFC.pay]];
+      ctx.font = '10px -apple-system,system-ui,sans-serif';
       let kx = 13;
       for (const [nm, col] of keys) {
-        const w = ctx.measureText(nm).width; if (kx + w + 22 > W - sbw - 24) break;
-        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, fy - 62, 8, 8);
-        ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, fy - 55); kx += w + 24;
+        const w = ctx.measureText(nm).width; if (kx + w + 22 > stopAt) break;
+        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, y, 8, 8);
+        ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, y + 7); kx += w + 24;
       }
-      sfDots = [];
-      for (let i = 0; i < SFSCENE.length; i++) {
-        const dx = 13 + i * 18, dy = fy - 78;
+    }
+    /* One dash per scene, the one playing drawn brighter. Returns where each was drawn, for clicks. */
+    function drawDots(scenes, si, y) {
+      const out = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const dx = 13 + i * 18;
         ctx.fillStyle = i === si ? 'rgba(235,242,255,0.95)' : 'rgba(120,140,175,0.6)';
-        ctx.fillRect(dx, dy, 13, i === si ? 4 : 3);
-        sfDots.push({i: i, x: dx - 3, w: 19, y: dy - 7, h: 18});   // a comfortable target for a click
+        ctx.fillRect(dx, y, 13, i === si ? 4 : 3);
+        out.push({i: i, x: dx - 3, w: 19, y: y - 7, h: 18});   // a comfortable target for a click
       }
+      return out;
     }
     function wrapText(txt, x, y, max, lh, maxLines) {
       const words = txt.split(' '); let line = '', n = 0;
@@ -721,6 +823,190 @@
         } else line = trial;
       }
       ctx.fillText(line, x, y + n * lh);
+    }
+
+    /* ---- the inside-the-cell view ----
+       Layout units, not angstroms: a molecule's own points are measured and are all drawn at one
+       scale (PWA units per angstrom), so their sizes can be compared with each other; where each
+       one stands is chosen to make the cascade readable. The two are deliberately different
+       things, and PWKEY says which is which. */
+    const PWMEM = 215, PWNUC = -150, PWDX = 60;   // membrane across the top, nucleus below, and
+    /* PWDX: the cascade grows to the right as it goes, so the whole layout is nudged over to sit
+       in the middle of the canvas rather than hard against the left edge. */
+    const pwProj = p => {
+      /* The scene is laid out in a plane, so a free turn would send it edge-on and lose it.
+         The drag and the slow auto-turn swing it instead, which gives depth without that. */
+      const a = Math.sin(yaw) * 0.5, cy = Math.cos(a), sy = Math.sin(a);
+      const cp = Math.cos(pit * 0.5), sp = Math.sin(pit * 0.5);
+      const x = p[0] * cy + p[2] * sy, z0 = -p[0] * sy + p[2] * cy;
+      const y = p[1] * cp - z0 * sp, z = p[1] * sp + z0 * cp;
+      const s = Math.min(W / 940, H / 700) * zoom;
+      const f = 1500 / Math.max(500, 1500 - z * s * 0.5);
+      return [W * 0.5 + (x + PWDX) * s * f, H * 0.52 - y * s * f, f];
+    };
+    function drawPathway() {
+      const total = PWSCENE.reduce((t, s) => t + s[0], 0), tt = pwT % total;
+      let acc = 0, si = 0, within = 0;
+      for (let i = 0; i < PWSCENE.length; i++) { if (tt < acc + PWSCENE[i][0]) { si = i; within = (tt - acc) / PWSCENE[i][0]; break; } acc += PWSCENE[i][0]; }
+      const K = PWSCENE[si][3], ease = u => u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u);
+      const marks = [], lab = [], arrows = [];
+      const tag = (txt, at, col) => { const q = pwProj(at); if (q[0] < -40 || q[0] > W + 40 || q[1] < 70 || q[1] > H - 80) return;
+        lab.push({t: txt, ax: q[0], ay: q[1], c: col || [215, 228, 245]}); };
+      const bead = (p, col, r, a) => { const q = pwProj(p); marks.push({x: q[0], y: q[1], z: q[2], c: col, r: Math.max(0.5, (r || 2) * q[2]), a: a}); };
+      /* one molecule, measured: every stored point of that chain, at one scale for all of them */
+      const mol = (key, at, col, a, r) => {
+        const m = pwMol(key); if (!m) return;
+        for (const q of m.pts) bead([at[0] + q[0] * PWA, at[1] + q[1] * PWA, at[2] + q[2] * PWA], col, r || 2.1, a);
+      };
+      /* the receptor kinase, from the same measured structure the surface close-up uses */
+      const kin = (at, a) => { for (const b of PWKIN) bead([at[0] + b[0], at[1] + b[1], at[2] + b[2]], PWC.kin, 2.1, a); };
+      const arrow = (from, to, col, a) => arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a});
+      /* the membrane across the top, and the nucleus below */
+      /* two sheets of heads, drawn wide enough to read as a membrane and no wider */
+      for (let i = -19; i <= 19; i++) for (const d of [0, -14]) {
+        for (const zz of [-60, 0, 60]) bead([i * 18, PWMEM + d, zz], PWC.mem, 2.2, 0.45);
+      }
+      tag('the cell membrane', [-320, PWMEM - 7, 0], [150, 180, 225]);
+      for (let i = -13; i <= 13; i++) { const x = i * 26;
+        for (const d of [0, -22]) bead([x, PWNUC + d - Math.abs(x) * 0.07, 0], [125, 115, 175], 2.2, 0.45); }
+      for (let i = 0; i < 80; i++) { const u = i / 79, x = -170 + u * 340;
+        bead([x, PWNUC - 44 + Math.sin(u * 9) * 9, 20], PWC.dna, 2.1, 0.6); }
+      tag('the nucleus, where the genes are', [-250, PWNUC - 14, 0], [160, 150, 210]);
+      /* two receptors, paired, with their kinases under the membrane and tails hanging down */
+      const kA = [-160, 120, 0], kB = [-66, 120, 0];
+      if (PWREC.length) for (const at of [[-160, 0], [-66, 0]]) for (const b of PWREC)
+        bead([at[0] + b[0] * 0.7, PWMEM + 20 + b[1] * 0.7, at[1] + b[2] * 0.7], [125, 148, 200], 2.0, 0.5);
+      kin(kA, 0.85); kin(kB, 0.85);
+      tag('the receptor kinases, switched on', [-113, 150, 0], PWC.kin);
+      /* the tails: drawn, because no experiment holds one. Phosphates appear along them. */
+      const tail = (from, swing) => { const out = [];
+        for (let i = 0; i <= 22; i++) { const u = i / 22;
+          out.push([from[0] - u * 88 * swing, from[1] - 30 - u * 108, Math.sin(u * 4 + swing) * 16]); }
+        return out; };
+      const tA = tail(kA, 1), tB = tail(kB, -0.35);
+      for (const t of [tA, tB]) for (const p of t) bead(p, PWC.tail, 1.7, 0.5);
+      const nP = K === 'tails' ? Math.round(ease(within / 0.7) * 5) : 5;
+      const sites = [5, 9, 13, 17, 21];
+      for (let i = 0; i < nP; i++) for (const t of [tA, tB]) bead(t[sites[i]], PWC.p, 3.1, 0.95);
+      if (nP) tag('phosphates: the handles', tA[sites[0]], PWC.p);
+      tag('the receptor tail', tB[14], PWC.tail);
+      /* scene by scene. Each molecule fades in, so you can see what joined and when. */
+      const seen = K === 'tails' ? 0 : 1;
+      const grb2At = [-262, -22, 10];
+      if (seen) {
+        const a = K === 'dock' ? ease((within - 0.15) / 0.3) : 1;
+        const fly = (1 - a) * 150;
+        mol('grb2', [grb2At[0] - fly, grb2At[1] - fly * 0.4, grb2At[2]], PWC.grb2, 0.3 + 0.6 * a);
+        tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
+        if (a > 0.5) arrow(tA[sites[1]], grb2At, PWC.grb2, (a - 0.5) * 2);
+      }
+      if (K === 'ras' || K === 'relay' || K === 'loop') {
+        const a = K === 'ras' ? ease((within - 0.2) / 0.35) : 1;
+        const at = [-178, -118, 0];
+        mol('sos1', at, PWC.sos1, 0.25 + 0.6 * a);
+        mol('sosras', at, PWC.ras, 0.25 + 0.7 * a);
+        if (K === 'ras') { tag('SOS1, brought in by GRB2', [at[0] - 30, at[1] + 30, 0], PWC.sos1);
+          tag('RAS, in its grip \u2014 measured together', [at[0] + 36, at[1] - 16, 0], PWC.ras); }
+        if (a > 0.3) arrow(grb2At, [at[0] - 20, at[1] + 34, 0], PWC.sos1, (a - 0.3) * 1.4);
+      }
+      const rasAt = [14, 74, 0];
+      if (K === 'ras' || K === 'relay' || K === 'loop') {
+        const a = K === 'ras' ? ease((within - 0.55) / 0.3) : 1;
+        mol('ras', rasAt, PWC.ras, 0.25 + 0.7 * a, 2.3);
+        if (a > 0.2) { bead([rasAt[0] + 14, rasAt[1] + 10, 14], PWC.p, 4.2, 0.9 * a);
+          if (K === 'ras') tag('GTP: RAS is now ON', [rasAt[0] + 14, rasAt[1] + 10, 14], PWC.p); }
+        if (K !== 'ras') tag('RAS, switched on', rasAt, PWC.ras);
+      }
+      if (K === 'relay' || K === 'loop') {
+        const a = K === 'relay' ? ease((within - 0.15) / 0.3) : 1, b = K === 'relay' ? ease((within - 0.45) / 0.3) : 1;
+        const bm = [152, -14, 0], ek = [206, -126, 0];
+        mol('braf', bm, PWC.braf, 0.25 + 0.65 * a);
+        mol('mek1', bm, PWC.mek1, 0.25 + 0.65 * a);
+        if (K === 'relay') { tag('BRAF', [bm[0] - 34, bm[1] + 26, 0], PWC.braf);
+          tag('MEK1, in BRAF\u2019s grip \u2014 measured together', [bm[0] + 34, bm[1] - 20, 0], PWC.mek1); }
+        arrow(rasAt, [bm[0] - 26, bm[1] + 30, 0], PWC.braf, a);
+        const drop = K === 'relay' ? ease((within - 0.72) / 0.22) : 0;
+        mol('erk2', [ek[0], ek[1] - drop * 70, ek[2]], PWC.erk2, 0.25 + 0.65 * b);
+        tag(drop > 0.5 ? 'ERK2, going into the nucleus' : 'ERK2', [ek[0], ek[1] - drop * 70, 0], PWC.erk2);
+        if (b > 0.2) arrow(bm, ek, PWC.erk2, b);
+        if (drop > 0.3) arrow([ek[0], ek[1] - 70, 0], [ek[0] - 40, PWNUC - 30, 0], PWC.gene, drop);
+      }
+      if (K === 'akt' || K === 'loop') {
+        const a = K === 'akt' ? ease((within - 0.1) / 0.28) : 1;
+        const pk = [-258, 118, 0], lipN = 10;
+        mol('pi3k', pk, PWC.pi3k, 0.25 + 0.6 * a);
+        mol('p85', pk, PWC.p85, 0.2 + 0.5 * a);
+        if (K === 'akt') { tag('PI3K', [pk[0], pk[1] - 40, 0], PWC.pi3k);
+          tag('p85, its brake \u2014 measured together', [pk[0] - 10, pk[1] + 40, 0], PWC.p85); }
+        arrow(tA[sites[3]], [pk[0] + 40, pk[1] - 20, 0], PWC.pi3k, a);
+        const spread = K === 'akt' ? ease((within - 0.35) / 0.3) : 1;
+        for (let i = 0; i < lipN; i++) if (i / lipN < spread)
+          bead([-110 + i * 26, PWMEM - 24, 0], PWC.lip, 3.2, 0.9);
+        if (spread > 0.3) tag('the lipid message, on the membrane', [-110, PWMEM - 24, 0], PWC.lip);
+        const ak = [72, 142, 0], ao = K === 'akt' ? ease((within - 0.5) / 0.26) : 1;
+        mol('akt1', [ak[0], ak[1] - (1 - ao) * 120, ak[2]], PWC.akt1, 0.25 + 0.65 * ao);
+        tag('AKT, gathering on the message', ak, PWC.akt1);
+        const mt = [218, -8, 0], mo = K === 'akt' ? ease((within - 0.68) / 0.24) : 1;
+        mol('mtor', mt, PWC.mtor, 0.25 + 0.6 * mo);
+        mol('mlst8', mt, PWC.mlst8, 0.2 + 0.5 * mo);
+        tag('mTOR: grow', [mt[0] + 20, mt[1] - 50, 0], PWC.mtor);
+        if (mo > 0.2) arrow(ak, [mt[0] - 40, mt[1] + 40, 0], PWC.mtor, mo);
+        const pt = [168, 150, 0], po = K === 'akt' ? ease((within - 0.82) / 0.16) : 1;
+        if (po > 0.02) { mol('pten', pt, PWC.pten, 0.25 + 0.6 * po);
+          tag('PTEN, wiping the message off', pt, PWC.pten); }
+      }
+      if (K === 'loop') {
+        /* the crowd above: many receptors, which is the only thing that changed */
+        const n = Math.min(9, 3 + Math.round(ease(within / 0.5) * 6));
+        for (let i = 0; i < n; i++) { const x = -300 + i * 72;
+          if (Math.abs(x + 113) < 64) continue;
+          for (const b of PWREC) bead([x + b[0] * 0.45, PWMEM + 14 + b[1] * 0.45, 55 + b[2] * 0.45], [125, 148, 200], 1.8, 0.5);
+        }
+        tag('more receptors, so more pairs', [-300, PWMEM + 34, 55], [150, 175, 215]);
+        const up = ease((within - 0.55) / 0.35);
+        if (up > 0.02) { arrow([-150, PWNUC - 20, 0], [-300, PWMEM + 10, 55], PWC.gene, up);
+          tag('and part of what it makes is more receptor', [-300, 30, 0], PWC.gene); }
+      }
+      /* beads first, back to front, then the arrows, then the labels, then the wording */
+      marks.sort((a, b) => a.z - b.z);
+      for (const m of marks) {
+        ctx.fillStyle = 'rgba(' + m.c[0] + ',' + m.c[1] + ',' + m.c[2] + ',' + (m.a == null ? 0.7 : m.a).toFixed(2) + ')';
+        ctx.beginPath(); ctx.arc(m.x, m.y, m.r, 0, 6.283); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      for (const a of arrows) {
+        if (a.a <= 0.02) continue;
+        const dx = a.t[0] - a.f[0], dy = a.t[1] - a.f[1], len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len, uy = dy / len, x1 = a.f[0] + ux * 16, y1 = a.f[1] + uy * 16;
+        const x2 = a.f[0] + ux * (len - 16) * Math.min(1, a.a * 1.3), y2 = a.f[1] + uy * (len - 16) * Math.min(1, a.a * 1.3);
+        ctx.strokeStyle = 'rgba(' + a.c + ',' + (0.5 * a.a).toFixed(2) + ')'; ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(' + a.c + ',' + (0.7 * a.a).toFixed(2) + ')';
+        ctx.beginPath(); ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - ux * 8 - uy * 4, y2 - uy * 8 + ux * 4);
+        ctx.lineTo(x2 - ux * 8 + uy * 4, y2 - uy * 8 - ux * 4); ctx.closePath(); ctx.fill();
+      }
+      if (st.pwlb) drawLabels(lab);
+      const S = PWSCENE[si];
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(2,4,8,0.74)'; ctx.fillRect(0, 0, W, 64);
+      ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
+      ctx.fillText('Inside the cell \u00b7 ' + S[1], 13, 21, W - 26);
+      ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
+      wrapText(S[2], 13, 38, W - 26, 15, 2);
+      /* the one thing that is to scale here is the molecules against each other */
+      const fy = H - TLPAD();
+      ctx.textAlign = 'right'; ctx.font = '11px -apple-system,system-ui,sans-serif';
+      ctx.fillStyle = 'rgba(205,218,240,0.9)';
+      ctx.fillText('shapes and sizes measured \u00b7 positions and movement drawn', W - 14, fy - 21);
+      ctx.fillStyle = 'rgba(150,170,205,0.8)';
+      ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
+      const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['GRB2', PWC.grb2], ['SOS1', PWC.sos1],
+                    ['RAS', PWC.ras], ['BRAF', PWC.braf], ['MEK1', PWC.mek1], ['ERK2', PWC.erk2],
+                    ['PI3K', PWC.pi3k], ['AKT', PWC.akt1], ['mTOR', PWC.mtor], ['PTEN', PWC.pten]];
+      drawKeyRow(keys, fy - 62, W - 330);
+      pwDots = drawDots(PWSCENE, si, fy - 78);
     }
 
     function drawCloseup() {
@@ -855,8 +1141,9 @@
       if (playing) { tl += dt / 18; if (tl >= 1) { tl = 1; setPlay(false); } tls.value = Math.round(tl * 100); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#04060a'; ctx.fillRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'lighter';
-      sfT += dt;
-      if (st.prot && SFROOM()) { drawSurface(); if (TLROOM()) drawTimeline(); return; }   // the surface view takes the whole picture
+      sfT += dt; pwT += dt;
+      if (pwOn()) { drawPathway(); if (TLROOM()) drawTimeline(); return; }      // one picture at a time
+      if (sfOn()) { drawSurface(); if (TLROOM()) drawTimeline(); return; }      // the surface view takes the whole picture
       /* Runs to the settled state, holds it for RT_HOLD seconds so the ending can be read, then plays again. */
       dimF = R ? 0.5 : 1;
       if (R) { if (rt < RT_END) rt = Math.min(rt + dt, RT_END); else { hold += dt; if (hold >= RT_HOLD) { rt = 0; hold = 0; } } }

@@ -1512,6 +1512,11 @@ if os.path.exists(cell_json):
     her2_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "her2_structure.json")
     procjs += "\nconst HER2_STRUCT=" + (open(her2_json).read().strip().replace("</", "<\\/")
                                         if os.path.exists(her2_json) else "null") + ";\n"
+    # pathway_structure.json, the same way: public measured coordinates of the proteins that carry
+    # the signal on inside the cell (build_pathway_structure.py), nothing about the patient.
+    path_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathway_structure.json")
+    procjs += "\nconst PATHWAY_STRUCT=" + (open(path_json).read().strip().replace("</", "<\\/")
+                                           if os.path.exists(path_json) else "null") + ";\n"
     procjs += ("\nconst CELL_DATA=" + open(cell_json).read().strip().replace("</", "<\\/") + ";\n"
                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cell_view.js")).read())
 # Body CT slice viewer (Library → Imaging → CT → Body slice viewer; ct_viewer_view.js, after ct_view.js): only if

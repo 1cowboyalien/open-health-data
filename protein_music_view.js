@@ -5,7 +5,7 @@
       rows: [{gene, transcript, effect, pct, tracked, tracked_as?, flag?, dna, rna, change, pos, len,
               normal, tumor, mark, nn: [midi|null], nt: [midi|null]}]}
    Every word about the person, the genes and the results comes from the data; this file holds none.
-   Sound is made in the page with Web Audio from the note numbers (no audio files). The audio starts on a click,
+   Sound is made in the page with Web Audio from the note numbers (no audio files, except the optional full pieces). The audio starts on a click,
    as browsers require. Not a time panel: it does not use the time axis. The panel's element is kept between
    redraws so a viewer redraw does not stop what is playing. Timers, not requestAnimationFrame, drive the
    highlight, so it also follows in a hidden tab.
@@ -16,7 +16,10 @@
    The chain picture is 3D too: where the data has a predicted shape (row.af, AlphaFold DB model of the normal protein)
    it draws that backbone around the change, with the contacts that answer the changed note; otherwise a drawn thread,
    labelled as a drawing. Optional data: af_note (picture note), af_credit (licence line under the table),
-   rows[].af = {acc, ver, w0, ca, pl, ct, full?, f0?} (see chainData). */
+   rows[].af = {acc, ver, w0, ca, pl, ct, full?, f0?} (see chainData).
+   Full pieces (optional): P.full = {title, lead, text, pieces: [{name, about, src}]}: recorded pieces, each in a plain
+   audio player. One thing sounds at a time: starting a full piece stops the mutation player and the other pieces, and
+   starting the mutation player pauses the full pieces. */
 (() => {
   const SID = 'pmus:all', mine = id => id === SID, P = PMUSIC_DATA, NAME = P.section || 'Protein music';
   const ROWS = (P.rows || []).map((r, i) => Object.assign({k: i}, r));
@@ -76,6 +79,9 @@
       '@keyframes pmTap{50%{transform:translateX(-50%) scale(1.05)}}@media (prefers-reduced-motion:reduce){.pm-tap{animation:none}}' +
       '.pm-snd{font-size:11px;color:var(--muted);margin:-6px 0 8px;min-height:15px}.pm-snd-bad{color:#d9443a;font-weight:600}.pm-snd-wait{color:#e8b53a;font-weight:600}' +
       '.pm-meter{display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--line);vertical-align:1px;overflow:hidden}.pm-meter i{display:block;height:100%;background:#3fd0a0}' +
+      '.pm-full{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:0 0 10px;background:var(--card)}.pm-full h3{font-size:13px;margin:0 0 2px}' +
+      '.pm-ftext{font-size:12px;line-height:1.5;color:var(--ink2);max-width:100ch;margin:4px 0 0}.pm-fps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:8px}' +
+      '.pm-fp{min-width:0;font-size:12px}.pm-fp.on b{color:#d9822b}.pm-fp audio{display:block;width:100%;height:40px;margin-top:4px}.pm-ferr{color:#d9443a;font-weight:600}@media (max-width:760px){.pm-fps{grid-template-columns:minmax(0,1fr)}}' +
       '.pm-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.4;max-width:100ch}' +
       '.pm-now{overflow-x:auto}@media (max-width:760px){.pm-seq{font-size:11.5px}.pm-big .pm-seq{font-size:11.5px}.pm-big .pm-seq span{width:.92em}.pm-seq .lab{min-width:3.6em}.pm-t{font-size:11.5px}.pm-hide-n{display:none}}';
     document.head.append(st); }
@@ -185,10 +191,33 @@
     if (RUN && RUN.timer) clearInterval(RUN.timer);
     RUN = null; tapBanner(false); paint(); mark(); if (ROOT) { const sl = ROOT.querySelector('.pm-snd'); if (sl) { sl.innerHTML = ''; sl._h = ''; } } if (typeof visDraw === 'function') visDraw();
   }
+  /* ---------- full pieces (P.full): plain audio players ---------- */
+  const fullEls = () => ROOT ? [...ROOT.querySelectorAll('.pm-fp audio')] : [];
+  const fullOn = () => fullEls().some(a => !a.paused);
+  function fullPause(but) { fullEls().forEach(a => { if (a !== but && !a.paused) a.pause(); }); }
+  function fullHtml() {
+    const F = P.full; if (!F || !(F.pieces || []).length) return '';
+    return '<div class="pm-full"><h3>' + esc(F.title || 'Full pieces') + '</h3>' + (F.lead ? '<div class="pm-muted nfKeep">' + esc(F.lead) + '</div>' : '') +
+      '<div class="pm-fps nfKeep">' + F.pieces.map(p => '<div class="pm-fp"><b>' + esc(p.name) + '</b> <span class="pm-muted">' + esc(p.about || '') + '</span>' +
+        '<audio controls preload="metadata" src="' + esc(p.src) + '" aria-label="' + esc(p.name + ', full piece') + '"></audio><div class="pm-ferr" hidden>This piece could not be loaded.</div></div>').join('') + '</div>' +
+      (F.text ? '<p class="pm-ftext">' + esc(F.text) + '</p>' : '') + '</div>';
+  }
+  function fullWire(root) {
+    root.querySelectorAll('.pm-fp audio').forEach(a => {
+      const box = a.parentNode, show = () => { box.classList.toggle('on', !a.paused); mark(); };
+      a.addEventListener('play', () => { LOOP = false; disarm(); stopAll(); fullPause(a); show(); });
+      a.addEventListener('pause', show); a.addEventListener('ended', show);
+      a.addEventListener('error', () => { box.querySelector('.pm-ferr').hidden = false; });
+      a.addEventListener('loadedmetadata', () => { box.querySelector('.pm-ferr').hidden = true; });
+    });
+    const go = root.querySelector('[data-act=full]'), sec = root.querySelector('.pm-full');
+    if (go) go.onclick = () => sec.scrollIntoView({behavior: 'smooth', block: 'center'});
+  }
   /* mode: 'all' = every gene in the list, round and round until Stop; 'loop' = one gene again and again; 'one' = once */
   let LOOP = false;
   function start(rows, mode) {
     stopAll(); disarm(); if (!rows.length) return;
+    fullPause();
     FILE = V.snd === 'file' || !!AUTOFILE;
     if (!FILE) {
       let c = null; try { c = ctx(); } catch (e) { c = null; }
@@ -222,16 +251,17 @@
     /* only a real tap or click lets the page play sound; a scroll or the first half of a touch does not */
     if (navigator.userActivation && !navigator.userActivation.isActive) return;
     if (!navigator.userActivation && e.type === 'pointerdown' && e.pointerType !== 'mouse') return;
+    const t = e.target && e.target.closest ? e.target : null;
+    if (t && t.closest('.pm-fp audio, [data-act=full]')) return;   /* a full piece's player: its own play event stops the mutations, no sound from them first */
     let c = null; try { c = ctx(); } catch (er) { c = null; }
     unlockFile();
-    const t = e.target && e.target.closest ? e.target : null;
     if (t && t.closest('[data-act=stop]')) return;   /* the click on Stop will stop it; no sound first */
     unmute();
   }
   function arm() { if (ARMED) return; ARMED = true; TAP_EVS.forEach(n => document.addEventListener(n, onTap, true)); }
   function disarm() { if (!ARMED) return; ARMED = false; TAP_EVS.forEach(n => document.removeEventListener(n, onTap, true)); }
   function autoplay(tries) {
-    if (RUN) return;
+    if (RUN || fullOn()) return;
     if (!ROOT || !ROOT.isConnected) { if ((tries || 0) < 100) setTimeout(() => autoplay((tries || 0) + 1), 200); return; }
     const rows = shown().filter(hasMusic); if (!rows.length) return;
     LOOP = false;
@@ -771,6 +801,7 @@
         '<button class="pm-b" data-act="loop" title="Repeats one gene until you press Stop. Press ▶ on another row, or a point in the cloud, to loop that one instead" aria-pressed="false">🔁 Loop gene</button>' +
         '<select class="pm-sel" data-act="lwhat" aria-label="What the loop plays"><option value="both">normal then tumor</option><option value="tumor">tumor only</option></select>' +
         '<button class="pm-b stop" data-act="stop">■ Stop</button>' +
+        (P.full && (P.full.pieces || []).length ? '<button class="pm-b" data-act="full" title="Go to the recorded pieces">🎧 ' + esc(P.full.title || 'Full pieces') + ' ↓</button>' : '') +
         '<button class="pm-b" data-act="dna" title="A soft second voice under the melody: each amino acid\'s three mRNA letters (A, C, G, U), one low note per letter. A silent change sounds different only here. Starts with the next piece; this browser remembers the choice"></button>' +
         '<button class="pm-b" data-act="snd" title="How the notes are played: Web Audio (made live in the page) or an audio file made from the same notes. If you hear nothing, try the other one; this browser remembers the choice"></button><span class="pm-sep"></span>' +
         '<label class="pm-muted pm-tempo" title="Speed of the notes; a change starts with the next piece">Tempo <input type="range" min="0.5" max="2" step="0.25" data-act="tempo" aria-label="Tempo"><b></b></label></div>' +
@@ -782,6 +813,7 @@
         [['letters', 'Letters'], ['voices', 'Four voices'], ['chain', 'Chain'], ['cloud', 'Cloud of all'], ['all', 'All four']].map(([k, l]) =>
           '<button class="pm-b" data-vis="' + k + '">' + l + '</button>').join('') + '</div>' +
         '<canvas class="pm-cv" aria-label="Picture that follows the music"></canvas><div class="pm-vnote pm-x-note"></div></div>' +
+      fullHtml() +
       '<div class="pm-tw"><table class="pm-t"><thead><tr>' +
         '<th class="nos"></th><th data-s="gene">Gene</th><th data-s="pct" title="Share of the tumor sample reads that carry the change">Tumor reads</th>' +
         '<th data-s="eff">Change</th><th class="nos">DNA codon</th><th class="nos">mRNA codon</th><th class="nos">Amino acid</th><th data-s="len" class="pm-hide-n">Protein</th>' +
@@ -789,7 +821,8 @@
       '<div class="pm-foot pm-x-foot">' + esc(P.source || '') + '</div>' +
       (P.af_credit ? '<div class="pm-foot pm-x-af">' + esc(P.af_credit) + '</div>' : '');
     root.querySelector('[data-act=all]').onclick = () => { LOOP = false; start(shown().filter(hasMusic), 'all'); };
-    root.querySelector('[data-act=stop]').onclick = () => { LOOP = false; stopAll(); };
+    root.querySelector('[data-act=stop]').onclick = () => { LOOP = false; fullPause(); stopAll(); };
+    fullWire(root);
     root.querySelector('[data-act=loop]').onclick = () => setLoop(!LOOP);
     root.querySelector('[data-act=snd]').onclick = () => {
       V.snd = fileNow() ? 'web' : 'file'; AUTOFILE = ''; save();
@@ -887,7 +920,7 @@
     ROOT.querySelectorAll('.pm-play').forEach(b => { const on = +b.dataset.k === k; b.classList.toggle('on', on); b.textContent = on ? '■' : '▶'; });
     const all = ROOT.querySelector('[data-act=all]'); if (all) all.classList.toggle('on', !!(RUN && RUN.mode === 'all'));
     const lp = ROOT.querySelector('[data-act=loop]'); if (lp) { lp.classList.toggle('on', LOOP); lp.setAttribute('aria-pressed', LOOP ? 'true' : 'false'); }
-    const st = ROOT.querySelector('[data-act=stop]'); if (st) st.classList.toggle('live', !!RUN);
+    const st = ROOT.querySelector('[data-act=stop]'); if (st) st.classList.toggle('live', !!RUN || fullOn());
   }
   function follow() {
     if (!ROOT || !RUN || RUN.mode === 'one') return;

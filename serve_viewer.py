@@ -82,7 +82,8 @@ Usage:
   reach / can reach this, and the other way round. It keeps its own view settings, apart from the viewer's.
 - Protein music page: GET /protein-music is local/protein_music/protein-music.html, a self-contained page with only the
   protein music (made by genomics/protein_music/standalone/build_standalone.py, outside this repo: no names, dates or
-  links into the viewer). Nothing else from that folder is served. 404 until the file is there.
+  links into the viewer). GET /protein-music/audio/<name> is one of the full pieces named in MUSIC_AUDIO, from
+  local/protein_music/audio/, with byte ranges. Nothing else from that folder is served. 404 until the file is there.
 There is no login: anyone who can reach the address can view, and switch the page to Edit.
 Use --lan only on a private home network, and stop the server (Ctrl+C) when you're done.
 Python standard library only.
@@ -176,9 +177,11 @@ PREVIEWS = {
     "story": ("Tell your story", "Photos, memories and the records from that time."),
 }
 SLIDES_JS = os.path.join(HERE, "slides_view.js")
-# The protein music page: one self-contained file (made outside this repo), served as it is; the only file of its folder.
+# The protein music page: one self-contained file (made outside this repo), served as it is; besides
+# the full pieces in MUSIC_AUDIO, the only file of its folder.
 MUSIC_AT = "/protein-music"
 MUSIC_PAGE = os.path.join(LOCAL, "protein_music", "protein-music.html")
+MUSIC_AUDIO = ("protein-music-v3-germline.m4a", "protein-music-v3-tumor.m4a", "protein-music-v3-layered.m4a")   # the page is public: exactly these files, no others
 # The tissue cut-plan model (l02cut_view.js): one self-contained page and its saved settings, both read-only here.
 L02CUT_AT = "/l02-cut"
 L02CUT_PAGE = os.path.join(LOCAL, "l02cut", "model.html")
@@ -280,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def parse_request(self):
         ok = super().parse_request()
-        if ok and not (self.command in ("GET", "HEAD") and self.path.split("?")[0].startswith("/media/web/")):
+        if ok and not (self.command in ("GET", "HEAD") and self.path.split("?")[0].startswith(("/media/web/", MUSIC_AT + "/audio/"))):
             self.close_connection = True
         return ok
 
@@ -390,6 +393,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         if ext == ".jpg":
             return self.send(200, open(f, "rb").read(), "image/jpeg", cache=True)
+        self.send_ranged(f, types[ext])
+
+    def send_ranged(self, f, ctype, headers=()):
+        """A video or sound file with byte ranges, which players need to seek (Safari will not play without them)."""
         size = os.path.getsize(f)
         self.connection.settimeout(None)   # sending waits for the player as long as it likes (a paused video stops reading)
         m = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("Range") or "")
@@ -402,12 +409,14 @@ class Handler(BaseHTTPRequestHandler):
             if a > b:
                 self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.send_header("Content-Length", "0"); self.end_headers(); return
         self.send_response(206 if m else 200)
-        self.send_header("Content-Type", types[ext])
+        self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(b - a + 1))
         if m:
             self.send_header("Content-Range", f"bytes {a}-{b}/{size}")
         self.send_header("Cache-Control", "private, max-age=86400")
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers()
         with open(f, "rb") as fh:
             fh.seek(a); left = b - a + 1
@@ -564,6 +573,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(404, {"error": "not found"})
             return self.send(200, open(MUSIC_PAGE, "rb").read(), "text/html; charset=utf-8",
                              headers=(("X-Robots-Tag", "noindex, nofollow"),))
+        if path.startswith(MUSIC_AT + "/audio/"):   # its full pieces: only the names in MUSIC_AUDIO
+            name = path[len(MUSIC_AT + "/audio/"):]
+            f = os.path.join(LOCAL, "protein_music", "audio", name)
+            if name not in MUSIC_AUDIO or not os.path.isfile(f):
+                return self.send(404, {"error": "not found"})
+            return self.send_ranged(f, "audio/mp4", headers=(("X-Robots-Tag", "noindex, nofollow"),))
         if path in (L02CUT_AT, L02CUT_AT + "/", L02CUT_AT + "/state"):   # tissue cut-plan model: page + its settings, read-only
             return self.l02cut(path[len(L02CUT_AT):])
         if path in ("/review", "/review/"):   # the review page's first address

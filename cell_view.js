@@ -1288,7 +1288,9 @@
     + 'enough to kill it at its next division, and between one session and the next almost everything is mended. '
     + 'How many breaks a gray makes barely depends on how the course was split up, so adding the grays is fair for the '
     + 'first three columns. What the breaks go on to do is another matter entirely, and that does depend on the size of '
-    + 'each session: the fourth column is where the sessions are counted.';
+    + 'each session: the fourth column is where the sessions are counted. Which machine and beam gave a gray changes '
+    + 'the break count by only a per cent or two, so that is not counted either; it counts for more in the fourth '
+    + 'column, and the notes say how much.';
   /* General radiobiology only. Anything particular to the patient — which courses she had, what dose
      each place received, how the targets compared with the tissue beside them — belongs in the private
      data file (rad.cells and rad.cells_note) and is appended after these. */
@@ -1307,6 +1309,22 @@
   const BNOTE = ['The dose in each row comes from the data file and carries its own source, shown when the row is opened. Everything per gray is a textbook average for a typical cell, not a measurement of anyone\'s: about '
     + RADN.dsb + ' breaks through both strands and about 1,000 in one strand, per gray. The two-strand figure is '
     + 'really a range of 20 to 40, so every number here could be a third smaller or a third larger.',
+    'A gray is not quite a gray: the machine\u2019s beam matters, a little here and more in the fourth column. '
+    + '\u201c6 MV\u201d does not mean 6 MeV photons. It means the beam that comes off a tungsten target struck by 6 MeV '
+    + 'electrons, a wide spread of energies most of which are far lower, and the lower a photon\u2019s energy the slower '
+    + 'the electron it sets loose, the denser that electron\u2019s trail of damage, and the more harm it does per gray. '
+    + 'Taking a machine\u2019s flattening filter out \u2014 done to deliver a dose faster, often for radiosurgery \u2014 '
+    + 'makes a beam softer, not harder, because that filter is what absorbs the low-energy photons. '
+    + 'For the first three columns this hardly matters: counting the actual breaks, a filtered and an unfiltered 6 MV '
+    + 'beam differ by under two per cent inside the beam, rising to about six per cent well outside it '
+    + '(Nakano, BJR Open 2021). So these counts take no account of which machine gave a gray, and that is safe. '
+    + 'For the fourth column it matters more. Measured as chromosome damage, the same filtered-versus-unfiltered '
+    + 'comparison came out about eleven per cent apart, and 6 MV against 10 MV about twenty-eight per cent apart, '
+    + 'the softer beam doing more (Farkas, J Radiat Res 2020). Different studies put that effect in different parts '
+    + 'of the model and nobody can size it to better than a factor of several, so it is not converted here \u2014 but '
+    + 'a course given on one machine and a course given on another are not strictly interchangeable, even at equal '
+    + 'grays. The one steady finding is that lower energy does more per gray: megavoltage beams like these are about '
+    + 'three quarters as damaging per gray as the kilovoltage x-rays used in laboratories and older machines.',
     'A whole-brain course gives healthy brain and tumour the same dose, so a healthy brain cell and a tumour cell '
     + 'side by side take about the same number of breaks from it; there is no sparing in such a course at all. '
     + 'Radiosurgery is where the sparing comes from, by shaping the dose onto the target so that tissue a few '

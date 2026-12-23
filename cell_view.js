@@ -1278,16 +1278,32 @@
   const BMODE = [
     ['dsb', 'Breaks through both strands', RADN.dsb, 'The dangerous kind. A cell mends most of them over hours.'],
     ['ssb', 'Breaks in one strand', 1000, 'Far more common, and mended off the other strand within minutes.'],
-    ['keep', 'Never mended', RADN.dsb * 0.04, 'A drawn share of the two-strand breaks: 1 in 25, inside the range the literature gives. Not measured in any cell here.']];
+    ['keep', 'Never mended', RADN.dsb * 0.04, 'A drawn share of the two-strand breaks: 1 in 25, inside the range the literature gives. Not measured in any cell here.'],
+    /* Not a count of breaks: a dose. Breaks made per gray barely change with the size of a session,
+       but the harm they do does, so this is the one column where the sessions matter. */
+    ['eq', 'Effect, in standard sittings', null, 'The same dose written as the number of ordinary 2 Gy sittings that would do as much: bigger sittings count for more. Grays, not breaks.', true]];
   const BKIND = {tumor: ['#ff5f7d', 'tumour'], healthy: ['#5fc7ff', 'healthy tissue'], other: ['#ffb45f', 'other tissue']};
-  const BWARN = 'Read this before the numbers. Each row adds grays across three years and five courses as if they '
-    + 'were one exposure, which they were not: the same total given in more, smaller sessions does far less harm to '
-    + 'normal tissue, because repair happens in between. And a cell still carrying dozens of unmended two-strand '
-    + 'breaks is not a living cell \u2014 one or two is usually enough to kill it at its next division. So read these as '
-    + 'how much damage was dealt, not as damage walking around today.';
+  const BWARN = 'Read this before the numbers. These are breaks dealt over three years, added up \u2014 not breaks a cell '
+    + 'is holding. A cell carrying dozens of unmended two-strand breaks is not a living cell: one or two is usually '
+    + 'enough to kill it at its next division, and between one session and the next almost everything is mended. '
+    + 'How many breaks a gray makes barely depends on how the course was split up, so adding the grays is fair for the '
+    + 'first three columns. What the breaks go on to do is another matter entirely, and that does depend on the size of '
+    + 'each session: the fourth column is where the sessions are counted.';
   /* General radiobiology only. Anything particular to the patient — which courses she had, what dose
      each place received, how the targets compared with the tissue beside them — belongs in the private
      data file (rad.cells and rad.cells_note) and is appended after these. */
+  const BEQNOTE = 'Why there is a fourth column, and what it is not. The first three count breaks, and a gray makes '
+    + 'about the same number of breaks however the course was split up, so adding grays across courses is fair there. '
+    + 'But a course given in a few large sessions does far more harm than the same total given in many small ones, '
+    + 'because between sessions a cell mends nearly everything, and because some of the killing needs two breaks close '
+    + 'together \u2014 which is much likelier when the session is large. Radiation oncology handles that with the '
+    + 'linear-quadratic model: it rewrites any course as the number of ordinary 2 Gy sittings that would do as much, '
+    + 'written EQD2, using a number called alpha/beta that says how much a given tissue cares about session size. '
+    + 'Tumours are usually given 10, brain 2, other normal tissue 3, and those standard values are what this uses; '
+    + 'nothing here is measured in anyone\'s cells. It is a model, and a well-tested but rough one: it was built for '
+    + 'the sitting sizes of ordinary treatment, and radiosurgery sessions are far larger than that, so the converted '
+    + 'numbers for those rows should be read as the right direction and roughly the right size, not as exact.'
+;
   const BNOTE = ['The dose in each row comes from the data file and carries its own source, shown when the row is opened. Everything per gray is a textbook average for a typical cell, not a measurement of anyone\'s: about '
     + RADN.dsb + ' breaks through both strands and about 1,000 in one strand, per gray. The two-strand figure is '
     + 'really a range of 20 to 40, so every number here could be a third smaller or a third larger.',
@@ -1310,14 +1326,28 @@
   const BLINES = BCELLS.filter(c => c.parts && c.parts.length && c.parts.every(p => BCOURSE[p[0]] && BCOURSE[p[0]].from));
   /* How much a cell in that place had taken by a given moment: the courses given on or before it.
      This is what makes the panel read as of the viewer's cursor rather than only as a final total. */
-  const bAsOf = (c, t, per) => {
-    if (!c.parts) return c.gy * per;
-    let gy = 0, all = true;
-    for (const p of c.parts) { if (bDate(p[0]) <= t) gy += p[1]; else all = false; }
+  const bAsOf = (c, t, M) => {
+    if (!c.parts) return M[4] ? c.gy : c.gy * M[2];
+    let got = 0, sum = 0, all = true;
+    for (const p of c.parts) { sum += bPart(c, p, M); if (bDate(p[0]) <= t) got += bPart(c, p, M); else all = false; }
     /* Once every course is in, show the row's own total rather than the sum of the parts: for the
        most-treated spot those differ by about one per cent, the parts being a plain addition and the
-       total the dose model's own highest point, and the row states the latter. */
-    return (all ? c.gy : gy) * per;
+       total the dose model's own highest point, and the row states the latter. The converted column
+       is scaled by the same ratio, so the two columns always describe the one dose. */
+    if (!all) return got;
+    const tot = M[4] ? c.gy : c.gy * M[2];
+    return M[4] ? (sum && c.parts.length > 1 ? sum * (c.gy / c.parts.reduce((t2, p) => t2 + p[1], 0)) : sum) : tot;
+  };
+  /* The standard conversion of radiation oncology, the linear-quadratic model: a dose D given in
+     sessions of d gray does as much as EQD2 gray given in the ordinary 2 gray sessions. alpha/beta
+     is the tissue's own number and comes from the data file, never from here. This changes nothing
+     about how many breaks a gray makes: it is about what those breaks go on to do. */
+  const bEq = (gy, d, ab) => gy * (d + ab) / (2 + ab);
+  /* What one course contributed to one row, in whichever column is showing. */
+  const bPart = (c, p, M) => {
+    if (!M[4]) return p[1] * M[2];
+    const fx = (BCOURSE[p[0]] || {}).fx;
+    return (fx && c.ab) ? bEq(p[1], p[1] / fx, c.ab) : p[1];   // no session count: leave the dose as it is
   };
   const bWhen = t => new Date(t).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
   const bDate = k => Date.parse(((BCOURSE[k] || {}).to || (BCOURSE[k] || {}).from) + 'T00:00:00Z');
@@ -1328,14 +1358,14 @@
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    const per = (BMODE.find(m => m[0] === mode) || BMODE[0])[2];
+    const M = BMODE.find(m => m[0] === mode) || BMODE[0];
     const L = 46, Rp = Math.min(210, Math.max(120, W * 0.26)), T = 14, B = 26, pw = Math.max(10, W - L - Rp), ph = Math.max(10, H - T - B);
     const xOf = t => L + pw * Math.max(0, Math.min(1, (t - w.a) / (w.b - w.a)));
     /* every line's steps, so the tallest sets the scale */
     const series = BLINES.map(c => {
       const pts = c.parts.map(p => ({t: bDate(p[0]), gy: p[1], k: p[0]})).sort((a, b) => a.t - b.t);
-      let run = 0; for (const p of pts) { run += p.gy; p.cum = run * per; }
-      return {c: c, pts: pts, end: run * per};
+      let run = 0; for (const p of pts) { run += bPart(c, [p.k, p.gy], M); p.cum = run; }
+      return {c: c, pts: pts, end: run};
     });
     const top = Math.max(1, ...series.map(s => s.end)) * 1.12;
     const yOf = v => T + ph * (1 - v / top);
@@ -1426,6 +1456,7 @@
     const list = el('div', 'brows'); root.appendChild(list);
     const key = el('p', 'sub'); root.appendChild(key);
     for (const t of BNOTE) root.appendChild(el('p', 'cnote nfHide', t));
+    root.appendChild(el('p', 'cnote nfHide', BEQNOTE));
     if (C.rad && C.rad.cells_overtime_note) root.appendChild(el('p', 'cnote nfHide', C.rad.cells_overtime_note));
     for (const t of ((C.rad && C.rad.cells_notes) || [])) root.appendChild(el('p', 'cnote nfHide', t));
     if (C.rad && C.rad.cells_note) root.appendChild(el('p', 'cnote nfHide', C.rad.cells_note));
@@ -1435,7 +1466,7 @@
       if (otCv && otCv.clientWidth) drawOverTime(otCv, mode);
       sub.textContent = M[3];
       const now = tlLock() != null ? tlLock() : Date.now();
-      const rows = BCELLS.map(c => ({c: c, n: bAsOf(c, now, M[2]), full: c.gy * M[2]})).sort((a, b) => b.full - a.full);
+      const rows = BCELLS.map(c => ({c: c, n: bAsOf(c, now, M), full: bAsOf(c, Infinity, M)})).sort((a, b) => b.full - a.full);
       const top = Math.max(1, ...rows.map(r => r.full));   // the scale stays put, so the bars grow into it
       const ended = rows.every(r => r.n >= r.full - 0.001);
       when.textContent = ended
@@ -1453,8 +1484,10 @@
         wrap.append(ghost, fill);
         const val = el('div', 'bval');
         const num = v => v >= 10 ? Math.round(v).toLocaleString() : v > 0 ? v.toFixed(1) : '0';
-        val.textContent = r.n >= r.full - 0.001 ? num(r.n) + '  \u00b7  ' + r.c.gy + ' Gy'
-                                                : num(r.n) + '  of  ' + num(r.full);
+        const unit = M[4] ? ' Gy' : '';
+        val.textContent = r.n >= r.full - 0.001
+          ? num(r.n) + unit + '  \u00b7  ' + r.c.gy + ' Gy' + (M[4] ? ' given' : '')
+          : num(r.n) + unit + '  of  ' + num(r.full) + unit;
         line.append(nm, wrap, val);
         const more = el('div', 'bmore');
         for (const t of (r.c.e || [])) more.appendChild(el('div', '', t));
@@ -1464,7 +1497,8 @@
         list.appendChild(line);
       }
       key.textContent = 'Click a row for where its dose comes from. Colour: '
-        + Object.keys(BKIND).map(k => BKIND[k][1]).join(', ') + '.';
+        + Object.keys(BKIND).map(k => BKIND[k][1]).join(', ') + '.'
+        + (M[4] ? ' Alpha/beta per row: ' + BCELLS.map(c => c.ab).filter((v, i, a) => v && a.indexOf(v) === i).sort((x, y) => x - y).join(', ') + '.' : '');
     }
     draw();
     const onDate = () => { if (root.isConnected) draw(); };   // the cursor every other panel follows

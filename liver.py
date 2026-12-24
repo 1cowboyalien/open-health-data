@@ -9,7 +9,7 @@ Everything about her lives in private local/liver/ (LIVER_DIR overrides it, for 
     takes/             her recordings (WAV)
     answers.json       {question id: [{at, by, text, how, audio}], ...} plus skips
     answers.md         the same, readable, rewritten on every save
-Speech to text is the story page's on-device transcriber (story.transcribe). ElevenLabs key: the family's key file.
+Speech to text is Whisper on this Mac (the calls pipeline's whisper-server on :8866), else the story page's on-device transcriber. ElevenLabs key: the family's key file.
 """
 import hashlib
 import json
@@ -165,8 +165,34 @@ def take(qid, data, rate):
     os.makedirs(p("takes"), exist_ok=True)
     name = "q%s-%s.wav" % (qid, time.strftime("%Y%m%d-%H%M%S"))
     open(p("takes", name), "wb").write(data)
-    r = story.transcribe(p("takes", name))
+    r = whisper(p("takes", name))
+    if r.get("error") or not r.get("text"):   # the Whisper server is down or heard nothing: the Mac's own speech to text
+        r2 = story.transcribe(p("takes", name))
+        if r2.get("text"):
+            r = r2
     return {"audio": name, "text": r.get("text", ""), "error": r.get("error", "")}
+
+
+WHISPER = os.environ.get("LIVER_WHISPER", "http://127.0.0.1:8866/inference")   # the calls pipeline's local whisper-server
+# A short hint of names and words to expect is the private questions file's "whisper_prompt" (never written here).
+
+
+def whisper(wav):
+    """Speech to text on this Mac with Whisper (large-v3-turbo, kept running by the calls pipeline); {"text"} or {"error"}."""
+    import uuid
+    b = "----liver" + uuid.uuid4().hex
+    parts = []
+    for k, v in (("response_format", "json"), ("temperature", "0"), ("prompt", questions().get("whisper_prompt", ""))):
+        parts.append(('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (b, k, v)).encode())
+    parts.append(('--%s\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n' % b).encode()
+                 + open(wav, "rb").read() + b"\r\n")
+    parts.append(("--%s--\r\n" % b).encode())
+    try:
+        req = urllib.request.Request(WHISPER, b"".join(parts), {"Content-Type": "multipart/form-data; boundary=" + b})
+        t = json.loads(urllib.request.urlopen(req, timeout=90).read()).get("text", "")
+        return {"text": " ".join(x.strip() for x in t.splitlines() if x.strip())}
+    except Exception as e:  # noqa: BLE001
+        return {"error": "whisper: %s" % e}
 
 
 def save_answer(b):

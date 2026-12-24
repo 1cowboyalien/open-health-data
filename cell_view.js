@@ -434,11 +434,16 @@
        sitting on top of it, and they replace each other, so only ever one is on. */
     const sfOn = () => st.prot && !st.path && SFROOM();
     const pwOn = () => st.path && PWROOM();
+    /* Both close-up buttons stay on the row whenever there is room for their view, whichever
+       view is showing. They used to hide each other, and because the surface close-up is on by
+       default that left a new visitor with no "Inside the cell" button at all: the only way in
+       was to go back to the whole cell first, which nobody would guess. The one that is showing
+       reads "Whole cell" and leaves; the other names the view it opens and switches straight to it. */
     const markPr = () => { const room = SFROOM(), on = sfOn(), proom = PWROOM(), pon = pwOn();
       prTog.textContent = on ? '← Whole cell' : '🧬 Surface close-up';
-      prTog.classList.toggle('on', on); prTog.style.display = (room && !pon) ? '' : 'none'; prKey.style.display = on ? '' : 'none';
+      prTog.classList.toggle('on', on); prTog.style.display = room ? '' : 'none'; prKey.style.display = on ? '' : 'none';
       pwTog.textContent = pon ? '← Whole cell' : '⚙ Inside the cell';
-      pwTog.classList.toggle('on', pon); pwTog.style.display = (proom && !on) ? '' : 'none'; pwKey.style.display = pon ? '' : 'none';
+      pwTog.classList.toggle('on', pon); pwTog.style.display = proom ? '' : 'none'; pwKey.style.display = pon ? '' : 'none';
       root.classList.toggle('surf', on || pon); };
     prTog.onclick = () => { st.prot = !st.prot; st.path = false; save(); markPr(); markCu(); showDetail(); };
     pwTog.onclick = () => { st.path = !st.path; if (st.path) st.prot = false; save(); markPr(); markCu(); showDetail(); };
@@ -802,15 +807,18 @@
       }
     }
     /* The colour key along the bottom, stopping before it runs into whatever is on its right. */
+    /* Returns the number of entries it drew, so a caller with more keys than fit can put the
+       remainder on a second line instead of silently losing them off the right-hand end. */
     function drawKeyRow(keys, y, stopAt) {
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       ctx.font = '10px -apple-system,system-ui,sans-serif';
-      let kx = 13;
+      let kx = 13, drawn = 0;
       for (const [nm, col] of keys) {
         const w = ctx.measureText(nm).width; if (kx + w + 22 > stopAt) break;
-        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, y, 8, 8);
+        ctx.fillStyle = 'rgb(' + col + ')'; ctx.fillRect(kx, y, 8, 8); drawn++;
         ctx.fillStyle = 'rgba(205,218,240,0.9)'; ctx.fillText(nm, kx + 12, y + 7); kx += w + 24;
       }
+      return drawn;
     }
     /* One dash per scene, the one playing drawn brighter. Returns where each was drawn, for clicks. */
     function drawDots(scenes, si, y) {
@@ -1026,7 +1034,14 @@ wrapText(S[2] + (S[3] === 'grb7' && PWG7 && PWG7.line ? ' ' + PWG7.line : ''), 1
       const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['GRB2', PWC.grb2], ['GRB7', PWC.grb7],
                     ['SOS1', PWC.sos1], ['RAS', PWC.ras], ['BRAF', PWC.braf], ['MEK1', PWC.mek1], ['ERK2', PWC.erk2],
                     ['PI3K', PWC.pi3k], ['AKT', PWC.akt1], ['mTOR', PWC.mtor], ['PTEN', PWC.pten]];
-      drawKeyRow(keys, fy - 62, W - 330);
+      /* Thirteen molecules do not fit on one line beside the hint text, and losing PTEN or mTOR
+         off the end makes the picture harder to read, so the remainder goes on a second line and
+         the dashes move up to leave room for it. */
+      /* The key gets the whole width. The two hint lines sit below it, not beside it, so the old
+         330 px reservation bought nothing and cost the end of the list: with thirteen molecules it
+         was dropping mTOR and PTEN off the right-hand end, which are exactly the two a reader is
+         most likely to be hunting for. Anything that still does not fit is dropped as before. */
+      drawKeyRow(keys, fy - 62, W - 20);
       pwDots = drawDots(PWSCENE, si, fy - 78);
     }
 

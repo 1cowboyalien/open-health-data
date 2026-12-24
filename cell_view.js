@@ -333,9 +333,11 @@
                mtor: [210, 140, 255], mlst8: [170, 150, 210], pten: [110, 235, 255],
                grb7: [255, 160, 210], htail: [205, 220, 250],
                lip: [255, 120, 185], mem: SFC.mem, dna: SFC.dna, gene: [235, 242, 255]};
-  /* Her own GRB7 reading, if the data file carries one. Never a number in this file: the scene's
-     biology is general, the copy number is hers and comes from CELL_DATA.pw.grb7 {line, tag}. */
-  const PWG7 = (C.pw && C.pw.grb7) || null;
+  /* Anything of hers a scene wants to say. Keyed by the scene's own key, so a scene named in
+     CELL_DATA.pw gets that sentence appended to its caption and a scene not named there simply
+     does not. Never a number in this file: the scenes are general biology, and every figure
+     about the patient lives in CELL_DATA.pw.<scene>.line in the private data file. */
+  const PWX = (C.pw || {});
   /* one drawn bead per stored point of a measured chain; PWA turns its angstroms into layout units */
   const PWA = 1.15;
   const pwMol = k => (PW && PW.mols[k]) || null;
@@ -362,7 +364,12 @@
       + 'and drives growth and survival through mTOR (purple). PTEN (cyan) is the brake: it wipes the lipid message off again.', 'akt'],
     [11, 'Why more receptors change everything', 'None of this machinery is faulty, and none of it is a target of her antibodies: '
       + 'the drugs work above the membrane. What amplification changes is how often the message starts. With a crowded surface, pairs keep forming '
-      + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop']];
+      + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop'],
+    [13, 'How many of these are running at once', 'Every scene so far has drawn one of each, because that is the only way to '
+      + 'see a shape. A cell is not like that. Receptors sit in the membrane in their hundreds of thousands, and the adaptors, the switch '
+      + 'and the kinases inside are there in comparable numbers, so the handful of steps you just watched is not happening once. It runs in '
+      + 'parallel, continuously, all over the cell. That is what amplification buys: not a faster pathway, but far more copies of the same '
+      + 'one running at the same moment. The pair in the middle is the one you have been watching.', 'many']];
   const PWKEY = 'Inside the cell, key. What is measured: the shape and the size of every molecule here. Each is drawn from a '
     + 'public experiment in the Protein Data Bank, one bead every few building blocks, and they are all drawn to one scale, so a molecule twice '
     + 'the width of another really is about twice as wide. Five of them were solved while holding their partner, so those grips are measured as '
@@ -878,6 +885,10 @@
       };
       /* the receptor kinase, from the same measured structure the surface close-up uses */
       const kin = (at, a) => { for (const b of PWKIN) bead([at[0] + b[0], at[1] + b[1], at[2] + b[2]], PWC.kin, 2.1, a); };
+      /* the same two, shrunk: for the last scene, which draws the crowd rather than the one */
+      const molS = (key, at, col, a, sc) => { const m = pwMol(key); if (!m) return;
+        for (const q of m.pts) bead([at[0] + q[0] * PWA * sc, at[1] + q[1] * PWA * sc, at[2] + q[2] * PWA * sc], col, 1.35, a); };
+      const kinS = (at, a, sc) => { for (const b of PWKIN) bead([at[0] + b[0] * sc, at[1] + b[1] * sc, at[2] + b[2] * sc], PWC.kin, 1.35, a); };
       const arrow = (from, to, col, a) => arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a});
       /* the membrane across the top, and the nucleus below */
       /* two sheets of heads, drawn wide enough to read as a membrane and no wider */
@@ -917,6 +928,22 @@
         mol('grb2', [grb2At[0] - fly, grb2At[1] - fly * 0.4, grb2At[2]], PWC.grb2, 0.3 + 0.6 * a);
         tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
         if (a > 0.5) arrow(tA[sites[1]], grb2At, PWC.grb2, (a - 0.5) * 2);
+      }
+      if (K === 'many') {
+        /* The crowd, drawn small and faint: the same measured receptor kinase repeated along the membrane,
+           with an adaptor on some of them. Counts and spacing here are illustration — a real membrane
+           holds far more than fits on a screen, which is the point the caption makes. */
+        const a = ease((within - 0.12) / 0.33);
+        for (let i = -6; i <= 6; i++) {
+          if (i === 0) continue;                       // the middle pair is the full-size one above
+          const gx = i * 116, gz = ((i % 3) - 1) * 26, al = (0.12 + 0.30 * a);
+          kinS([gx - 21, PWMEM - 78, gz], al, 0.5);
+          kinS([gx + 21, PWMEM - 78, gz], al, 0.5);
+          for (let k = 0; k < 3; k++) bead([gx - 10 + k * 10, PWMEM - 116 - k * 9, gz], PWC.p, 1.6, al * 1.1);
+          if (i % 2 === 0) molS('grb2', [gx + 6, PWMEM - 168, gz], PWC.grb2, al * 0.95, 0.5);
+          if (i % 3 === 0) molS('ras', [gx - 30, PWMEM - 214, gz], PWC.ras, al * 0.9, 0.5);
+        }
+        if (a > 0.45) tag('and so on, across the whole cell', [-3 * 116, PWMEM - 252, 0], PWC.tail);
       }
       if (K === 'grb7') {
         /* GRB7 and the piece of receptor tail it was solved holding: one experiment, so the grip
@@ -1023,7 +1050,11 @@
       ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
       ctx.fillText('Inside the cell \u00b7 ' + S[1], 13, 21, W - 26);
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
-wrapText(S[2] + (S[3] === 'grb7' && PWG7 && PWG7.line ? ' ' + PWG7.line : ''), 13, 38, W - 26, 15, 2);
+wrapText(S[2] + ((PWX[S[3]] && PWX[S[3]].line) ? ' ' + PWX[S[3]].line : ''), 13, 38, W - 26, 15, 2);
+      if (PWX[S[3]] && PWX[S[3]].big) {
+        ctx.textAlign = 'left'; ctx.font = '600 13px -apple-system,system-ui,sans-serif';
+        ctx.fillStyle = 'rgba(255,205,120,0.95)'; ctx.fillText(PWX[S[3]].big, 13, 86, W - 26);
+      }
       /* the one thing that is to scale here is the molecules against each other */
       const fy = H - TLPAD();
       ctx.textAlign = 'right'; ctx.font = '11px -apple-system,system-ui,sans-serif';

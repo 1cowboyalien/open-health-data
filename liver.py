@@ -241,3 +241,82 @@ def picture_file(name):
     pics = questions().get("pictures") or {}
     f = pics.get(name)
     return f if f and os.path.isfile(f) else None
+
+
+# ---------------- private links, for use away from home (gitmed.com) ----------------
+# A link is <publicBase>/liver#k=<key>. The page sends the key once (POST /liver/api/unlock) and gets a cookie; only the
+# key's fingerprint is kept in local/liver/links.json, so a link is shown once and never written down here.
+import hashlib as _hl
+import secrets as _sec
+
+PUBLIC_BASE = "https://gitmed.com"
+FAILS = {}   # address -> [times of wrong keys], to slow guessing
+
+
+def _fp(key):
+    return _hl.sha256(("liver:" + str(key)).encode()).hexdigest()
+
+
+def links():
+    try:
+        return json.load(open(p("links.json")))
+    except (OSError, ValueError):
+        return []
+
+
+def key_ok(key):
+    if not key or len(key) > 100:
+        return False
+    fp, today = _fp(key), time.strftime("%Y-%m-%d")
+    return any(r["fp"] == fp and not r.get("off") and r.get("until", "9999") >= today for r in links())
+
+
+def unlock_allowed(addr):
+    now = time.time()
+    t = [x for x in FAILS.get(addr, []) if now - x < 3600]
+    FAILS[addr] = t
+    return len(t) < 20
+
+
+def unlock_failed(addr):
+    FAILS.setdefault(addr, []).append(time.time())
+
+
+def link_main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog="liver.py link", description="Private links to the liver questions page")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    n = sub.add_parser("new"); n.add_argument("--name", default=""); n.add_argument("--days", type=int, default=60)
+    sub.add_parser("list")
+    o = sub.add_parser("off"); o.add_argument("id", type=int)
+    o2 = sub.add_parser("on"); o2.add_argument("id", type=int)
+    a = ap.parse_args(argv)
+    rows = links()
+    if a.cmd == "new":
+        key = _sec.token_urlsafe(24)
+        row = {"id": max([r["id"] for r in rows] or [0]) + 1, "name": a.name, "fp": _fp(key), "made": time.strftime("%Y-%m-%d"),
+               "until": time.strftime("%Y-%m-%d", time.localtime(time.time() + a.days * 86400))}
+        rows.append(row)
+        json.dump(rows, open(p("links.json"), "w"), indent=1)
+        print("%s/liver#k=%s" % (PUBLIC_BASE, key))
+        print("Link %d (%s) works until %s. This is the only time it is shown. Switch off: python3 liver.py link off %d"
+              % (row["id"], a.name or "no name", row["until"], row["id"]))
+    elif a.cmd == "list":
+        for r in rows:
+            print("%d  %-12s made %s  until %s  %s" % (r["id"], r.get("name") or "-", r["made"], r["until"], "OFF" if r.get("off") else "on"))
+        if not rows:
+            print("no links")
+    else:
+        for r in rows:
+            if r["id"] == a.id:
+                r["off"] = a.cmd == "off"
+        json.dump(rows, open(p("links.json"), "w"), indent=1)
+        print("Link %d is %s." % (a.id, "off" if a.cmd == "off" else "on"))
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["link"]:
+        link_main(sys.argv[2:])
+    else:
+        print("usage: python3 liver.py link new|list|off N|on N")

@@ -89,7 +89,13 @@ const api = async (path, body) => {
 
 /* ---------------- loading ---------------- */
 async function load() {
-  ST = await api('state');
+  const km = location.hash.match(/k=([A-Za-z0-9_\-]+)/);
+  if (km) {   // a private link: trade the key for a cookie, then take it out of the address bar
+    try { await api('unlock', {k: km[1]}); } catch (e) { $('#main').innerHTML = `<div class="card err">${esc(e.message)}. Ask Dan for a new link.</div>`; return; }
+    history.replaceState(null, '', location.pathname);
+  }
+  try { ST = await api('state'); }
+  catch (e) { $('#main').innerHTML = `<div class="card"><b>This page needs Erica's private link.</b><div class="sub">Open the link Dan sent you (it ends in <code>#k=…</code>). At home or on the VPN it opens without one.</div></div>`; return; }
   FLAT = [];
   ST.questions.sections.forEach(s => s.questions.forEach((q, i) => FLAT.push({s, q, first: i === 0, last: i === s.questions.length - 1})));
   if (cur >= FLAT.length) cur = 0;
@@ -228,7 +234,7 @@ function answerIdle() {
     <button id="type">⌨ Type instead</button>
     <button id="again">🔁 Hear it again</button>
     <button id="skip">${FLAT[cur].s.gentle ? 'Skip this one' : 'Skip (on the bench)'}</button></div>
-    ${canRec ? '' : '<div class="small err" style="margin-top:6px">Speaking needs the secure address (https, port 8767). Typing works here.</div>'}`;
+    ${canRec ? '' : '<div class="small err" style="margin-top:6px">Speaking needs a secure (https) address. Typing works here.</div>'}`;
   $('#talk').onclick = startRec;
   $('#type').onclick = () => editBox('', '');
   $('#again').onclick = () => { hush(); say(q.say); };
@@ -297,6 +303,7 @@ async function finishRec() {
   } catch (e) { editBox('', '', {t: 'That recording did not go through (' + e.message + '). Type it, or try again.', err: true}); }
 }
 
+window.addEventListener('hashchange', () => { if (/k=/.test(location.hash)) location.reload(); });
 load().catch(e => { $('#main').innerHTML = `<div class="card err">Could not load the questions: ${esc(e.message)}</div>`; });
 </script>
 </body>

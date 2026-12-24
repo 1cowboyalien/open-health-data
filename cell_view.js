@@ -403,9 +403,10 @@
     root.appendChild(stage);
     const ctx = cv.getContext('2d');
     let W = 600, H = h, dpr = 1, yaw = 0.6, pit = 0.22, zoom = 1, drag = false, lx = 0, ly = 0, wv = st.where === 'chrom' ? 1 : 0, tl = 0, playing = true, focus = -1, last = performance.now(), vis0 = true, dead = false, rt = 0, hold = 0, sfT = 0, pwT = 0, dimF = 1, R = RC.find(c => c.k === st.rad) || null, cuFit = null;
-    const SFROOM = () => SFHAVE && W >= 420 && H >= 260;   // the surface view needs this much canvas
-    const PWROOM = () => PWHAVE && W >= 520 && H >= 300;   // the pathway needs more: it is a whole cascade
-    const CUROOM = () => W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
+    const SFROOM = () => SFHAVE && !PHONEW() && W >= 420 && H >= 260;   // the surface view needs this much canvas
+    const PWROOM = () => PWHAVE && !PHONEW() && W >= 520 && H >= 300;   // the pathway needs more: it is a whole cascade
+    const PHONEW = () => window.matchMedia('(max-width:760px)').matches;   // phones draw the page finer than their own points, so a width test alone no longer means "not a phone"
+    const CUROOM = () => !PHONEW() && W >= 480 && H >= 215;   // the close-up needs this much canvas to be worth drawing
     const size = () => { dpr = window.devicePixelRatio || 1; W = cv.clientWidth || 600; H = cv.clientHeight || h;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       root.classList.toggle('tl', TLROOM());   // the zoom buttons move up when the strip is there
@@ -599,7 +600,7 @@
        The dates come from the data file, never from this code. */
     const TLH = 34;                                   // how much of the picture the strip takes
     const TLPAD = () => (TLROOM() ? TLH : 0);
-    const TLROOM = () => RC.some(c => c.from) && W >= 380 && H >= 260;
+    const TLROOM = () => RC.some(c => c.from) && !PHONEW() && W >= 380 && H >= 260;
     const tlAt = (t, x0, wpx) => { const w = tlWin(); return x0 + wpx * (t - w.a) / (w.b - w.a); };
     let tlHit = [];                                   // where each course mark was drawn, for clicks
     let sfDots = [];                                  // where the scene dots were drawn, for clicks

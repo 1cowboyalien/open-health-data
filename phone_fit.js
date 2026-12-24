@@ -19,7 +19,7 @@ main{padding:6px!important}
 .navpin{margin-left:-6px!important;margin-right:-6px!important;margin-top:-6px!important}
 #txStatus{display:none!important}
 .cmp,#txCard,#kfCard,#single,#mrd,section.det{padding-left:6px!important;padding-right:6px!important}
-.cmp button,.cmp select,#txCard button,#txCard select,#single button,#single select,#mrd button,#mrd select{font-size:11px!important;padding:1px 7px!important;line-height:17px!important;min-height:0!important}
+.cmp button,.cmp select,#txCard button,#txCard select,#single button,#single select,#mrd button,#mrd select{font-size:12px!important;padding:2px 9px!important;line-height:21px!important;min-height:0!important}
 .cmp input[type=text],.cmp input[type=date],#txCard input[type=text]{font-size:12px!important}
 .cmp table,#single table,#mrd table{font-size:10.5px!important}.cmp td,.cmp th,#single td,#single th,#mrd td,#mrd th{padding:2px 4px!important}
 .cmph .u,.txh>.sub,.cmph>.sub{font-size:10.5px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;display:block}
@@ -53,6 +53,27 @@ body.askFocus{padding-right:0!important}
 #askSide form{padding:8px 12px calc(env(safe-area-inset-bottom) + 8px)!important}#askSide textarea,#askTop input,aside input[type=search]{font-size:16px!important}
 html.phpager body.askFocus main{height:46vh;height:46dvh;scroll-snap-type:none}html.phpager body.askFocus .phpage{min-height:0}
 body.askFocus .askTarget{outline-offset:-2px!important}
+/* a minimized panel is a thin bar, not a whole blank screen */
+html.phpager .phpage:is(.pmin,.txmin,.kffold){min-height:0!important;scroll-snap-align:none;scroll-snap-stop:normal;margin-bottom:4px!important}
+/* the screen sets a panel's height here, so the Shorter / Taller buttons are not offered */
+html.phpager :is(.ctl,.pbar,.kfbar)>button:is([aria-label=Shorter],[aria-label=Taller]){display:none!important}
+/* the 3D start screen button is on the folded top bar (navfold.js), not floating over the panels and sheets */
+html.phpager #phOpen{display:none!important}
+/* a finger has no hover: each Library row's "only" is always there */
+.t .only{display:inline-block!important;opacity:.8;line-height:22px!important;padding:0 9px!important}
+#kfCard .mnav{display:flex;max-width:100%;margin-left:0}#kfCard .mnavl{flex:1 1 0;min-width:0;max-width:none}
+/* pathology viewer: the photo gets the full width, its text goes under it */
+.pth-main{flex-direction:column!important}.pth-main .pth-side{flex:0 0 auto!important;max-height:200px}
+.phFold1{-webkit-line-clamp:1!important}
+/* framed pages (tissue plan, deep read) take the screen, not a fixed height */
+html.phpager .lc-frame,html.phpager .dr-frame{height:calc(100dvh - var(--phpin,40px) - 190px)!important;min-height:0!important}
+/* Slice viewer: one row (the scan chooser and "⚙ More") above the picture; More opens the other rows */
+.phNvBtn{display:none}
+html.phpager .phNvBtn{display:inline-block}
+html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvbar:first-child>:not(:first-child):not(.phNvBtn):not([data-r=status]){display:none!important}
+html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvbar:not(:first-child),html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvdisp{display:none!important}
+html.phpager .nvwrap .nvside{max-height:calc(100dvh - 760px)!important;min-height:120px}
+.phTbl{overflow:auto;-webkit-overflow-scrolling:touch;max-width:100%}
 .nfTagBtn{display:block;margin:6px auto 2px;font-size:11px!important;padding:2px 12px!important;color:var(--accent);background:none;border:1px solid var(--line);border-radius:10px}
 }
 @media (min-width:761px){.nfTagBtn,.phLibClose{display:none!important}}`;
@@ -74,12 +95,15 @@ body.askFocus .askTarget{outline-offset:-2px!important}
     more.onclick = e => { e.stopPropagation(); h.classList.toggle('phOpen'); more.textContent = h.classList.contains('phOpen') ? '✕⋯' : '⋯'; };
     bar.insertBefore(more, bar.firstChild);
   }
+  let nvOpen = false;
+  const WARN = '.neo-warn, .drg-warn, .cnote.warn, .dna-flag, .cst-card';
   const FOLD_MIN = 64;   // px: notes and keys taller than about three lines fold
   function fold(el) {
     if (!narrow.matches || el.dataset.phf || !el.offsetParent) return;
-    if (el.querySelector('input,select,textarea,canvas,table') || el.closest('.cmph,.txh,.phFoldOK')) return;
-    if (el.offsetHeight < FOLD_MIN) return;
-    el.dataset.phf = '1'; el.classList.add('phFold');
+    if (el.querySelector('input,select,textarea,canvas,table') || el.closest('.cmph,.txh,.phFoldOK,td,th,table')) return;   // never a table cell
+    const one = el.matches(WARN);   // a caution box stays in sight as its first line; a tap opens it
+    if (el.offsetHeight < (one ? 30 : FOLD_MIN)) return;
+    el.dataset.phf = '1'; el.classList.add('phFold'); if (one) el.classList.add('phFold1');
     const tag = document.createElement('span'); tag.className = 'phFoldTag';
     const isKey = el.classList.contains('legend') || /legend|key/i.test(el.className) || el.querySelector('i,svg,.sw');
     const set = open => { el.classList.toggle('phFold', !open); tag.textContent = open ? '▴ less' : (isKey ? '▾ show the key' : '▾ more'); };
@@ -89,21 +113,39 @@ body.askFocus .askTarget{outline-offset:-2px!important}
     el.after(tag);
   }
   const TABLE_MAX = 260;   // px: a longer table shows its first rows; "show all" opens it
+  // A table gets a box of its own that scrolls both ways inside itself: a table wider than the screen can be swiped sideways,
+  // and a long one takes the rest of its screen (never under TABLE_MAX) and scrolls there, with "show all N rows" to open it fully.
   function tableFold(t) {
-    if (!narrow.matches || t.dataset.phf || !t.offsetParent || t.offsetHeight <= TABLE_MAX + 60) return;
-    const box = t.parentElement; if (!box || box.dataset.phf || box.closest('.cmph,.txh')) return;
-    t.dataset.phf = box.dataset.phf = '1';
+    if (!narrow.matches || t.dataset.phf || !t.offsetParent || t.closest('.cmph,.txh,table table')) return;
+    const par = t.parentElement; if (!par) return;
+    const wide = t.offsetWidth > par.clientWidth + 4, tall = t.offsetHeight > TABLE_MAX + 60;
+    if (!wide && !tall) return;
+    t.dataset.phf = '1';
+    let box = par;
+    if (par.children.length > 1 || !/auto|scroll/.test(getComputedStyle(par).overflowX)) { box = document.createElement('div'); box.className = 'phTbl'; t.before(box); box.appendChild(t); }
+    else box.classList.add('phTbl');
+    if (!tall) return;
     const rows = t.tBodies[0] ? t.tBodies[0].rows.length : t.rows.length;
     const tag = document.createElement('span'); tag.className = 'phFoldTag';
-    const set = open => { box.style.maxHeight = open ? '' : TABLE_MAX + 'px'; box.style.overflow = open ? '' : 'hidden';
-      box.style.webkitMaskImage = box.style.maskImage = open ? '' : 'linear-gradient(#000 75%, transparent)'; tag.textContent = open ? '▴ fewer rows' : '▾ show all ' + rows + ' rows'; };
-    set(false); tag.onclick = () => set(box.style.maxHeight !== ''); box.after(tag);
+    const room = () => { if (!pager()) return TABLE_MAX; const pg = box.closest('.phpage'); if (!pg) return TABLE_MAX;
+      const P = main.clientHeight - pinH() - 12; return Math.max(TABLE_MAX, Math.round(P - (box.getBoundingClientRect().top - pg.getBoundingClientRect().top) - 44)); };
+    box._phRoom = () => { if (box.dataset.phopen !== '1') { const h = room() + 'px'; if (box.style.maxHeight !== h) box.style.maxHeight = h; } };   // pages() calls this again as the panel settles
+    const set = open => { box.style.maxHeight = open ? '' : room() + 'px'; box.dataset.phopen = open ? '1' : ''; tag.textContent = open ? '▴ fewer rows' : '▾ show all ' + rows + ' rows'; };
+    set(false); tag.onclick = () => set(box.dataset.phopen !== '1'); box.after(tag);
   }
   function apply(root) {
     if (!narrow.matches) return;
     (root || document).querySelectorAll('.cmph, .txh, #kfCard > .mhead, #single > .dethead, #mrd > .dethead').forEach(header);
-    (root || document).querySelectorAll('.cmp .sub, #txCard .sub, #txLegend, .cmp .legend, #single .sub, #mrd .sub').forEach(fold);
+    (root || document).querySelectorAll('.cmp .sub, #txCard .sub, #txLegend, .cmp .legend, #single .sub, #mrd .sub, ' + WARN).forEach(fold);
     (root || document).querySelectorAll('.cmp table, #single table, #mrd table').forEach(tableFold);
+    (root || document).querySelectorAll('.nvwrap').forEach(w => {   // Slice viewer: "⚙ More" (kept open or closed across its redraws)
+      const bar = w.querySelector('.nvmain > .nvbar'); if (!bar || !bar.firstElementChild) return;
+      w.classList.toggle('phNvOpen', nvOpen);
+      if (bar.querySelector('.phNvBtn')) return;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'phNvBtn';
+      const lab = () => { b.textContent = nvOpen ? '▴ Fewer controls' : '⚙ More'; }; lab();
+      b.onclick = () => { nvOpen = !nvOpen; w.classList.toggle('phNvOpen', nvOpen); lab(); later(); };
+      bar.firstElementChild.after(b); });
     pages();
   }
 
@@ -112,6 +154,8 @@ body.askFocus .askTarget{outline-offset:-2px!important}
   // least one screen tall and scrolling snaps to panel tops; a panel taller than the screen scrolls through as usual.
   const root = document.documentElement, main = document.querySelector('main'), pin = document.querySelector('.navpin');
   const pager = () => narrow.matches && !root.classList.contains('fitwide') && !!main;
+  // panels that lay HTML over their chart once, or copy a picture into a canvas: growing the box afterwards would leave them out of step
+  const NOGROW = new Set(['proc:timeline', 'photo:strip', 'photos:time', 'story:strip']);
   function pages() {
     const on = pager();
     if (root.classList.contains('phpager') !== on) root.classList.toggle('phpager', on);
@@ -125,6 +169,7 @@ body.askFocus .askTarget{outline-offset:-2px!important}
     // takes the height its buttons leave (at least 240 px). Redone when the screen or the rest of the panel changes height; the canvases
     // re-measure themselves every frame.
     const P = main.clientHeight - (parseFloat(root.style.getPropertyValue('--phpin')) || 40) - 12;
+    document.querySelectorAll('.phTbl').forEach(b => { if (b._phRoom && b.offsetParent) b._phRoom(); });
     document.querySelectorAll('.phpage').forEach(pg => {
       /* Every other panel: its chart grows to use the screen, so a short chart does not leave the rest of the screen blank
          (Dan, 2026-12-07). The chart = the tallest box in the panel that holds a canvas and has its height set by the panel
@@ -132,7 +177,7 @@ body.askFocus .askTarget{outline-offset:-2px!important}
       let stg = pg.querySelector('.stage'); const last = pg.lastElementChild, isStage = !!stg;
       // Keyframes: the Concern graph takes the spare height (its 1 to 10 scale gains from it; the two mark rows do not)
       if (pg.id === 'kfCard') { stg = pg.querySelector('.mstrack'); if (stg && stg.offsetParent && !stg.dataset.phbase) stg.dataset.phbase = String(stg.offsetHeight); }
-      else if (!stg && !pg.querySelector('.nvwrap')) {
+      else if (!stg && !pg.querySelector('.nvwrap') && !NOGROW.has(pg.dataset.id)) {
         stg = [...pg.querySelectorAll('canvas')].map(c => c.parentElement).concat([...pg.querySelectorAll('.phx.inpanel')])
           .filter(b => b && b.style.height && b.offsetParent && !b.closest('.phx .ph3d, .phx .bars')).sort((x, y) => y.offsetHeight - x.offsetHeight)[0] || null;
         if (stg && !stg.dataset.phbase) stg.dataset.phbase = String(parseFloat(stg.style.height) || stg.offsetHeight); }
@@ -142,7 +187,7 @@ body.askFocus .askTarget{outline-offset:-2px!important}
       const key = P + ':' + Math.round(natural - stg.offsetHeight);   // screen height + the height of everything but the picture
       if (stg.dataset.phfit === key && Math.abs(stg.offsetHeight - (+stg.dataset.phh || stg.offsetHeight)) <= 4) return;   // unless a redraw put the old height back on the same box
       stg.dataset.phfit = key;
-      const h = Math.max(isStage ? 240 : +stg.dataset.phbase, Math.round(stg.offsetHeight + P - natural));
+      const h = Math.max(isStage ? 240 : Math.min(+stg.dataset.phbase, 260), Math.round(stg.offsetHeight + P - natural));   // the chart takes what its buttons leave of the screen, shrinking too
       stg.dataset.phh = String(h);
       if (Math.abs(h - stg.offsetHeight) > 4) stg.style.height = h + 'px';
     });
@@ -235,7 +280,8 @@ body.askFocus .askTarget{outline-offset:-2px!important}
     } catch (e) {}
   }
   let queued = false;
-  const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; apply(); }, 30); };   // a timer, not requestAnimationFrame: that never fires in a hidden tab
+  let again = 0;   // once more after notefold.js (60 ms) has hidden a redrawn panel's notes, so the chart takes the room they leave
+  const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; apply(); clearTimeout(again); again = setTimeout(pages, 200); }, 30); };   // a timer, not requestAnimationFrame: that never fires in a hidden tab
   new MutationObserver(later).observe(document.body, {childList: true, subtree: true});
   narrow.addEventListener('change', later);
   new MutationObserver(later).observe(root, {attributes: true, attributeFilter: ['class']});

@@ -20,8 +20,33 @@
 
   const strip = document.createElement('div');
   strip.className = 'nfold';
-  strip.innerHTML = '<span class="nfw" id="nfWin"></span><button id="nfLib" title="Show or hide the Library (left bar)">☰ Library</button><button id="nfOpen" title="Show the buttons and the time window">Controls ▾</button>';
+  strip.innerHTML = '<span class="nfw" id="nfWin"></span><button id="nfHead" title="Back to the 3D brain MRI start screen" style="display:none">🧠</button><button id="nfSite" title="Show the full computer layout, scaled to this screen" style="display:none">🖥</button><button id="nfLib" title="Show or hide the Library (left bar)">☰ Library</button><button id="nfOpen" title="Show the buttons and the time window">Controls ▾</button>';
   pin.insertBefore(strip, pin.firstChild);
+  // Phones: a way to the full computer layout and back, and how fine the phone layout is drawn (window.phoneSite, the viewport script).
+  // 🖥 on the folded bar and a row in the opened Controls ("Size: S M L · 🖥 Full site"); in the full layout a "📱 Phone layout" button stays on screen.
+  (function () {
+    const PS = window.phoneSite; if (!PS || !PS.state().phone) return;
+    const c = document.createElement('style');
+    c.textContent = '.phSiteRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 2px}.phSiteRow button{font-size:12px;padding:2px 9px}.phSiteRow button.on{border-color:var(--accent);color:#fff}' +
+      '.navpin.folded>.phSiteRow{display:none!important}html.fitwide .phSiteRow .phz{display:none}' +
+      '#phBackBtn{display:none;position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:950;font-size:34px;padding:12px 26px;border-radius:40px;background:var(--bg);color:var(--ink);border:3px solid var(--accent);box-shadow:0 4px 18px rgba(0,0,0,.4)}html.fitwide.phFull #phBackBtn{display:block}';
+    document.head.appendChild(c);
+    const row = document.createElement('div'); row.className = 'phSiteRow';
+    row.innerHTML = '<span class="phz">Size</span><button class="phz" data-z="s" title="Smallest: the most fits on the screen">S</button><button class="phz" data-z="m" title="Medium">M</button><button class="phz" data-z="l" title="Large: the phone\'s own text size">L</button><button id="phFullBtn" title="Show the full computer layout, scaled to this screen">🖥 Full site</button>';
+    pin.appendChild(row);
+    const back = document.createElement('button'); back.id = 'phBackBtn'; back.textContent = '📱 Phone layout'; back.title = 'Back to the phone layout'; document.body.appendChild(back);
+    const paint = () => { const s = PS.state(); row.querySelectorAll('[data-z]').forEach(b => b.classList.toggle('on', b.dataset.z === s.zoom));
+      document.documentElement.classList.toggle('phFull', s.full); document.getElementById('phFullBtn').textContent = s.full ? '📱 Phone layout' : '🖥 Full site'; };
+    row.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { PS.zoom(b.dataset.z); paint(); });
+    const flip = () => { PS.full(!PS.state().full); paint(); };
+    document.getElementById('phFullBtn').onclick = flip; back.onclick = flip;
+    const site = document.getElementById('nfSite'); site.style.display = ''; site.onclick = flip;
+    // the start screen's "🧠 3D" button lives here on phones (phone_view.js makes #phOpen; phone_fit.js hides the floating one)
+    const head = document.getElementById('nfHead'); head.onclick = () => { const b = document.getElementById('phOpen'); if (b) b.click(); };
+    const seen = () => { head.style.display = document.getElementById('phOpen') && !document.documentElement.classList.contains('fitwide') ? '' : 'none'; };
+    new MutationObserver(seen).observe(document.body, {childList: true}); new MutationObserver(seen).observe(document.documentElement, {attributes: true, attributeFilter: ['class']}); seen();
+    paint();
+  })();
 
   const row = pin.querySelector('.nrow');
   const foldBtn = document.createElement('button');
@@ -68,7 +93,7 @@
   narrow.addEventListener('change', () => { set(want(), false); libLabel(); });
   new MutationObserver(() => { set(want(), false); libLabel(); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  libLabel();
+  libLabel(); new MutationObserver(libLabel).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // the sheet's own Close button also changes it
   // auto-hide: opened on a phone, it folds again (without changing the saved choice) after you scroll 150 px
   window.addEventListener('scroll', () => {
     if (!phone() || pin.classList.contains('folded') || openY === null) return;

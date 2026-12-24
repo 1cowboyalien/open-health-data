@@ -739,7 +739,8 @@ function renderBandChart(){$('txHide').textContent=txHidden?'▸ Open':'▾ Mini
     ctx.beginPath();xs.forEach((px,k)=>ctx.lineTo(px,Y(H[k])));for(let k=xs.length-1;k>=0;k--)ctx.lineTo(xs[k],Y(L[k]));ctx.closePath();ctx.fillStyle=fillB;ctx.fill();
     ctx.beginPath();xs.forEach((px,k)=>k?ctx.lineTo(px,Y(H[k])):ctx.moveTo(px,Y(H[k])));ctx.strokeStyle=est?css('--muted'):css('--accent');ctx.lineWidth=1.2;
     ctx.setLineDash(est?[1.5,2.5]:r._hl.assumed?[4,3]:[]);ctx.stroke();ctx.setLineDash([]);
-    if(hpx>=22){ctx.font='9.5px system-ui';ctx.fillStyle=css('--muted');ctx.fillText((hl.basis==='estimate'?'unofficial estimate, not from a drug label · ':'')+hlText(hl)+' · estimated amount in body (max '+amt(mx)+' '+r._hl.u+')'+(r._hl.ranged?' · some doses only as a range in the record (shaded low to high)':'')+(r._hl.assumed?' · assumes taken as prescribed'+(r._hl.fromText?' (dose read from the prescription text)':''):''),A.left+4,c0+9)}
+    if(hpx>=22&&A.right-A.left<520){ctx.font='9.5px system-ui';ctx.fillStyle=css('--muted');ctx.fillText(hlText(hl)+(hl.basis==='estimate'?' · estimate':''),A.left+4,c0+9)}   /* a phone: the half-life alone; the rest is in the notes and the tap box */
+    else if(hpx>=22){ctx.font='9.5px system-ui';ctx.fillStyle=css('--muted');ctx.fillText((hl.basis==='estimate'?'unofficial estimate, not from a drug label · ':'')+hlText(hl)+' · estimated amount in body (max '+amt(mx)+' '+r._hl.u+')'+(r._hl.ranged?' · some doses only as a range in the record (shaded low to high)':'')+(r._hl.assumed?' · assumes taken as prescribed'+(r._hl.fromText?' (dose read from the prescription text)':''):''),A.left+4,c0+9)}
     ctx.restore()}
    /* dose labels where the dose changes ("5 mg", then "→ 10 mg"), on the name line, never over the name */
    const nameEnd=A.left+4+ctx.measureText(lab).width+8;let lastEnd=-1e9,skipped=[];ctx.font='10px system-ui';ctx.fillStyle=css('--ink');
@@ -759,7 +760,7 @@ function renderBandChart(){$('txHide').textContent=txHidden?'▸ Open':'▾ Mini
     const xv=c.scales.x.getValueForPixel(ev.x);setHover(xv>=0&&xv<=100?xv:null);const u=c.scales.y.getValueForPixel(ev.y);txInfo(rows,rowAt(rows,u),xv,u);barPop(ev,els,rows[rowAt(rows,u)],xv,u);
     c.canvas.style.cursor='grab'},
    onClick:(ev,els,c)=>txClick(rows,els,c,ev),
-   plugins:{legend:{display:false},tooltip:{callbacks:{title:c=>{const p=c[0].raw;return p.e.k==='moment'?'Keyframe · '+p.e.d+(p.e.m.end?' → '+p.e.m.end:''):rowLabel(p.r)+' · '+evHover(p.e)},
+   plugins:{legend:{display:false},tooltip:{filter:(it,i)=>i<(matchMedia('(max-width:760px)').matches?2:12),callbacks:{title:c=>{const p=c[0].raw;return p.e.k==='moment'?'Keyframe · '+p.e.d+(p.e.m.end?' → '+p.e.m.end:''):rowLabel(p.r)+' · '+evHover(p.e)},
     label:c=>{const e=c.raw.e;if(e.k==='moment')return [e.m.title,...(e.m.note?(e.m.note.match(/.{1,70}(\s|$)/g)||[e.m.note]).slice(0,4).map(x=>x.trim()):[]),'Click to edit'];const L=[KIND[e.k].label,[e.dose,e.route,e.k==='assumed'&&e.perDay>1?e.perDay+' doses/day':e.freq,e.qty].filter(Boolean).join(' · ')+(e.src?'  · '+e.src:'')];
      if(e.rlo!=null)L.push('amount given not in the record (only the range '+e.dose+')');
      L.push(...whyLines(e.why));

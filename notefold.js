@@ -32,7 +32,7 @@
   const narrow = window.matchMedia('(max-width:760px)');
   const hidden = k => k in st ? !!st[k] : 'all' in st ? !!st.all : true;
   const KEYS = '.legend, .txlegend, [class*="-leg"]';   // colour keys: hidden whatever their length (e.g. .dna-leg, .cst-leg)
-  const MORE = '.nfHide, .hint, .msw-warn, .rtb figcaption, .pth-lesson, .pth-look, .pth-li .tx, .pth-ex .tx';
+  const MORE = '.nfHide, .hint, .msw-warn, .rtb figcaption, .pth-lesson, .pth-look, .pth-li .tx, .pth-ex .tx, .rtbkey, .bdz .leg, .bdz .basis, .bdz .key, .dna-lead, .neo-how, .drg-how, .md-about, .md-note, .mklegend';
   const KEEP = '.nvread, .nvside, .nfKeep';   // live readouts (the slice viewer's pointer and scan line) are data, not notes
   const blocked = 'input,select,textarea,canvas,img,video,table';
 

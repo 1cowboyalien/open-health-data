@@ -81,7 +81,10 @@
   function begin(root, phone, setStop, alive, glassOnly) {
     const scan = !!SC && !glassOnly; root.classList.toggle('sc', scan);
     root.innerHTML = scan ? SC.ui(phone) : ui(phone);
-    if (phone) { root.querySelector('.enter').onclick = () => slideAway(); cards(); }
+    if (phone) { root.querySelector('.enter').onclick = () => slideAway(); cards();
+      if (window.phoneSite && window.phoneSite.state().phone) {   // a way to the normal (computer) site from the first screen
+        const fs = document.createElement('button'); fs.className = 'fullsite'; fs.textContent = '🖥 Full site'; fs.onclick = () => { close(); window.phoneSite.full(true); document.documentElement.classList.add('phFull'); };
+        root.querySelector('.enter').after(fs); } }
     const again = () => { if (alive()) begin(root, phone, setStop, alive, true); };
     (scan ? SC.load() : load()).then(M => { if (alive()) setStop(scan ? SC.run(root, M, !phone, again) : run(root, M, !phone)); })
       .catch(() => { if (!alive()) return; if (scan) again(); else failIn(root, 'The 3D picture could not load here.' + (phone ? ' Explore the records below.' : '')); });

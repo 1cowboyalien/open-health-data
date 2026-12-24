@@ -59,6 +59,7 @@
   function draw(id, body) {
     const k = IDS[id]; BODIES.set(id, body); body.innerHTML = '';
     if (playing === k) { clearTimeout(timer); timer = setTimeout(tick, 1400); }
+    const hu = body.closest('.cmp'), hs = hu && hu.querySelector('.cmph .u'); if (hs) hs.textContent = MRD.unit(id);   // the title bar names the scan on screen
     const redraw = () => draw(id, body), s = scan(k), list = S(k);
     const row = mb => { const d = document.createElement('div'); d.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:' + mb + 'px'; body.appendChild(d); return d; };
     const bar = row(4);

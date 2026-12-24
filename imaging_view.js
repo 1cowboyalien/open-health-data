@@ -334,14 +334,19 @@
       if (V.nv) { const sc = V.nv.scene; V.nv.setRenderAzimuthElevation(((sc.renderAzimuth || 0) + 180) % 360, sc.renderElevation || 15); } };   // turn round to face the new cut
     // viewer size (like Pathology's Size slider): a fixed height in px, the window's height, or the whole window
     const toolbarH = () => R('box').getBoundingClientRect().top - w.getBoundingClientRect().top;
-    R('size').oninput = () => { V.size = +R('size').value; store.set('img.size', V.size); sizeBox(IDV); };
+    R('size').oninput = () => { V.size = +R('size').value; store.set('img.size', V.size); setFit(false); sizeBox(IDV); };
     R('size').onkeydown = e => e.stopPropagation();
-    R('sizel').ondblclick = () => { V.size = 0; store.set('img.size', 0); sizeBox(IDV); };
+    R('sizel').ondblclick = () => { V.size = 0; store.set('img.size', 0); setFit(false); sizeBox(IDV); };
     R('sizel').title = 'Double-click to go back to the panel height';
     /* the pinned bar at the top of the page (time window, keyframes) covers part of the window: fit the images into
        the space below it and scroll them there (before, part of the viewer stayed hidden under that bar) */
     const pinH = () => { const p = document.querySelector('.navpin'); return p && getComputedStyle(p).position === 'sticky' ? p.getBoundingClientRect().height : 0; };
-    R('fit').onclick = () => { const room = innerHeight - pinH() - 16, withBar = room - toolbarH();
+    /* Fit height is a switch: pressed again it goes back to the standard height */
+    const setFit = on => { V.fit = on; store.set('img.fit', on); R('fit').classList.toggle('on', on); R('fit').textContent = on ? '↩ Standard height' : 'Fit height';
+      R('fit').title = on ? 'Go back to the standard height' : 'Make the viewer as tall as the window'; };
+    setFit(!!store.get('img.fit', false) && !!V.size);
+    R('fit').onclick = () => { if (V.fit) { setFit(false); V.size = 0; store.set('img.size', 0); sizeBox(IDV); return; }
+      const room = innerHeight - pinH() - 16, withBar = room - toolbarH(); setFit(true);
       V.size = Math.max(300, Math.floor((withBar >= 420 ? withBar : room) / 20) * 20); store.set('img.size', V.size); sizeBox(IDV);
       requestAnimationFrame(() => { const top = (withBar >= 420 ? w : R('box')).getBoundingClientRect().top; scrollBy(0, top - pinH() - 8); }); };
     const setFull = on => { V.full = on; w.classList.toggle('nvfull', on); R('full').classList.toggle('on', on);
@@ -780,7 +785,13 @@
     /* a narrow screen (a phone) with the panel still at its standard height: about as tall as it is wide, which is what the four
        views take when they sit two by two (at the standard 520 px half the box was empty). A height the person chose stands. */
     const def = hOf(id, PANELS[id].h0), sq = innerWidth <= 760 && (def === PANELS[id].h0 || !document.documentElement.classList.contains('fitwide')) && box.clientWidth ? Math.min(def, Math.round(box.clientWidth * 1.08)) : def;   // on an upright phone hOf follows the screen, so the square rule always applies there
+    /* the title bar's - / + change the panel height; the viewer follows by the same amount from the height it has now
+       (its own Size setting or the four-in-a-row height would otherwise hide the change) */
+    if (innerWidth > 760 && V.ph != null && def !== V.ph && V.lastH && !V.full) { V.size = Math.max(200, Math.min(2400, V.lastH + def - V.ph)); store.set('img.size', V.size);
+      if (V.fit) { V.fit = false; store.set('img.fit', false); const f = V.R('fit'); f.classList.remove('on'); f.textContent = 'Fit height'; } }
+    V.ph = def;
     const h = V.full ? Math.max(300, innerHeight - (box.getBoundingClientRect().top - V.el.getBoundingClientRect().top) - 50) : (V.size || rowH || sq);
+    if (!V.full) V.lastH = h;
     box.style.height = h + 'px'; V.R('list').style.maxHeight = (h + 30) + 'px';
     V.R('size').value = h; V.R('sizel').textContent = V.full ? 'full window' : V.size ? h + ' px' : 'panel height';
     if (V.nv) requestAnimationFrame(() => V.nv.resizeListener()); }

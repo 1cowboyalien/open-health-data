@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Coach's questions</title>
+<style>
+:root{--t:16px;--bg:#f4f5f0;--card:#fff;--ink:#1d211c;--sub:#626a5f;--line:#d9ddd2;--acc:#1f7a46;--accbg:#e3f2e8;--warm:#8a5a2b;--warmbg:#f6ede2;--red:#b3392b;--voice:Georgia,'Times New Roman',serif}
+@media (prefers-color-scheme:dark){:root{--bg:#171a16;--card:#22261f;--ink:#e9ece4;--sub:#a3ab9e;--line:#363c32;--acc:#6cc792;--accbg:#1e3527;--warm:#e0b083;--warmbg:#3a2c1e;--red:#f08070}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--t)/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--card)}
+header h1{margin:0;font-size:20px}
+header .sub{color:var(--sub);font-size:14px}
+.wrap{display:grid;grid-template-columns:260px 1fr;gap:20px;max-width:1150px;margin:0 auto;padding:20px}
+@media (max-width:820px){.wrap{grid-template-columns:1fr}nav{order:2}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+button{font:inherit;font-size:15px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+@media (prefers-color-scheme:dark){button.pri{color:#0d1a12}}
+button.big{font-size:18px;padding:12px 20px}
+button.rec{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.sub{color:var(--sub)}
+.small{font-size:13px}
+nav .sec{margin-bottom:12px}
+nav .sec b{display:block;font-size:14px;margin-bottom:4px}
+nav .q{display:flex;gap:6px;align-items:flex-start;font-size:13px;padding:3px 6px;border-radius:6px;cursor:pointer;color:var(--sub)}
+nav .q:hover{background:var(--accbg)}
+nav .q.on{background:var(--accbg);color:var(--ink);font-weight:600}
+nav .q .m{flex:0 0 18px;text-align:center}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:6px 0 2px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.coach{display:flex;gap:14px;align-items:flex-start}
+.coach .face{flex:0 0 56px;height:56px;border-radius:50%;background:var(--accbg);display:flex;align-items:center;justify-content:center;font-size:30px;transition:transform .2s}
+.coach .face.talk{animation:bob .5s infinite alternate}
+@keyframes bob{to{transform:scale(1.08)}}
+.coach .said{font-family:var(--voice);font-size:21px;line-height:1.45}
+.coach .who{font-size:13px;color:var(--sub)}
+.gentle .coach .face{background:var(--warmbg)}
+.why{background:var(--accbg);border-radius:8px;padding:8px 12px;font-size:14px;margin:12px 0}
+.gentle .why{background:var(--warmbg)}
+.qtext{font-size:15px;color:var(--sub);margin-top:6px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+textarea{width:100%;min-height:110px;font:18px/1.5 var(--voice);padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.lvl{width:140px;height:10px;background:var(--line);border-radius:5px;overflow:hidden;display:inline-block;vertical-align:middle}
+.lvl i{display:block;height:100%;width:0;background:var(--red);transition:width .08s}
+.ans{border-left:3px solid var(--acc);padding:4px 10px;margin:8px 0;font-family:var(--voice)}
+.ans .meta{font:12px -apple-system,sans-serif;color:var(--sub)}
+.ans button{font-size:12px;padding:2px 8px;margin-left:6px}
+img.pic{max-width:100%;border-radius:8px;border:1px solid var(--line);margin-top:10px;cursor:zoom-in}
+img.pic.zoom{position:fixed;inset:2vh 2vw;max-width:96vw;max-height:96vh;margin:auto;z-index:9;cursor:zoom-out;background:#fff}
+.voices{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:10px}
+.voice{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.voice.on{border-color:var(--acc);background:var(--accbg)}
+.voice b{display:block}
+.err{color:var(--red)}
+select{font:inherit;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚽ Coach's questions</h1>
+  <span class="sub">Helping the doctors work out what the liver's been up to</span>
+  <span style="flex:1"></span>
+  <label class="small">Who's answering? <select id="who"><option>Erica</option><option>Dan</option></select></label>
+  <button id="voicebtn" class="small">🔊 Coach's voice</button>
+</header>
+<div class="wrap">
+  <nav id="nav"></nav>
+  <main>
+    <div id="voicecard" class="card hide"></div>
+    <div id="main"></div>
+  </main>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const LS = {get: (k, d) => { try { const v = localStorage.getItem('liver.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+            set: (k, v) => localStorage.setItem('liver.' + k, JSON.stringify(v))};
+let ST = null, FLAT = [], cur = LS.get('cur', 0), started = false, quiet = LS.get('quiet', false);
+const api = async (path, body) => {
+  const r = await fetch('/liver/api/' + path, body === undefined ? {} : {method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+};
+
+/* ---------------- loading ---------------- */
+async function load() {
+  ST = await api('state');
+  FLAT = [];
+  ST.questions.sections.forEach(s => s.questions.forEach((q, i) => FLAT.push({s, q, first: i === 0, last: i === s.questions.length - 1})));
+  if (cur >= FLAT.length) cur = 0;
+  $('#who').value = LS.get('who', 'Erica');
+  nav();
+  if (!ST.settings.voice) voiceCard(true); else render();
+}
+$('#who').onchange = e => LS.set('who', e.target.value);
+const done = id => (ST.answers.answers[id] || []).length > 0;
+const skipped = id => !!ST.answers.skipped[id];
+
+function nav() {
+  const n = FLAT.filter(f => done(f.q.id)).length;
+  let h = `<div class="card"><b>${n} of ${FLAT.length} answered</b><div class="bar"><i style="width:${100 * n / FLAT.length}%"></i></div>
+    <div class="small sub">Tap any question to go to it. Answers are saved as you go, so stop any time.</div></div><div class="card">`;
+  ST.questions.sections.forEach(s => {
+    h += `<div class="sec"><b>${esc(s.id)}. ${esc(s.title)}</b>`;
+    s.questions.forEach(q => {
+      const i = FLAT.findIndex(f => f.q.id === q.id);
+      h += `<div class="q ${i === cur ? 'on' : ''}" data-i="${i}"><span class="m">${done(q.id) ? '✅' : skipped(q.id) ? '⏭' : '○'}</span><span>${esc(q.id)}. ${esc(q.text.length > 60 ? q.text.slice(0, 58) + '…' : q.text)}</span></div>`;
+    });
+    h += '</div>';
+  });
+  $('#nav').innerHTML = h + '</div>';
+  document.querySelectorAll('nav .q').forEach(el => el.onclick = () => go(+el.dataset.i, true));
+}
+
+/* ---------------- the coach's voice ---------------- */
+const player = new Audio();
+let speaking = Promise.resolve();
+function face(on) { const f = $('.face'); if (f) f.classList.toggle('talk', on); }
+async function audioFor(text) { return '/liver/audio/' + (await api('say?voice=' + encodeURIComponent(ST.settings.voice) + '&text=' + encodeURIComponent(text))).audio; }
+function say(text) {   // plays after anything already playing; resolves when done (or at once when quiet)
+  speaking = speaking.then(async () => {
+    if (quiet || !ST.settings.voice || !text) return;
+    try {
+      const src = await audioFor(text);
+      await new Promise(res => { player.src = src; player.onended = player.onerror = res; face(true); player.play().catch(res); });
+    } catch (e) { console.warn(e); }
+    face(false);
+  });
+  return speaking;
+}
+function hush() { player.pause(); speaking = Promise.resolve(); face(false); }
+function prefetch(i) { const f = FLAT[i]; if (f && ST.settings.voice) audioFor(f.q.say).catch(() => {}); }
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+function voiceCard(first) {
+  const c = $('#voicecard'); c.classList.remove('hide');
+  const pr = ST.prepared || {};
+  c.innerHTML = `<b>${first ? 'First, pick Coach\'s voice' : 'Coach\'s voice'}</b>
+    <div class="small sub">Stock voices from ElevenLabs. Play each sample, then choose one. Every line is made once and kept.</div>
+    <div class="voices">${ST.voices.map(v => `<div class="voice ${v.name === ST.settings.voice ? 'on' : ''}"><b>${esc(v.name)}</b><span class="small sub">${esc(v.about)}</span>
+      <div class="row" style="margin-top:8px">${v.sample ? `<button data-play="${esc(v.name)}">▶ Sample</button>` : ''}<button class="pri" data-pick="${esc(v.name)}">${v.name === ST.settings.voice ? '✓ Chosen' : 'Choose'}</button></div></div>`).join('')}</div>
+    <div class="row small" id="prep">${ST.settings.voice ? `Lines ready in ${esc(ST.settings.voice)}'s voice: ${pr.done || 0} of ${pr.total || '?'} ${pr.running ? '(making them now…)' : pr.done < pr.total ? '<button id="prepbtn">Make them all now</button> <span class="sub">(otherwise each is made when first needed, a second or two)</span>' : '✓'}` : ''}
+      ${pr.error ? `<span class="err">${esc(pr.error)}</span>` : ''}</div>
+    <div class="row"><label class="small"><input type="checkbox" id="quiet" ${quiet ? 'checked' : ''}> Coach stays quiet (read only)</label>
+      ${ST.settings.voice ? '<button id="vclose">Done</button>' : ''}</div>`;
+  c.querySelectorAll('[data-play]').forEach(b => b.onclick = () => { hush(); player.src = '/liver/audio/voice_samples/sample_' + b.dataset.play + '.mp3'; player.play(); });
+  c.querySelectorAll('[data-pick]').forEach(b => b.onclick = async () => {
+    ST.settings = await api('voice', {voice: b.dataset.pick}); ST.prepared = (await api('state')).prepared; voiceCard(false);
+  });
+  const pb = $('#prepbtn'); if (pb) pb.onclick = async () => { ST.prepared = await api('prepare', {}); voiceCard(false); pollPrep(); };
+  $('#quiet').onchange = e => { quiet = e.target.checked; LS.set('quiet', quiet); if (quiet) hush(); };
+  const vc = $('#vclose'); if (vc) vc.onclick = () => { c.classList.add('hide'); render(); };
+  if (pr.running) pollPrep();
+}
+let prepT = null;
+function pollPrep() { clearTimeout(prepT); prepT = setTimeout(async () => { const s = await api('state'); ST.prepared = s.prepared; if (!$('#voicecard').classList.contains('hide')) voiceCard(false); }, 2500); }
+$('#voicebtn').onclick = () => { const c = $('#voicecard'); if (c.classList.contains('hide')) voiceCard(false); else c.classList.add('hide'); };
+
+/* ---------------- one question ---------------- */
+function render() {
+  const f = FLAT[cur]; if (!f) return;
+  const {s, q} = f, rows = ST.answers.answers[q.id] || [], pic = s.picture && (ST.questions.pictures || {})[s.picture];
+  let h = '';
+  if (!started) h += `<div class="card"><div class="coach"><div class="face">🧑‍🏫</div><div><div class="who">${esc(ST.questions.coach)}</div>
+      <div class="said">${esc(ST.questions.lines.welcome)}</div></div></div>
+      <div class="row"><button class="pri big" id="start">▶ Kick off</button><span class="sub small">or tap a question on the left</span></div></div>`;
+  h += `<div class="card ${s.gentle ? 'gentle' : ''}">
+    <div class="small sub">Part ${esc(s.id)} · ${esc(s.title)} · ${esc(s.when || '')} · question ${s.questions.indexOf(q) + 1} of ${s.questions.length}</div>
+    ${f.first ? `<div class="why"><b>Why we're asking:</b> ${esc(s.why)}</div>` : ''}
+    <div class="coach" style="margin-top:10px"><div class="face">${s.gentle ? '🤍' : '🧑‍🏫'}</div><div><div class="who">${esc(ST.questions.coach)} asks</div>
+      <div class="said">${esc(q.say)}</div><div class="qtext">Written: ${esc(q.id)}. ${esc(q.text)}</div></div></div>
+    ${pic ? `<img class="pic" src="/liver/picture/${esc(s.picture)}" alt="Chart of her liver tests" title="Tap to make it bigger">` : ''}
+    <div id="answerbox"></div>
+    ${rows.length ? `<div style="margin-top:14px"><b class="small">Saved answers</b>${rows.map((r, i) => `<div class="ans">${esc(r.text)}
+      <div class="meta">${esc(r.by)} · ${esc(r.at)} · ${r.how === 'voice' ? `<a href="#" data-hear="${esc(r.audio)}">🎧 hear it</a>` : 'typed'}<button data-del="${i}">Remove</button></div></div>`).join('')}</div>` : ''}
+    <div class="row" style="justify-content:space-between;margin-top:18px">
+      <button id="prev" ${cur === 0 ? 'disabled' : ''}>← Back</button>
+      <button id="next">${cur === FLAT.length - 1 ? 'Finish' : 'Next →'}</button></div></div>`;
+  $('#main').innerHTML = h;
+  answerIdle();
+  const st = $('#start'); if (st) st.onclick = () => { started = true; render(); say(ST.questions.lines.welcome); if (f.first) say(s.intro); say(q.say); };
+  $('#prev').onclick = () => go(cur - 1, true);
+  $('#next').onclick = () => next(false);
+  const p = $('img.pic'); if (p) p.onclick = () => p.classList.toggle('zoom');
+  document.querySelectorAll('[data-hear]').forEach(a => a.onclick = e => { e.preventDefault(); hush(); player.src = '/liver/audio/takes/' + a.dataset.hear; player.play(); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Remove this answer? (A copy is kept in the archive.)')) return;
+    ST.answers = await api('delete', {q: q.id, index: +b.dataset.del}); nav(); render();
+  });
+  prefetch(cur + 1);
+}
+
+function go(i, speak) {
+  if (i < 0 || i >= FLAT.length) return;
+  stopRec(true); hush();
+  const crossing = FLAT[i].s !== FLAT[cur].s;
+  cur = i; LS.set('cur', cur); started = true; nav(); render();
+  if (speak) { if (crossing && FLAT[i].first) say(FLAT[i].s.intro); say(FLAT[i].q.say); }
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+async function next(fromAnswer, wasSkip) {
+  const f = FLAT[cur], L = ST.questions.lines, g = f.s.gentle;
+  stopRec(true); hush();
+  if (fromAnswer) say(pick(wasSkip ? (g ? L.skip_gentle : L.skip) : (g ? L.react_gentle : L.react)));
+  if (f.last) say(f.s.end);
+  if (cur === FLAT.length - 1) {
+    const left = FLAT.filter(x => !done(x.q.id)).length;
+    if (!left) say(L.finish);
+    $('#main').innerHTML = `<div class="card"><div class="coach"><div class="face">🏆</div><div><div class="said">${left ? `That's the last question. ${left} still open: tap any on the left to come back to it.` : esc(L.finish)}</div></div></div></div>`;
+    return;
+  }
+  cur++; started = true; LS.set('cur', cur); nav(); render();
+  if (FLAT[cur].first) say(FLAT[cur].s.intro);
+  say(FLAT[cur].q.say);
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+/* ---------------- answering ---------------- */
+function answerIdle() {
+  const q = FLAT[cur].q, canRec = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  $('#answerbox').innerHTML = `<div class="row">
+    <button class="pri big" id="talk" ${canRec ? '' : 'disabled title="The microphone needs the https address (port 8767)"'}>🎤 Answer out loud</button>
+    <button id="type">⌨ Type instead</button>
+    <button id="again">🔁 Hear it again</button>
+    <button id="skip">${FLAT[cur].s.gentle ? 'Skip this one' : 'Skip (on the bench)'}</button></div>
+    ${canRec ? '' : '<div class="small err" style="margin-top:6px">Speaking needs the secure address (https, port 8767). Typing works here.</div>'}`;
+  $('#talk').onclick = startRec;
+  $('#type').onclick = () => editBox('', '');
+  $('#again').onclick = () => { hush(); say(q.say); };
+  $('#skip').onclick = async () => { ST.answers = await api('answer', {q: q.id, skip: true, by: $('#who').value}); next(true, true); };
+}
+function editBox(text, audio, note) {
+  $('#answerbox').innerHTML = `<div style="margin-top:14px">${note ? `<div class="small ${note.err ? 'err' : 'sub'}">${esc(note.t)}</div>` : ''}
+    <textarea id="ansText" placeholder="Type the answer here">${esc(text)}</textarea>
+    <div class="small sub">Fix any words the computer misheard. ${audio ? 'The recording is kept as well.' : ''}</div>
+    <div class="row"><button class="pri big" id="save">✓ Save answer</button>${audio ? '<button id="redo">🎤 Say it again</button>' : ''}<button id="cancel">Cancel</button></div></div>`;
+  $('#ansText').focus();
+  $('#save').onclick = async () => {
+    const t = $('#ansText').value.trim(); if (!t) return $('#ansText').focus();
+    $('#save').disabled = true;
+    try { ST.answers = await api('answer', {q: FLAT[cur].q.id, text: t, audio, by: $('#who').value}); next(true); }
+    catch (e) { $('#save').disabled = false; alert('Not saved: ' + e.message); }
+  };
+  const r = $('#redo'); if (r) r.onclick = startRec;
+  $('#cancel').onclick = answerIdle;
+}
+
+const A = {stream: null, ctx: null, proc: null, pcm: null, rate: 48000, t0: 0, timer: null};
+async function startRec() {
+  hush();
+  try {
+    A.stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+  } catch (e) { return editBox('', '', {t: 'The microphone could not start (' + e.message + '). You can type the answer instead.', err: true}); }
+  A.ctx = new (window.AudioContext || window.webkitAudioContext)(); A.rate = A.ctx.sampleRate; A.pcm = [];
+  const src = A.ctx.createMediaStreamSource(A.stream), mute = A.ctx.createGain(); mute.gain.value = 0;
+  A.proc = A.ctx.createScriptProcessor(4096, 1, 1);
+  A.proc.onaudioprocess = e => { const x = e.inputBuffer.getChannelData(0); let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
+    if (A.pcm) A.pcm.push(new Float32Array(x)); const l = $('#lvl'); if (l) l.style.width = Math.min(100, Math.sqrt(s / x.length) * 500) + '%'; };
+  src.connect(A.proc); A.proc.connect(mute); mute.connect(A.ctx.destination);
+  A.t0 = Date.now();
+  $('#answerbox').innerHTML = `<div class="row"><button class="rec big" id="stop">■ Done talking</button><span class="lvl"><i id="lvl"></i></span>
+    <span id="secs" class="sub">0:00</span><button id="abort">Cancel</button></div><div class="small sub" style="margin-top:6px">Take your time. Press Done when you've finished.</div>`;
+  A.timer = setInterval(() => { const s = Math.round((Date.now() - A.t0) / 1000), el = $('#secs'); if (el) el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }, 500);
+  $('#stop').onclick = finishRec;
+  $('#abort').onclick = () => { stopRec(true); answerIdle(); };
+}
+function stopRec(discard) {
+  clearInterval(A.timer);
+  if (A.proc) { A.proc.onaudioprocess = null; try { A.proc.disconnect(); } catch (e) {} }
+  if (A.ctx) A.ctx.close().catch(() => {});
+  if (A.stream) A.stream.getTracks().forEach(t => t.stop());
+  const pcm = A.pcm; A.stream = A.ctx = A.proc = A.pcm = null;
+  return discard ? null : pcm;
+}
+function wav(chunks, rate) {
+  let n = 0; chunks.forEach(c => n += c.length);
+  const b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  let o = 44; chunks.forEach(c => { for (let i = 0; i < c.length; i++, o += 2) { const s = Math.max(-1, Math.min(1, c[i])); v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true); } });
+  return new Blob([b], {type: 'audio/wav'});
+}
+async function finishRec() {
+  const rate = A.rate, pcm = stopRec(false);
+  if (!pcm || pcm.length < 4) return answerIdle();
+  $('#answerbox').innerHTML = '<div class="row sub">✍ Turning your words into text…</div>';
+  try {
+    const r = await fetch(`/liver/api/take?q=${encodeURIComponent(FLAT[cur].q.id)}&rate=${rate}`, {method: 'POST', body: wav(pcm, rate)}).then(x => x.json());
+    if (r.error && !r.audio) throw new Error(r.error);
+    editBox(r.text || '', r.audio, r.error ? {t: 'The recording is saved, but the words could not be read (' + r.error + '). Type them, or say it again.', err: true}
+                                          : !r.text ? {t: 'The recording is saved, but no words came through. Type them, or say it again.', err: true} : {t: 'Here is what the computer heard:'});
+  } catch (e) { editBox('', '', {t: 'That recording did not go through (' + e.message + '). Type it, or try again.', err: true}); }
+}
+
+load().catch(e => { $('#main').innerHTML = `<div class="card err">Could not load the questions: ${esc(e.message)}</div>`; });
+</script>
+</body>
+</html>

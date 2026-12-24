@@ -103,6 +103,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import usage
 import story
+import liver
 import review
 import consent
 
@@ -589,6 +590,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.photos(urllib.parse.unquote(path[len("/photos/"):]))
         if path == "/story" or path.startswith("/story/"):
             return self.story_get(path)
+        if path == "/liver" or path.startswith("/liver/"):
+            return self.liver_get(path)
         if path == "/api/edits":
             with lock:
                 rev, edits = read_edits()
@@ -626,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.save_photo_edit()
         if self.path.split("?")[0].startswith("/story/api/"):
             return self.story_post(self.path.split("?")[0][len("/story/api/"):])
+        if self.path.split("?")[0].startswith("/liver/api/"):
+            return self.liver_post(self.path.split("?")[0][len("/liver/api/"):])
         if self.path.split("?")[0].startswith(consent.AT + "/"):
             return consent.handle_post(self, self.path.split("?")[0][len(consent.AT):], CONSENT, usage.is_local_request(self),
                                        usage.client_ip(self)[0], self.consent_base())
@@ -1106,6 +1111,65 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError) as e:
             return self.send(400, {"error": str(e)})
         except OSError as e:   # chat server down, say/afconvert failed, ...
+            return self.send(502, {"error": str(e)})
+
+    # ---- liver questions (liver.py): this Mac and the home network only ----
+    def liver_get(self, path):
+        if not usage.is_local_request(self) or not liver.available():
+            return self.send(404, {"error": "not found"})
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        try:
+            if path in ("/liver", "/liver/"):
+                return self.send(200, open(os.path.join(HERE, "liver_view.html"), "rb").read(), "text/html; charset=utf-8")
+            if path == "/liver/api/state":
+                st = liver.state()
+                st["prepared"] = liver.prepared(st["settings"]["voice"])
+                return self.send(200, st)
+            if path == "/liver/api/say":   # ?voice=&text= : one of the page's own lines, as mp3 (made the first time)
+                voice, text = q.get("voice", [""])[0], q.get("text", [""])[0]
+                if not liver.line_allowed(text):
+                    return self.send(404, {"error": "not one of the page's lines"})
+                f = liver.speak(voice, text)
+                return self.send(200, {"audio": os.path.relpath(f, liver.BASE)})
+            if path.startswith("/liver/audio/"):
+                f = liver.audio_file(urllib.parse.unquote(path[len("/liver/audio/"):]))
+                if not f:
+                    return self.send(404, {"error": "not found"})
+                return self.send(200, open(f, "rb").read(), "audio/wav" if f.endswith(".wav") else "audio/mpeg", cache=True)
+            if path.startswith("/liver/picture/"):
+                f = liver.picture_file(path[len("/liver/picture/"):])
+                if not f:
+                    return self.send(404, {"error": "not found"})
+                return self.send(200, open(f, "rb").read(), "image/png", cache=True)
+        except (KeyError, IndexError) as e:
+            return self.send(404, {"error": str(e)})
+        except ValueError as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:   # ElevenLabs or the drive
+            return self.send(502, {"error": str(e)})
+        return self.send(404, {"error": "not found"})
+
+    def liver_post(self, sub):
+        if not usage.is_local_request(self) or not liver.available():
+            return self.send(403, {"error": "only from this Mac or the home network"})
+        n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > 200_000_000:
+            return self.send(413, {"error": "too large"})
+        data = self.rfile.read(n) if n else b""
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+        try:
+            if sub == "take":   # body = WAV
+                return self.send(200, liver.take(q.get("q", ""), data, q.get("rate")))
+            b = json.loads(data or b"{}")
+            fn = {"answer": liver.save_answer, "delete": liver.delete_answer, "voice": liver.set_voice, "prepare": liver.prepare}.get(sub)
+            if not fn:
+                return self.send(404, {"error": "not found"})
+            return self.send(200, fn(b))
+        except (KeyError, IndexError) as e:
+            return self.send(404, {"error": str(e)})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:
             return self.send(502, {"error": str(e)})
 
     def save_photo_edit(self):

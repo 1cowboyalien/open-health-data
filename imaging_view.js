@@ -779,7 +779,7 @@
     const rowH = V.rowLay && box.clientWidth ? Math.max(200, Math.round(box.clientWidth / 4) + 6) : 0;   // four views in a row: one square view tall
     /* a narrow screen (a phone) with the panel still at its standard height: about as tall as it is wide, which is what the four
        views take when they sit two by two (at the standard 520 px half the box was empty). A height the person chose stands. */
-    const def = hOf(id, PANELS[id].h0), sq = innerWidth <= 760 && def === PANELS[id].h0 && box.clientWidth ? Math.min(def, Math.round(box.clientWidth * 1.08)) : def;
+    const def = hOf(id, PANELS[id].h0), sq = innerWidth <= 760 && (def === PANELS[id].h0 || !document.documentElement.classList.contains('fitwide')) && box.clientWidth ? Math.min(def, Math.round(box.clientWidth * 1.08)) : def;   // on an upright phone hOf follows the screen, so the square rule always applies there
     const h = V.full ? Math.max(300, innerHeight - (box.getBoundingClientRect().top - V.el.getBoundingClientRect().top) - 50) : (V.size || rowH || sq);
     box.style.height = h + 'px'; V.R('list').style.maxHeight = (h + 30) + 'px';
     V.R('size').value = h; V.R('sizel').textContent = V.full ? 'full window' : V.size ? h + ' px' : 'panel height';

@@ -708,7 +708,8 @@ function updateBar(){$('mCompare').textContent='Compare selected ('+sel.length+'
  $('single').classList.toggle('hide',mode!=='single'||MRD.active());$('mrd').classList.toggle('hide',!MRD.active());$('compare').classList.toggle('hide',mode!=='compare');
  $('hint').textContent=mode==='compare'?'Hover any chart to line up a date across all of them.':''}
 /* phone (sideways or upright): a chart you haven't resized gets at most the screen height less its panel's title and buttons, so one panel fills the view */
-function hOf(id,def){return heights[id]||(document.documentElement.classList.contains('fitwide')||matchMedia('(max-width:760px)').matches?Math.max(200,Math.min(def,innerHeight-170)):def)}
+/* an upright phone shows one panel per screen: the screen sets the height there (not the panel's default or a saved height), so pictures sized from it use the screen at every phone scale */
+function hOf(id,def){const fw=document.documentElement.classList.contains('fitwide'),nar=matchMedia('(max-width:760px)').matches;if(nar&&!fw)return Math.max(200,innerHeight-250);return heights[id]||(fw?Math.max(200,Math.min(def,innerHeight-170)):def)}
 function setH(id,h){heights[id]=Math.max(70,Math.min(1600,h));store.set('heights',heights)}
 
 /* Stage order: every panel in the Stage has ↑↓. One list holds the order: in Compare it is the

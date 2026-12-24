@@ -65,6 +65,14 @@ html.phpager #phOpen{display:none!important}
 /* pathology viewer: the photo gets the full width, its text goes under it */
 .pth-main{flex-direction:column!important}.pth-main .pth-side{flex:0 0 auto!important;max-height:200px}
 .phFold1{-webkit-line-clamp:1!important}
+/* framed pages (tissue plan, deep read) take the screen, not a fixed height */
+html.phpager .lc-frame,html.phpager .dr-frame{height:calc(100dvh - var(--phpin,40px) - 190px)!important;min-height:0!important}
+/* Slice viewer: one row (the scan chooser and "⚙ More") above the picture; More opens the other rows */
+.phNvBtn{display:none}
+html.phpager .phNvBtn{display:inline-block}
+html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvbar:first-child>:not(:first-child):not(.phNvBtn):not([data-r=status]){display:none!important}
+html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvbar:not(:first-child),html.phpager .nvwrap:not(.phNvOpen) .nvmain>.nvdisp{display:none!important}
+html.phpager .nvwrap .nvside{max-height:calc(100dvh - 760px)!important;min-height:120px}
 .phTbl{overflow:auto;-webkit-overflow-scrolling:touch;max-width:100%}
 .nfTagBtn{display:block;margin:6px auto 2px;font-size:11px!important;padding:2px 12px!important;color:var(--accent);background:none;border:1px solid var(--line);border-radius:10px}
 }
@@ -87,6 +95,7 @@ html.phpager #phOpen{display:none!important}
     more.onclick = e => { e.stopPropagation(); h.classList.toggle('phOpen'); more.textContent = h.classList.contains('phOpen') ? '✕⋯' : '⋯'; };
     bar.insertBefore(more, bar.firstChild);
   }
+  let nvOpen = false;
   const WARN = '.neo-warn, .drg-warn, .cnote.warn, .dna-flag, .cst-card';
   const FOLD_MIN = 64;   // px: notes and keys taller than about three lines fold
   function fold(el) {
@@ -129,6 +138,14 @@ html.phpager #phOpen{display:none!important}
     (root || document).querySelectorAll('.cmph, .txh, #kfCard > .mhead, #single > .dethead, #mrd > .dethead').forEach(header);
     (root || document).querySelectorAll('.cmp .sub, #txCard .sub, #txLegend, .cmp .legend, #single .sub, #mrd .sub, ' + WARN).forEach(fold);
     (root || document).querySelectorAll('.cmp table, #single table, #mrd table').forEach(tableFold);
+    (root || document).querySelectorAll('.nvwrap').forEach(w => {   // Slice viewer: "⚙ More" (kept open or closed across its redraws)
+      const bar = w.querySelector('.nvmain > .nvbar'); if (!bar || !bar.firstElementChild) return;
+      w.classList.toggle('phNvOpen', nvOpen);
+      if (bar.querySelector('.phNvBtn')) return;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'phNvBtn';
+      const lab = () => { b.textContent = nvOpen ? '▴ Fewer controls' : '⚙ More'; }; lab();
+      b.onclick = () => { nvOpen = !nvOpen; w.classList.toggle('phNvOpen', nvOpen); lab(); later(); };
+      bar.firstElementChild.after(b); });
     pages();
   }
 
@@ -170,7 +187,7 @@ html.phpager #phOpen{display:none!important}
       const key = P + ':' + Math.round(natural - stg.offsetHeight);   // screen height + the height of everything but the picture
       if (stg.dataset.phfit === key && Math.abs(stg.offsetHeight - (+stg.dataset.phh || stg.offsetHeight)) <= 4) return;   // unless a redraw put the old height back on the same box
       stg.dataset.phfit = key;
-      const h = Math.max(isStage ? 240 : +stg.dataset.phbase, Math.round(stg.offsetHeight + P - natural));
+      const h = Math.max(isStage ? 240 : Math.min(+stg.dataset.phbase, 260), Math.round(stg.offsetHeight + P - natural));   // the chart takes what its buttons leave of the screen, shrinking too
       stg.dataset.phh = String(h);
       if (Math.abs(h - stg.offsetHeight) > 4) stg.style.height = h + 'px';
     });

@@ -1627,6 +1627,12 @@ l02_json = os.path.join(os.path.dirname(out), "l02cut", "l02cut.json")
 if os.path.exists(l02_json):
     mediajs += ("\nconst L02CUT_DATA=" + open(l02_json).read().strip().replace("</", "<\\/") + ";\n"
                 + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "l02cut_view.js")).read())
+# Deep read (its own Library section; deepread_view.js): only if local/deepread/deepread.json exists (made outside this repo:
+# section name, title, notes and the list of views). The page itself is served read-only by serve_viewer.py at /deep-read/.
+dr_json = os.path.join(os.path.dirname(out), "deepread", "deepread.json")
+if os.path.exists(dr_json):
+    mediajs += ("\nconst DEEPREAD_DATA=" + open(dr_json).read().strip().replace("</", "<\\/") + ";\n"
+                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deepread_view.js")).read())
 # Ask (chat about the records, drawn by ask_view.js): only if local/ask.json exists, e.g.
 # {"chatServer": "http://127.0.0.1:8820"}. The chat server is separate and not part of this repo;
 # the page shows the Ask features only when that server answers.
@@ -1663,5 +1669,6 @@ print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {so
       + ("; neoantigens: local/neoantigen/neoantigen.json" if neojs else "")
       + ("; media: local/media/media.json" if os.path.exists(media_json) else "")
       + ("; tissue cut plan: local/l02cut/l02cut.json" if os.path.exists(l02_json) else "")
+      + ("; deep read: local/deepread/deepread.json" if os.path.exists(dr_json) else "")
       + ("; ask: local/ask.json" if askjs else "")
       + ("; phone start screen: local/phone/model.json" if phonejs else ""))

@@ -10,7 +10,7 @@
                   the panel's own strip locks the cursor there, so every other panel follows.
    Data: BODYDOSE_DATA = {file, mb, n, first, last, built}
          data file (fetched once from imaging/<file>, .rtplan.json so the viewer server serves it) =
-           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, top_from_gy, top_note, sub, note, not_drawn, outline_note, peak_keys: [source key], outlines: [{key, est, targets: [{label, peak: {'<keys joined by +>': Gy}, at: [mm], r, loops: [[x,y,z,…mm]]}]}],
+           {meta: {n, nb, z: {top, bottom, apex, low, hips}, headc: [mm], t0, top_from_gy, top_note, stand_from_gy, stand_note, sub, note, not_drawn, outline_note, peak_keys: [source key], outlines: [{key, est, targets: [{label, peak: {'<keys joined by +>': Gy}, at: [mm], r, loops: [[x,y,z,…mm]]}]}],
                    sources: [{g: tx|ct|pet|nm|xr, d, end?, name, basis, key? | parts: [{k: all|band|head|label|blob|arm, d: mGy, …}]}]},
             pos: base64 int16 (x, y, z in 1/20 mm, n points), lab: base64 uint8 (tissue 0–7 | head 8 | left arm 16 | right arm 32),
             tx: {key: base64 uint16 (dose per point, code c: mGy = 10^((c-1)/65534*8.3-3))}}
@@ -86,8 +86,10 @@
     const spinL = el('label'), spin = el('input'); spin.type = 'checkbox'; spin.checked = !!st.spin; spinL.append(spin, 'turn slowly');
     const outL = el('label'), outC = el('input'); outC.type = 'checkbox'; outC.checked = st.out !== false; outL.append(outC, 'treated areas'); outL.style.display = 'none'; spinL.style.marginLeft = '10px';
     const labL = el('label'), labC = el('input'); labC.type = 'checkbox'; labC.checked = st.lab !== false; labL.append(labC, 'lesion numbers'); labL.style.display = 'none'; labL.style.marginLeft = '10px';
+    const soL = el('label'), soC = el('input'); soC.type = 'checkbox'; soC.checked = !!st.so; soL.append(soC, 'targets stand out'); soL.style.display = 'none'; soL.style.marginLeft = '10px';
+    soL.title = 'Colour only the dose above a level named by the data file, so the small high-dose spots stand out from the tissue around them';
     labL.title = 'Show or hide the lesion number beside each outlined target (shown once the picture is zoomed in on the head)';
-    views.append(vb, vh, vc, play, today, outL, labL, spinL); left.append(stage, views);
+    views.append(vb, vh, vc, play, today, outL, labL, soL, spinL); left.append(stage, views);
     const side = el('div', 'side'), dateEl = el('div', 'big'), countEl = el('div', 'm'), one = el('select'), basis = el('div', 'basis');
     one.setAttribute('aria-label', 'Show one treatment or scan'); countEl.style.marginBottom = '8px';
     const AN = ['Head and neck', 'Chest', 'Belly and pelvis', 'Thighs', 'Arms (raised, as scanned)'], ANAME = ['head or neck', 'chest', 'belly or pelvis', 'thigh', 'arm'];
@@ -168,7 +170,10 @@
         const e10 = Math.pow(10, Math.floor(Math.log10(0.3 * mx))), mm = 0.3 * mx / e10; let knee = (mm < 1.5 ? 1 : mm < 2.5 ? 2 : mm < 4 ? 3 : mm < 7.5 ? 5 : 10) * e10, KF = 0.6; if (knee <= mn * 1.2 || knee >= mx * 0.9) { knee = mn; KF = 0; }
         /* a second switch-over named by the data file (meta.top_from_gy): everything above it gets the pink-to-white end of the scale */
         const TOPF = 0.785; let k2 = M.top_from_gy ? M.top_from_gy * 1000 : 0; if (!KF || k2 < knee * 1.15 || k2 > mx * 0.97) k2 = 0;
-        const lk = Math.log10(knee), posf = v => v <= knee ? (KF ? KF * (Math.log10(v) - lmin) / (lk - lmin) : 0) : !k2 ? KF + (1 - KF) * (v - knee) / (mx - knee) : v <= k2 ? KF + (TOPF - KF) * (v - knee) / (k2 - knee) : TOPF + (1 - TOPF) * (v - k2) / (mx - k2);
+        /* "targets stand out": colours start at a level named by the data file (meta.stand_from_gy); everything at or below it is the lowest blue */
+        const SF = soC.checked && M.stand_from_gy ? M.stand_from_gy * 1000 : 0, SO = SF > mn && SF < mx * 0.9;
+        if (SO && (k2 < SF * 1.15 || k2 > mx * 0.97)) k2 = M.top_from_gy && M.top_from_gy * 1000 > SF * 1.15 && M.top_from_gy * 1000 < mx * 0.97 ? M.top_from_gy * 1000 : 0;
+        const lk = Math.log10(knee), posf = SO ? (v => v <= SF ? 0 : !k2 ? (v - SF) / (mx - SF) : v <= k2 ? TOPF * (v - SF) / (k2 - SF) : TOPF + (1 - TOPF) * (v - k2) / (mx - k2)) : v => v <= knee ? (KF ? KF * (Math.log10(v) - lmin) / (lk - lmin) : 0) : !k2 ? KF + (1 - KF) * (v - knee) / (mx - knee) : v <= k2 ? KF + (TOPF - KF) * (v - knee) / (k2 - knee) : TOPF + (1 - TOPF) * (v - k2) / (mx - k2);
         for (let k = 0; k < N; k++) { const v = tot[k]; ld[k] = v > 0 ? Math.max(0, Math.min(1, posf(v))) : -100; }
         aEl.forEach((a, i) => { const b = bins[i].sort((p, q) => p - q); a[1].textContent = amax[i] > 0 ? fmt(b[b.length >> 1]) + ' · ' + fmt(amax[i]) : 'none'; });
         hot.textContent = im < 0 || n === 0 ? 'none' : fmt(mx) + ', ' + ANAME[area[im]];
@@ -181,6 +186,10 @@
         ticks.textContent = '';
         const tk = (v, c, left) => { const f = left != null ? left : posf(v); if (left == null) { const i = el('i'); i.style.left = f * 100 + '%'; ticks.appendChild(i); } const sp = el('span', c || '', fmt(v)); sp.style.left = f * 100 + '%'; ticks.appendChild(sp); };
         if (n === 0) { stretch.textContent = 'Nothing in this selection had happened yet on this date.'; }
+        else if (SO) { const s0 = el('span', 'e0', '\u2264 ' + fmt(SF)); s0.style.left = '0%'; ticks.appendChild(s0); tk(mx, 'e1', 1);
+          const sp = (mx - SF) / 3.2, es = Math.pow(10, Math.floor(Math.log10(sp))), ms = sp / es, stp = (ms < 1.5 ? 1 : ms < 3.5 ? 2 : ms < 7.5 ? 5 : 10) * es;
+          if (k2) tk(k2, 'kn'); for (let v = Math.ceil(SF / stp + 0.3) * stp; v < mx; v += stp) { const f = posf(v); if (f > 0.09 && f < 0.92 && !(k2 && Math.abs(f - TOPF) < 0.06)) tk(v); }
+          stretch.textContent = (M.stand_note || 'Colours show only the dose above ' + fmt(SF) + '; everything at or below it is the lowest blue.') + (k2 && M.top_note ? ' ' + M.top_note : ''); }
         else { tk(mn, 'e0', 0); tk(mx, 'e1', 1);
           if (KF) { for (let p = Math.ceil(lmin); p < lk - 0.25; p++) { if (posf(Math.pow(10, p)) > 0.09) tk(Math.pow(10, p)); } tk(knee, 'kn'); }
           const sp = (mx - knee) / 3.2, es = Math.pow(10, Math.floor(Math.log10(sp))), ms = sp / es, stp = (ms < 1.5 ? 1 : ms < 3.5 ? 2 : ms < 7.5 ? 5 : 10) * es;
@@ -257,6 +266,7 @@ col+=vec3(1.,.93,.86)*g*.16;o=vec4(col,1.);}`);
       /* lesion numbers beside the targets: text from the data file, placed over the picture each frame */
       const TL = []; (M.outlines || []).forEach(o => { const si = S.findIndex(s => s.key === o.key); if (si < 0) return; (o.targets || []).forEach(t => { if (!t.label || !t.at) return; const d = el('div', 'tlab', t.label); d.style.display = 'none'; stage.appendChild(d); TL.push({si, at: t.at, r: t.r || 0, d, label: t.label, peak: t.peak || null, pk: ''}); }); });
       const PK = (M.peak_keys || []).map(k => [k, S.findIndex(s => s.key === k)]).filter(a => a[1] >= 0);   // courses the labels' highest-dose numbers are split by
+      if (M.stand_from_gy) { soL.style.display = ''; soC.onchange = () => { st.so = soC.checked; save(); sync(); }; }
       if (TL.length) { labL.style.display = ''; labC.onchange = () => { st.lab = labC.checked; save(); }; }
       function placeLabels() { if (!TL.length) return; const w = cv.clientWidth, h = cv.clientHeight, z = h / cam.mm, on = labC.checked && z >= 1, cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), used = [], pk = on ? PK.filter(a => olShown({si: a[1]})).map(a => a[0]).join('+') : '';
         for (const t of TL) { let show = on && olShown(t), X = 0, Y = 0;

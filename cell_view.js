@@ -365,6 +365,15 @@
     [11, 'Why more receptors change everything', 'None of this machinery is faulty, and none of it is a target of her antibodies: '
       + 'the drugs work above the membrane. What amplification changes is how often the message starts. With a crowded surface, pairs keep forming '
       + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop'],
+    [12, 'It is a controller, not a pipeline', 'Everything so far pointed one way, which makes this look like a chain of '
+      + 'commands. It is not. Switched-on ERK2 reaches back and turns SOS1 down, so the pathway throttles its own input. mTOR does the '
+      + 'same to the branch that woke it. PTEN wipes the lipid message off the membrane. The blunt ends are brakes, not arrows: a '
+      + 'healthy cell holds this thing steady with them, and the message dies down on its own once the growth signal stops.', 'brakes'],
+    [12, 'Where her drugs can and cannot reach', 'The membrane is the dividing line. Antibodies are large proteins that stay outside '
+      + 'it: they grip the receptor\u2019s outer part, block pairing, or carry a payload inside, but nothing below the membrane in this '
+      + 'picture is touched by them directly. A kinase blocker is a small molecule that gets into the cell and jams the kinase itself '
+      + '\u2014 the purple part, just under the membrane \u2014 which is why that kind of drug can act where an antibody cannot, and why '
+      + 'small molecules are the ones usually asked about for disease in the brain.', 'reach'],
     [13, 'How many of these are running at once', 'Every scene so far has drawn one of each, because that is the only way to '
       + 'see a shape. A cell is not like that. Receptors sit in the membrane in their hundreds of thousands, and the adaptors, the switch '
       + 'and the kinases inside are there in comparable numbers, so the handful of steps you just watched is not happening once. It runs in '
@@ -889,7 +898,9 @@
       const molS = (key, at, col, a, sc) => { const m = pwMol(key); if (!m) return;
         for (const q of m.pts) bead([at[0] + q[0] * PWA * sc, at[1] + q[1] * PWA * sc, at[2] + q[2] * PWA * sc], col, 1.35, a); };
       const kinS = (at, a, sc) => { for (const b of PWKIN) bead([at[0] + b[0] * sc, at[1] + b[1] * sc, at[2] + b[2] * sc], PWC.kin, 1.35, a); };
-      const arrow = (from, to, col, a) => arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a});
+      /* brake = true draws the biologist's blunt end instead of an arrowhead, because a line that
+         turns something DOWN should not look like a line that turns something on. */
+      const arrow = (from, to, col, a, brake) => arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a, b: !!brake});
       /* the membrane across the top, and the nucleus below */
       /* two sheets of heads, drawn wide enough to read as a membrane and no wider */
       for (let i = -19; i <= 19; i++) for (const d of [0, -14]) {
@@ -928,6 +939,51 @@
         mol('grb2', [grb2At[0] - fly, grb2At[1] - fly * 0.4, grb2At[2]], PWC.grb2, 0.3 + 0.6 * a);
         tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
         if (a > 0.5) arrow(tA[sites[1]], grb2At, PWC.grb2, (a - 0.5) * 2);
+      }
+      if (K === 'brakes') {
+        /* The same cast as the loop scene, with the returns drawn. Which molecule brakes which is
+           general biology; where they sit is this file's layout, as everywhere else here. */
+        const a = ease((within - 0.15) / 0.35);
+        const pk = [-258, 118, 0], ak = [72, 142, 0], mt = [218, -8, 0], pt = [168, 150, 0];
+        const bm = [152, -14, 0], ek = [206, -126, 0], so = [-178, -118, 0];
+        mol('sos1', so, PWC.sos1, 0.5); mol('sosras', so, PWC.ras, 0.5);
+        mol('ras', [14, 74, 0], PWC.ras, 0.55, 2.3);
+        mol('braf', bm, PWC.braf, 0.5); mol('mek1', bm, PWC.mek1, 0.5);
+        mol('erk2', ek, PWC.erk2, 0.3 + 0.6 * a);
+        mol('pi3k', pk, PWC.pi3k, 0.45); mol('p85', pk, PWC.p85, 0.4);
+        mol('akt1', ak, PWC.akt1, 0.45); mol('mtor', mt, PWC.mtor, 0.3 + 0.55 * a);
+        mol('pten', pt, PWC.pten, 0.3 + 0.55 * a);
+        for (let i = 0; i < 10; i++) bead([-110 + i * 26, PWMEM - 24, 0], PWC.lip, 3.2, 0.55);
+        tag('ERK2', ek, PWC.erk2); tag('SOS1', [so[0] - 24, so[1] + 26, 0], PWC.sos1);
+        tag('mTOR', [mt[0] + 20, mt[1] - 50, 0], PWC.mtor);
+        tag('PTEN', pt, PWC.pten);
+        if (a > 0.2) {
+          arrow(ek, [so[0] + 40, so[1] - 24, 0], PWC.erk2, a, true);          // ERK2 turns SOS1 down
+          arrow(mt, [pk[0] + 56, pk[1] - 10, 0], PWC.mtor, a, true);          // mTOR throttles its own input
+          arrow(pt, [40, PWMEM - 34, 0], PWC.pten, a, true);                  // PTEN wipes the lipid message
+          tag('the brakes: blunt ends, not arrows', [-40, -210, 0], PWC.pten);
+        }
+      }
+      if (K === 'reach') {
+        /* The membrane as a boundary: antibodies above it, a kinase blocker below. The beads for
+           the drugs are drawn, not measured - her_structure.json holds the antibodies for the
+           surface view, but this picture is about which side of the line a drug works on. */
+        const a = ease((within - 0.12) / 0.32);
+        /* kA and kB are the pair the whole view already draws; this scene marks them rather than
+           adding a second pair. The antibodies hug the membrane from above, which is the only
+           room there is: outside the cell is the top edge of this picture. */
+        for (const side of [-1, 1]) for (let i = 0; i < 8; i++) {
+          const ang = Math.PI * (0.1 + i / 10);
+          bead([side * 104 + Math.cos(ang) * 26, PWMEM + 20 + Math.sin(ang) * 18, 0], PWC.grb2, 2.6, 0.3 + 0.6 * a);
+        }
+        /* the label sits a little below the arcs: tag() drops anything within 70 px of the top edge,
+           and outside the cell is the top edge here. */
+        if (a > 0.35) tag('trastuzumab, pertuzumab, Enhertu: they all stop here', [150, PWMEM - 4, 0], PWC.grb2);
+        if (a > 0.55) {
+          for (const k of [kA, kB]) for (let i = 0; i < 7; i++)
+            bead([k[0] + (i % 3 - 1) * 9, k[1] + 4 + Math.floor(i / 3) * 9, 14], PWC.p, 2.9, (a - 0.55) * 2.2);
+          tag('a kinase blocker works here, inside', [kB[0] + 34, kB[1] - 30, 0], PWC.p);
+        }
       }
       if (K === 'many') {
         /* The crowd, drawn small and faint: the same measured receptor kinase repeated along the membrane,
@@ -1036,11 +1092,16 @@
         const ux = dx / len, uy = dy / len, x1 = a.f[0] + ux * 16, y1 = a.f[1] + uy * 16;
         const x2 = a.f[0] + ux * (len - 16) * Math.min(1, a.a * 1.3), y2 = a.f[1] + uy * (len - 16) * Math.min(1, a.a * 1.3);
         ctx.strokeStyle = 'rgba(' + a.c + ',' + (0.5 * a.a).toFixed(2) + ')'; ctx.lineWidth = 1.4;
-        ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-        ctx.fillStyle = 'rgba(' + a.c + ',' + (0.7 * a.a).toFixed(2) + ')';
-        ctx.beginPath(); ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - ux * 8 - uy * 4, y2 - uy * 8 + ux * 4);
-        ctx.lineTo(x2 - ux * 8 + uy * 4, y2 - uy * 8 - ux * 4); ctx.closePath(); ctx.fill();
+        ctx.setLineDash(a.b ? [2, 3] : [5, 4]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+        if (a.b) {                                   // a brake: a bar across the end, no head
+          ctx.strokeStyle = 'rgba(' + a.c + ',' + (0.85 * a.a).toFixed(2) + ')'; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.moveTo(x2 - uy * 7, y2 + ux * 7); ctx.lineTo(x2 + uy * 7, y2 - ux * 7); ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(' + a.c + ',' + (0.7 * a.a).toFixed(2) + ')';
+          ctx.beginPath(); ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - ux * 8 - uy * 4, y2 - uy * 8 + ux * 4);
+          ctx.lineTo(x2 - ux * 8 + uy * 4, y2 - uy * 8 - ux * 4); ctx.closePath(); ctx.fill();
+        }
       }
       if (st.pwlb) drawLabels(lab);
       const S = PWSCENE[si];

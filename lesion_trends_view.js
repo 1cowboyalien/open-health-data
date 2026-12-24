@@ -383,7 +383,7 @@
         ctx.fillText('Trend: needs 2 or more scans inside the time window' + (S.length || V.total ? '' : ' (and a lesion or Total shown)') + '; move or widen the window', a.left + 6, a.top + 4); ctx.restore(); }
       if (!fits.length || projShown) return; const {ctx, chartArea: a, scales: {x, y}} = c;
       ctx.save(); ctx.font = 'bold 10.5px system-ui'; ctx.textBaseline = 'middle';
-      const narrow = a.right - a.left < 420;   // a phone: the short form, L01 ↓3.0mo; with more than three trends none at all (they would
+      const narrow = a.right - a.left < 600;   // a phone: the short form, L01 ↓3.0mo; with more than three trends none at all (they would
       if (narrow && fits.length > 3) return;   // hide the latest points, and the table under the chart lists the same rates)
       const L = fits.map(f => ({f, px: Math.min(a.right, x.getPixelForValue(pos(f.t1))), ey: y.getPixelForValue(f.f(f.t1)), txt: f.label + ' ' + rateTxt(f.k, narrow) + (f.weak ? (narrow ? '' : ' ') + WARN : '')}))
         .filter(o => o.px >= a.left).map(o => Object.assign(o, {py: Math.max(a.top + 7, Math.min(a.bottom - 7, o.ey)), w: ctx.measureText(o.txt).width})).sort((p, q) => p.py - q.py);

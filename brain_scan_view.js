@@ -15,6 +15,7 @@
 .phx.sc .ph3d{background:#05070b}
 .phx.sc .meta{min-height:17px}.phx.sc .meta b{color:#ffb84d;font-weight:500}
 .phx.sc .scchips{flex:none;display:flex;gap:6px;padding:5px 12px 0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}.phx.sc .scchips::-webkit-scrollbar{display:none}
+#phHome.phx.sc .scchips{flex-wrap:wrap;overflow:visible}.phx .fullsite{display:block;margin:6px auto 0;background:none;border:0;color:#8fa0bd;font-size:12px;text-decoration:underline}
 .phx.sc .scchips button,.phx.sc .scplay{flex:none;font:inherit;font-size:12px;line-height:1.3;color:#e8ecf4;background:#121722;border:1px solid #2a3346;border-radius:16px;padding:4px 11px;white-space:nowrap;min-height:28px;margin:0}
 .phx.sc .scchips button.on{border-color:#4d8dff;background:#16233f}
 .phx.sc .scsl{flex:none;display:flex;gap:14px;padding:3px 14px 0;font-size:11px;color:#9aa7bd}

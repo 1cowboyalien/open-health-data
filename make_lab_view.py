@@ -192,9 +192,16 @@ html = """<!doctype html>
 out 1200 px wide and the browser shrinks it to the screen, like a desktop site (pinch zoom still works). Upright it is the phone layout.
 ?fit=wide forces the scaled computer layout, ?fit=phone the phone layout. Switches when the phone turns. */
 (function(){var v=document.querySelector('meta[name=viewport]'),q=new URLSearchParams(location.search).get('fit'),land=matchMedia('(orientation: landscape)');
-function set(){var phone=Math.min(screen.width,screen.height)<=500,wide=q==='wide'||(q!=='phone'&&phone&&land.matches);
+/* Upright phones draw the page finer than the phone's own points, so more fits: the page is laid out Z times wider than the screen and
+shrunk to it (phone.zoom in localStorage: s = 1.5, m = 1.25 the default, l = 1 = the phone's own size). "Full site" (phone.site = full)
+gives an upright phone the scaled computer layout too. window.phoneSite changes either without a reload. */
+var ZS={s:1.5,m:1.25,l:1};function get(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+window.phoneSite={zoom:function(z){try{localStorage.setItem('phone.zoom',z);}catch(e){}set();window.dispatchEvent(new Event('resize'));},full:function(on){try{localStorage.setItem('phone.site',on?'full':'phone');}catch(e){}set();window.dispatchEvent(new Event('resize'));},
+ state:function(){return {zoom:ZS[get('phone.zoom')]?get('phone.zoom'):'m',full:get('phone.site')==='full',phone:Math.min(screen.width,screen.height)<=500};}};
+function set(){var phone=Math.min(screen.width,screen.height)<=500,wide=q==='wide'||(q!=='phone'&&phone&&(land.matches||get('phone.site')==='full'));
  var across=land.matches?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),k=Math.min(1,across/1200).toFixed(3);
- var c=wide?'width=1200,initial-scale='+k+',minimum-scale='+k:'width=device-width,initial-scale=1'+(/iPhone|iPod/.test(navigator.userAgent)?',maximum-scale=1':'');if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
+ var Z=phone?(ZS[get('phone.zoom')]||1.25):1,up=Math.min(screen.width,screen.height),zk=(1/Z).toFixed(3),ios=/iPhone|iPod/.test(navigator.userAgent);
+ var c=wide?'width=1200,initial-scale='+k+',minimum-scale='+k:Z>1?'width='+Math.round(up*Z)+',initial-scale='+zk+(ios?',maximum-scale='+zk:''):'width=device-width,initial-scale=1'+(ios?',maximum-scale=1':'');if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
 set();land.addEventListener('change',set);})();</script>
 <title>Library</title>
 <style>

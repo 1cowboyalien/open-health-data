@@ -37,6 +37,7 @@
       '.dec-x .src{font-size:11px;color:var(--muted);margin-top:5px}.dec-x code{font-size:10.5px}.dec-x .gap{font-size:12px;margin-top:5px;padding:4px 7px;border-radius:5px;background:rgba(136,135,128,.15)}' +
       '.dec-foot{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.45;border-top:1px solid var(--line);padding-top:8px}' +
       '.dec-narrow .dec-row{grid-template-columns:1fr;gap:8px}.dec-narrow .dec-row:not(:last-child)::before{left:16px}' +
+      '.dec-brd>summary{cursor:pointer;font-size:12px;color:var(--accent);padding:2px 0 2px 30px;list-style:none}.dec-brd>summary::before{content:"▸ "}.dec-brd[open]>summary::before{content:"▾ "}.dec-brd[open]>summary{margin-bottom:6px}' +
       '.dec-narrow .dec-brs{padding-left:30px}.dec-narrow .dec-brs .dec-c::before{left:-14px;width:12px}';
     document.head.append(st); }
 
@@ -46,6 +47,7 @@
     if (!V.open.includes(k)) V.open = V.open.concat(k); save();
     if (!sel.includes(ID)) setLabSel([ID], true); else redraw();
     setTimeout(() => { const c = document.querySelector('.dec-c[data-k="' + k + '"]'); if (c) c.scrollIntoView({block: 'center', behavior: 'smooth'}); }, 120); };
+  const BRO = new Set();   // steps whose other options are open on a phone (this visit only)
   function card(o, kind, k, isBranch) {
     const on = V.open.includes(k);
     const src = (o.src || []).map(s => '<div>' + esc(s.label) + ': <code>' + esc(s.path) + '</code>' + (s.line ? ' · line ' + s.line : '') + '</div>').join('');
@@ -65,14 +67,18 @@
       (D.steps.some(s => s.br.some(b => b.k === 'supp')) ? '<label><input type="checkbox" data-o="supp"' + (V.supp ? ' checked' : '') + '> ' + esc(K.supp || 'Supportive care') + '</label>' : '') +
       '<button class="dec-b" data-all>' + (V.open.length ? 'Close all' : 'Open all') + '</button></div>' +
       '<div class="dec-leg">' + ['taken', 'chose', 'closed', 'open'].concat(V.supp ? ['supp'] : []).filter(k => K[k]).map(k => '<span><i class="dec-' + k + '"></i>' + esc(K[k]) + '</span>').join('') + '</div>';
+    /* a phone: each step shows the path taken; its other options are one line that opens (the panel was about six screens long) */
+    const PH = window.matchMedia('(max-width:760px)').matches;
     D.steps.forEach((r, i) => {
       const brs = r.br.map((b, j) => ({b, j})).filter(x => V.supp || x.b.k !== 'supp');
       h += '<div class="dec-row"><div class="dec-main">' + card(r, r.k === 'open' ? 'open' : 'taken', key(i), false) + '</div>' +
-        '<div class="dec-brs">' + brs.map(x => card(x.b, x.b.k, key(i, x.j), true)).join('') + '</div></div>';
+        (PH && brs.length ? '<details class="dec-brd" data-row="' + i + '"' + (BRO.has(i) || brs.some(x => V.open.includes(key(i, x.j))) ? ' open' : '') + '><summary>' + brs.length + ' other option' + (brs.length > 1 ? 's' : '') + ' at this step</summary>' : '') +
+        '<div class="dec-brs">' + brs.map(x => card(x.b, x.b.k, key(i, x.j), true)).join('') + '</div>' + (PH && brs.length ? '</details>' : '') + '</div>';
     });
     h += '<div class="dec-foot">' + esc(D.footnote || '') + '</div>';
     body.innerHTML = '<div class="dec-wrap">' + h + '</div>';
     const wrap = body.firstChild;
+    wrap.querySelectorAll('.dec-brd').forEach(d => d.addEventListener('toggle', () => { const i = +d.dataset.row; if (d.open) BRO.add(i); else BRO.delete(i); }));
     const fit = () => wrap.classList.toggle('dec-narrow', wrap.clientWidth < 600);
     fit(); if (RO) RO.disconnect(); if (window.ResizeObserver) { RO = new ResizeObserver(fit); RO.observe(wrap); }
     body.querySelectorAll('[data-o]').forEach(cb => cb.onchange = () => { V[cb.dataset.o] = cb.checked; save(); redraw(); });

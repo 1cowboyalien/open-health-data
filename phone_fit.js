@@ -65,6 +65,8 @@ html.phpager #phOpen{display:none!important}
 /* pathology viewer: the photo gets the full width, its text goes under it */
 .pth-main{flex-direction:column!important}.pth-main .pth-side{flex:0 0 auto!important;max-height:200px}
 .phFold1{-webkit-line-clamp:1!important}
+/* the finest size (S): buttons keep a finger-sized height on the glass */
+html.phzS :is(.cmp,#txCard,#single,#mrd) :is(button,select){font-size:13px!important;line-height:26px!important;padding:2px 11px!important}html.phzS .nfold button{font-size:15px;padding:5px 12px}
 /* framed pages (tissue plan, deep read) take the screen, not a fixed height */
 html.phpager .lc-frame,html.phpager .dr-frame{height:calc(100dvh - var(--phpin,40px) - 190px)!important;min-height:0!important}
 /* Slice viewer: one row (the scan chooser and "⚙ More") above the picture; More opens the other rows */

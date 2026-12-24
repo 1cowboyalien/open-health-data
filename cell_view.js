@@ -331,7 +331,11 @@
                sos1: [255, 150, 60], ras: [120, 220, 150], braf: [255, 125, 160], mek1: [255, 175, 70],
                erk2: [160, 255, 200], pi3k: [120, 180, 255], p85: [150, 165, 215], akt1: [255, 200, 110],
                mtor: [210, 140, 255], mlst8: [170, 150, 210], pten: [110, 235, 255],
+               grb7: [255, 160, 210], htail: [205, 220, 250],
                lip: [255, 120, 185], mem: SFC.mem, dna: SFC.dna, gene: [235, 242, 255]};
+  /* Her own GRB7 reading, if the data file carries one. Never a number in this file: the scene's
+     biology is general, the copy number is hers and comes from CELL_DATA.pw.grb7 {line, tag}. */
+  const PWG7 = (C.pw && C.pw.grb7) || null;
   /* one drawn bead per stored point of a measured chain; PWA turns its angstroms into layout units */
   const PWA = 1.15;
   const pwMol = k => (PW && PW.mols[k]) || null;
@@ -343,6 +347,10 @@
     [10, 'A docking site appears, and something sticks to it', 'Each phosphate on the tail is a handle. GRB2 (blue) is already '
       + 'drifting about in the cell doing nothing; its grabbing end fits a phosphate exactly, so it sticks. That is the whole mechanism of this '
       + 'pathway \u2014 not messengers being sent, but handles appearing and proteins falling onto them.', 'dock'],
+    [11, 'A second adaptor, and the gene next door', 'GRB7 (pink) docks on the same kind of handle, and this one is '
+      + 'measured against the receptor itself: the pale piece in its grip is ten residues of the HER2 tail around phosphotyrosine 1139, '
+      + 'solved while GRB7 was holding it. GRB7\u2019s gene sits right beside the receptor\u2019s on chromosome 17, so the stretch of DNA '
+      + 'that gets copied over and over usually carries both.', 'grb7'],
     [11, 'RAS is a switch, and SOS1 flips it', 'GRB2 is holding SOS1 (orange), and SOS1 grips RAS (green) and makes it drop the '
       + 'worn-out GDP it holds so a fresh GTP can take its place. RAS with GTP is ON. This grip is measured: one experiment caught SOS1 and RAS '
       + 'together, and that is the pair you are looking at.', 'ras'],
@@ -357,8 +365,9 @@
       + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop']];
   const PWKEY = 'Inside the cell, key. What is measured: the shape and the size of every molecule here. Each is drawn from a '
     + 'public experiment in the Protein Data Bank, one bead every few building blocks, and they are all drawn to one scale, so a molecule twice '
-    + 'the width of another really is about twice as wide. Four of them were solved while holding their partner, so those grips are measured as '
-    + 'well, not arranged by us: SOS1 holding RAS, BRAF holding MEK1, PI3K with its p85 brake, and mTOR with mLST8. The receptor kinase is the '
+    + 'the width of another really is about twice as wide. Five of them were solved while holding their partner, so those grips are measured as '
+    + 'well, not arranged by us: SOS1 holding RAS, BRAF holding MEK1, PI3K with its p85 brake, mTOR with mLST8, and GRB7 holding a piece of the '
+    + 'HER2 tail itself \u2014 the one contact here that is the receptor\u2019s own. The receptor kinase is the '
     + 'same measured one as in the surface close-up. What is drawn, not measured: where any of them sits, how far apart they are, which way up '
     + 'they face, and all the movement. A real cell is thousands of times bigger than these molecules and packed solid with others, so nothing '
     + 'here could be drawn at true spacing and still be visible. Also drawn: the receptor tails, the phosphate groups, the lipid message, the '
@@ -900,6 +909,17 @@
         tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
         if (a > 0.5) arrow(tA[sites[1]], grb2At, PWC.grb2, (a - 0.5) * 2);
       }
+      if (K === 'grb7') {
+        /* GRB7 and the piece of receptor tail it was solved holding: one experiment, so the grip
+           is measured. Both are drawn at the same spot, which is what keeps that grip intact. */
+        const a = ease((within - 0.15) / 0.3);
+        const at = [-120, 36, 0], fly = (1 - a) * 130;
+        mol('grb7', [at[0] + fly, at[1] - fly * 0.5, at[2]], PWC.grb7, 0.3 + 0.6 * a);
+        mol('her2tail', [at[0] + fly, at[1] - fly * 0.5, at[2]], PWC.htail, 0.3 + 0.65 * a);
+        tag('GRB7', [at[0] - 34, at[1] + 30, 0], PWC.grb7);
+        if (a > 0.6) tag('the HER2 tail in its grip \u2014 measured together', [at[0] + 40, at[1] - 20, 0], PWC.htail);
+        if (a > 0.4) arrow(tA[sites[3]], [at[0], at[1] + 26, 0], PWC.grb7, (a - 0.4) * 1.6);
+      }
       if (K === 'ras' || K === 'relay' || K === 'loop') {
         const a = K === 'ras' ? ease((within - 0.2) / 0.35) : 1;
         const at = [-178, -118, 0];
@@ -994,7 +1014,7 @@
       ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
       ctx.fillText('Inside the cell \u00b7 ' + S[1], 13, 21, W - 26);
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
-      wrapText(S[2], 13, 38, W - 26, 15, 2);
+wrapText(S[2] + (S[3] === 'grb7' && PWG7 && PWG7.line ? ' ' + PWG7.line : ''), 13, 38, W - 26, 15, 2);
       /* the one thing that is to scale here is the molecules against each other */
       const fy = H - TLPAD();
       ctx.textAlign = 'right'; ctx.font = '11px -apple-system,system-ui,sans-serif';
@@ -1002,8 +1022,8 @@
       ctx.fillText('shapes and sizes measured \u00b7 positions and movement drawn', W - 14, fy - 21);
       ctx.fillStyle = 'rgba(150,170,205,0.8)';
       ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
-      const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['GRB2', PWC.grb2], ['SOS1', PWC.sos1],
-                    ['RAS', PWC.ras], ['BRAF', PWC.braf], ['MEK1', PWC.mek1], ['ERK2', PWC.erk2],
+      const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['GRB2', PWC.grb2], ['GRB7', PWC.grb7],
+                    ['SOS1', PWC.sos1], ['RAS', PWC.ras], ['BRAF', PWC.braf], ['MEK1', PWC.mek1], ['ERK2', PWC.erk2],
                     ['PI3K', PWC.pi3k], ['AKT', PWC.akt1], ['mTOR', PWC.mtor], ['PTEN', PWC.pten]];
       drawKeyRow(keys, fy - 62, W - 330);
       pwDots = drawDots(PWSCENE, si, fy - 78);

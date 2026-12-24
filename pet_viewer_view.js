@@ -117,8 +117,8 @@
     const b1 = document.createElement('b'); b1.style.color = 'var(--ink)'; b1.textContent = fd(s.date);
     const pos = document.createElement('span'); pos.className = 'ptvpos';
     const suv = document.createElement('div'); suv.className = 'ptvsuv'; suv.style.minHeight = '15px';
-    suv.textContent = st.show === 'ct' ? '' : 'Point at the picture to see the SUV there';
-    cap.append(b1, ' · ' + SHORT(s.site) + (s.wait_min ? ' · ' + s.wait_min + ' min after the injection' : '') + ' · ', pos, document.createElement('br'), s.short, suv);
+    suv.textContent = st.show === 'ct' || matchMedia('(hover: none)').matches ? '' : 'Point at the picture to see the SUV there';
+    cap.append(b1, ' · ' + SHORT(s.site) + (s.wait_min ? ' · ' + s.wait_min + ' min after the injection' : '') + ' · ', pos, document.createElement('br'), (() => { const x = document.createElement('span'); x.className = 'nfHide'; x.textContent = s.short || ''; return x; })(), suv);   // the summary sentence hides with the panel's notes
     body.appendChild(cap);
     const n = document.createElement('div'); n.className = 'sub'; n.style.marginTop = '6px';
     n.textContent = (st.show === 'ct' ? '' : st.scale === 'liver' && s.liver ? 'Scaled by this scan\'s liver (to a liver of ' + REF.toFixed(1) + '). '

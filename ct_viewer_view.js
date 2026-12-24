@@ -100,7 +100,7 @@
     const cap = document.createElement('div'); cap.style.cssText = 'text-align:center;font-size:11px;line-height:1.35;margin-top:4px;color:var(--muted)';
     const b1 = document.createElement('b'); b1.style.color = 'var(--ink)'; b1.textContent = fd(s.date);
     const pos = document.createElement('span'); pos.className = 'ctvpos';
-    cap.append(b1, ' · ' + SHORT(s.site) + ' · ' + (REG[s.region] || s.region) + (s.contrast ? ' · contrast' : '') + ' · ', pos, document.createElement('br'), s.short);
+    cap.append(b1, ' · ' + SHORT(s.site) + ' · ' + (REG[s.region] || s.region) + (s.contrast ? ' · contrast' : '') + ' · ', pos, document.createElement('br'), (() => { const x = document.createElement('span'); x.className = 'nfHide'; x.textContent = s.short || ''; return x; })());   // the summary sentence hides with the panel's notes
     body.appendChild(cap);
     const n = document.createElement('div'); n.className = 'sub'; n.style.marginTop = '6px';
     n.textContent = (CTV_DATA.note || '') + (S.some(x => x.dome != null) ? ' Scans are lined up at the top of the liver (the dome of the right diaphragm): choosing another date in the axial view stays at the same level, and the front and side views put it at the same height. Breathing can still move organs by 1 to 3 cm.' : '') +

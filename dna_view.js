@@ -264,13 +264,14 @@
         IGVBUSY = IGVBUSY.then(() => IGVB && (c.checked ? IGVB.loadTrack(trackCfg(t)) : IGVB.removeTrackByName(t.name))).then(() => igvScale(true)).catch(() => {}); });
       const lg = body.querySelector('details.dna-lgd'); if (lg) lg.ontoggle = () => { V.vlegend = lg.open; save(); }; } }
 
+  const PHN = () => window.matchMedia('(max-width:760px)').matches;   // a phone: the gene card's drug list opens on a tap
   function card(g) {
     return '<div class="dna-card"><h4>' + esc(g.gene) + ' <span class="dna-sub">chr' + esc(g.chrom) + ':' + (g.start / 1e6).toFixed(2) + ' Mb (hg19)' + (g.region ? ' · ' + esc(g.region) : '') + '</span></h4>' +
       '<div><b>' + fx(g.ratio) + ' the genome average</b> (' + STATE[g.state] + '): ' + g.tumor_reads.toLocaleString() + ' tumor reads vs ' + g.normal_reads.toLocaleString() + ' normal reads over ' + g.bins + ' captured 1 kb bins.</div>' +
       (g.note ? '<div>' + esc(g.note) + '</div>' : '') +
       (g.mutation ? '<div style="margin-top:4px"><b>Mutation:</b> ' + esc(g.mutation.name) + ' · ' + esc(g.mutation.reads) + '<br>' + esc(g.mutation.effect) + '</div>' : '') +
-      (g.drugs.length ? '<div style="margin-top:6px"><b>Drugs that target it</b><ul>' + g.drugs.map(d => '<li><b>' + esc(d.drug) + '</b> · ' + esc(d.cls) + ' · ' + STAT[d.status] +
-        (d.given ? ' · <b>given</b> ' + fd(d.given.first) + ' to ' + fd(d.given.last) + ' (medication records)' : ' · not in the medication records') + (d.note ? '<br><span class="dna-sub">' + esc(d.note) + '</span>' : '') + ((d.labels || []).length ? '<br><span class="dna-sub">' + (d.checked ? 'Label checked ' + esc(d.checked) + ': ' : '') + d.labels.map(l => l.link ? '<a href="' + esc(l.link) + '" target="_blank" rel="noopener" style="color:var(--accent)">' + esc(l.name) + ' label ↗</a>' : esc(l.name) + ' (no US label)').join(' · ') + '</span>' : '') + '</li>').join('') + '</ul></div>'
+      (g.drugs.length ? (PHN() ? '<details style="margin-top:6px"><summary style="cursor:pointer"><b>Drugs that target it (' + g.drugs.length + ')</b></summary><ul>' : '<div style="margin-top:6px"><b>Drugs that target it</b><ul>') + g.drugs.map(d => '<li><b>' + esc(d.drug) + '</b> · ' + esc(d.cls) + ' · ' + STAT[d.status] +
+        (d.given ? ' · <b>given</b> ' + fd(d.given.first) + ' to ' + fd(d.given.last) + ' (medication records)' : ' · not in the medication records') + (d.note ? '<br><span class="dna-sub">' + esc(d.note) + '</span>' : '') + ((d.labels || []).length ? '<br><span class="dna-sub">' + (d.checked ? 'Label checked ' + esc(d.checked) + ': ' : '') + d.labels.map(l => l.link ? '<a href="' + esc(l.link) + '" target="_blank" rel="noopener" style="color:var(--accent)">' + esc(l.name) + ' label ↗</a>' : esc(l.name) + ' (no US label)').join(' · ') + '</span>' : '') + '</li>').join('') + '</ul>' + (PHN() ? '</details>' : '</div>')
         : '<div class="dna-none" style="margin-top:6px">No drug targets this gene.</div>') +
       '<div class="dna-sub" style="margin-top:6px">Source: ' + esc(D.sample.source) + ' · ' + esc(D.sample.analysis) + '</div></div>'; }
 
@@ -294,8 +295,8 @@
     if (V.view === 'genes') {
       h += '<div class="dna-leg"><span><span class="dna-chip given">✓ drug</span>given (medication records)</span><span><span class="dna-chip">drug</span>' + esc(STAT['approved-here'] || 'approved for this cancer') + ', not in records</span>' +
         '<span><span class="dna-chip other">drug</span>' + esc(STAT['approved-other'] || 'approved elsewhere') + '</span><span><span class="dna-chip inv">drug</span>' + esc(STAT.investigational || 'trials only') + '</span><span><span class="dna-mut">mutation</span>tumor-only mutation found</span></div>';
-      const cur = D.genes.find(g => g.gene === V.cur); if (cur) h += card(cur);
-      if (VIS && V.vis && VI[V.vis]) h += visCard(V.vis);
+      const cur = D.genes.find(g => g.gene === V.cur), gc = cur ? card(cur) : '', vc = VIS && V.vis && VI[V.vis] ? visCard(V.vis) : '';
+      h += PHN() ? vc + gc : gc + vc;   // a phone: the pictures first, the words under them
       let gs = D.genes.filter(g => (!V.onlyDrugs || g.drugs.length) && inG(g.gene));
       if (V.genes !== 'all') h += '<div class="dna-sub" style="margin:4px 0">' + (V.genes.length ? 'Showing ' + V.genes.length + ' of ' + ALLG.length + ' genes (ticked in the Library). ' : 'No gene is ticked. Tick genes in the Library, or ') + '<button class="dna-b" data-allg>Show all genes</button></div>';
       const row = g => '<tr class="r' + (g.gene === V.cur ? ' cur' : '') + '" data-gene="' + esc(g.gene) + '"><td><span class="dna-gene">' + esc(g.gene) + '</span>' + (g.mutation ? '<span class="dna-mut" title="' + esc(g.mutation.name + '\n' + g.mutation.reads) + '">mutation</span>' : '') +

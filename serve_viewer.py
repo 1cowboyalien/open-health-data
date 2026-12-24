@@ -1114,13 +1114,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(502, {"error": str(e)})
 
     # ---- liver questions (liver.py): this Mac and the home network only ----
+    def liver_allowed(self):   # at home, or away with a private link's cookie
+        if usage.is_local_request(self):
+            return True
+        m = re.search(r"(?:^|;\s*)liver_k=([A-Za-z0-9_\-]{10,100})", self.headers.get("Cookie") or "")
+        return bool(m) and liver.key_ok(m.group(1))
+
     def liver_get(self, path):
-        if not usage.is_local_request(self) or not liver.available():
+        if not liver.available():
             return self.send(404, {"error": "not found"})
+        if path in ("/liver", "/liver/"):   # the page itself holds nothing private; it asks for the key away from home
+            return self.send(200, open(os.path.join(HERE, "liver_view.html"), "rb").read(), "text/html; charset=utf-8",
+                             headers=(("X-Robots-Tag", "noindex, nofollow"), ("Referrer-Policy", "no-referrer")))
+        if not self.liver_allowed():
+            return self.send(403 if path == "/liver/api/state" else 404, {"error": "needs the private link", "locked": True})
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         try:
-            if path in ("/liver", "/liver/"):
-                return self.send(200, open(os.path.join(HERE, "liver_view.html"), "rb").read(), "text/html; charset=utf-8")
             if path == "/liver/api/state":
                 st = liver.state()
                 st["prepared"] = liver.prepared(st["settings"]["voice"])
@@ -1150,11 +1159,25 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, {"error": "not found"})
 
     def liver_post(self, sub):
-        if not usage.is_local_request(self) or not liver.available():
-            return self.send(403, {"error": "only from this Mac or the home network"})
+        if not liver.available():
+            return self.send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length") or 0)
         if n < 0 or n > 200_000_000:
             return self.send(413, {"error": "too large"})
+        if sub == "unlock":   # body {"k": key from the link}: sets the cookie that lets this browser in away from home
+            addr = usage.client_ip(self)[0]
+            if not liver.unlock_allowed(addr):
+                return self.send(429, {"error": "too many tries; wait an hour"})
+            try:
+                k = str(json.loads(self.rfile.read(min(n, 1000)) or b"{}").get("k", ""))
+            except ValueError:
+                k = ""
+            if not re.fullmatch(r"[A-Za-z0-9_\-]{10,100}", k) or not liver.key_ok(k):
+                liver.unlock_failed(addr)
+                return self.send(403, {"error": "this link is not valid (or has been switched off)"})
+            return self.send(200, {"ok": True}, headers=(("Set-Cookie", "liver_k=%s; Path=/liver; Max-Age=5184000; HttpOnly; Secure; SameSite=Strict" % k),))
+        if not self.liver_allowed():
+            return self.send(403, {"error": "needs the private link"})
         data = self.rfile.read(n) if n else b""
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
         try:

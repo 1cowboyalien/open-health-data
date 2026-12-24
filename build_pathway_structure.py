@@ -22,6 +22,10 @@ What is measured here, and what is not:
       3O96  AKT1, the kinase at the end of the other branch
       1D5R  PTEN, the brake on that branch
 
+      2L4K  GRB7 (chain A) holding a ten-residue piece of the HER2 tail (chain B) around
+            phosphotyrosine 1139 - the one contact here that is the receptor's own tail.
+            An NMR ensemble: only the first model is read (see backbone()).
+
   NOT measured: where any of these sits in the cell, how far apart they are, which way up
   they face, and every movement on screen. A structure is one still picture of one molecule.
   The sizes ARE comparable: every chain is written in angstroms in its own experiment's
@@ -78,13 +82,25 @@ CHAINS = [
      "part of the same complex, in the measured position", "mtor"),
     ("pten",  "1D5R", "A", "PTEN",
      "the brake: undoes the lipid message PI3K made", None),
+    ("grb7",  "2L4K", "A", "GRB7",
+     "a second adaptor that docks on the same receptor tail; its gene sits beside the receptor's",
+     "grb7tail"),
+    ("her2tail", "2L4K", "B", "the receptor's own tail (measured)",
+     "ten residues of the HER2 tail around phosphotyrosine 1139, caught in GRB7's grip",
+     "grb7tail"),
 ]
+
+# Chains that are short on purpose: a peptide held by its partner, not a whole domain.
+SHORT = {"her2tail"}
 
 TOGETHER = {
     "sosras": "1XD2 holds SOS1 and RAS in one crystal, so this grip is measured.",
     "brafmek": "4MNE holds BRAF and MEK1 in one crystal, so this handover is measured.",
     "pi3k": "4OVU holds p110\u03b1 and the p85 fragment together, so the brake's position is measured.",
     "mtor": "4JSV holds mTOR and mLST8 together, so their fit is measured.",
+    "grb7tail": ("2L4K holds the GRB7 SH2 domain and a ten-residue piece of the HER2 tail "
+                 "around phosphotyrosine 1139 in one experiment, so this docking is measured, "
+                 "and it is the receptor's own tail, not a stand-in."),
 }
 
 
@@ -118,11 +134,21 @@ def atom_rows(text):
 
 
 def backbone(rows, chain):
-    """One point per residue: the alpha carbon, in residue order."""
+    """One point per residue: the alpha carbon, in residue order.
+
+    NMR entries hold an ensemble of models of the same molecule. Taking them all would
+    stack every model's atoms on one chain and scramble the trace, so only the first
+    model is read. Crystal structures carry a single model and are unaffected.
+    """
     out = []
     for a in rows:
-        if (a.get("group_PDB") == "ATOM" and a.get("label_atom_id") == "CA"
-                and a.get("auth_asym_id") == chain):
+        # HETATM too: a modified residue in the middle of a chain is written that way, and
+        # phosphotyrosine (PTR) is exactly that. type_symbol guards against a calcium ion,
+        # whose atom name is also "CA" but whose element is CA, not C.
+        if (a.get("group_PDB") in ("ATOM", "HETATM") and a.get("label_atom_id") == "CA"
+                and a.get("type_symbol") == "C"
+                and a.get("auth_asym_id") == chain
+                and a.get("pdbx_PDB_model_num", "1") == "1"):
             out.append((int(a["auth_seq_id"]),
                         float(a["Cartn_x"]), float(a["Cartn_y"]), float(a["Cartn_z"])))
     out.sort()
@@ -181,7 +207,8 @@ def main():
             sources.append({"pdb": pdb, "title": title_of(files[pdb][1])})
         rows = atom_rows(files[pdb][1])
         pts = backbone(rows, chain)
-        if len(pts) < 40:
+        floor = 6 if key in SHORT else 40
+        if len(pts) < floor:
             raise SystemExit("%s chain %s: only %d residues" % (pdb, chain, len(pts)))
         got[key] = (pts, pdb, chain, name, does, asm)
 

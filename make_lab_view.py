@@ -1526,6 +1526,9 @@ if os.path.exists(cell_json):
     # pathway_structure.json, the same way: public measured coordinates of the proteins that carry
     # the signal on inside the cell (build_pathway_structure.py), nothing about the patient.
     path_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathway_structure.json")
+    ev_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathway_evidence.json")
+    procjs += "\nconst PATHWAY_EV=" + (open(ev_json).read().strip().replace("</", "<\\/")
+                                      if os.path.exists(ev_json) else "null") + ";\n"
     procjs += "\nconst PATHWAY_STRUCT=" + (open(path_json).read().strip().replace("</", "<\\/")
                                            if os.path.exists(path_json) else "null") + ";\n"
     procjs += ("\nconst CELL_DATA=" + open(cell_json).read().strip().replace("</", "<\\/") + ";\n"

@@ -332,12 +332,19 @@
                erk2: [160, 255, 200], pi3k: [120, 180, 255], p85: [150, 165, 215], akt1: [255, 200, 110],
                mtor: [210, 140, 255], mlst8: [170, 150, 210], pten: [110, 235, 255],
                grb7: [255, 160, 210], htail: [205, 220, 250],
+               shc1: [150, 215, 255], s6k: [255, 165, 140], irs1: [200, 200, 235], raf1: [255, 150, 185],
                lip: [255, 120, 185], mem: SFC.mem, dna: SFC.dna, gene: [235, 242, 255]};
   /* Anything of hers a scene wants to say. Keyed by the scene's own key, so a scene named in
      CELL_DATA.pw gets that sentence appended to its caption and a scene not named there simply
      does not. Never a number in this file: the scenes are general biology, and every figure
      about the patient lives in CELL_DATA.pw.<scene>.line in the private data file. */
   const PWX = (C.pw || {});
+  /* How well attested each arrow is, from OmniPath via build_pathway_evidence.py. Public, nothing
+     about the patient. PWEV('MAPK1','SOS1') gives that step's paper and database counts. */
+  const PWE = (typeof PATHWAY_EV !== 'undefined' && PATHWAY_EV) || null;
+  const PWEV = (a, b) => (PWE && PWE.edges || []).find(e => e.from === a && e.to === b) || null;
+  const pwCite = (a, b) => { const e = PWEV(a, b); return e && e.in_omnipath
+    ? e.papers + ' paper' + (e.papers === 1 ? '' : 's') + ', ' + e.databases + ' databases' : ''; };
   /* one drawn bead per stored point of a measured chain; PWA turns its angstroms into layout units */
   const PWA = 1.15;
   const pwMol = k => (PW && PW.mols[k]) || null;
@@ -936,9 +943,16 @@
       if (seen) {
         const a = K === 'dock' ? ease((within - 0.15) / 0.3) : 1;
         const fly = (1 - a) * 150;
+        /* SHC1 first: on the evidence it is the usual route from the tail to GRB2 (SHC1 to GRB2 is
+           the most heavily cited step in this whole picture), though GRB2 can also dock straight
+           on a phosphate, which is what the earlier version of this scene drew on its own. */
+        const shAt = [-168, 62, 6];
+        mol('shc1', [shAt[0] - fly * 0.6, shAt[1] - fly * 0.3, shAt[2]], PWC.shc1, 0.3 + 0.6 * a);
         mol('grb2', [grb2At[0] - fly, grb2At[1] - fly * 0.4, grb2At[2]], PWC.grb2, 0.3 + 0.6 * a);
+        if (K === 'dock') tag('SHC1, called first', shAt, PWC.shc1);
         tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
-        if (a > 0.5) arrow(tA[sites[1]], grb2At, PWC.grb2, (a - 0.5) * 2);
+        if (a > 0.4) arrow(tA[sites[1]], [shAt[0] + 30, shAt[1] + 20, 0], PWC.shc1, (a - 0.4) * 2.2);
+        if (a > 0.5) arrow(shAt, [grb2At[0] + 30, grb2At[1] + 26, 0], PWC.grb2, (a - 0.5) * 2);
       }
       if (K === 'brakes') {
         /* The same cast as the loop scene, with the returns drawn. Which molecule brakes which is
@@ -957,10 +971,24 @@
         tag('ERK2', ek, PWC.erk2); tag('SOS1', [so[0] - 24, so[1] + 26, 0], PWC.sos1);
         tag('mTOR', [mt[0] + 20, mt[1] - 50, 0], PWC.mtor);
         tag('PTEN', pt, PWC.pten);
+        /* S6K and IRS1 are here because the throttle runs through them. The first version of this
+           scene drew mTOR braking PI3K directly; OmniPath has no such step, and has instead
+           S6K -| IRS1, mTOR -| IRS1 and S6K -| mTOR, each with dozens of papers. The arrow was
+           pointed at the wrong protein, and pathway_evidence.json is what caught it. */
+        const sk = [292, 92, 0], ir = [-150, PWMEM - 128, 0];
+        mol('s6k', sk, PWC.s6k, 0.3 + 0.55 * a);
+        mol('irs1', ir, PWC.irs1, 0.3 + 0.55 * a);
+        tag('S6K', [sk[0], sk[1] - 44, 0], PWC.s6k);
+        tag('IRS1, the docking protein', ir, PWC.irs1);
         if (a > 0.2) {
+          arrow(mt, [sk[0] - 36, sk[1] + 10, 0], PWC.s6k, a);                 // mTOR switches S6K on
+          arrow(sk, [ir[0] + 54, ir[1] - 10, 0], PWC.s6k, a, true);           // S6K shuts IRS1 down
+          arrow(mt, [ir[0] + 60, ir[1] + 18, 0], PWC.mtor, a, true);          // and so does mTOR
+          arrow(sk, [mt[0] + 40, mt[1] - 20, 0], PWC.s6k, a, true);           // S6K turns mTOR itself down
           arrow(ek, [so[0] + 40, so[1] - 24, 0], PWC.erk2, a, true);          // ERK2 turns SOS1 down
-          arrow(mt, [pk[0] + 56, pk[1] - 10, 0], PWC.mtor, a, true);          // mTOR throttles its own input
+          arrow([ak[0], ak[1] - 30, 0], [bm[0] - 20, bm[1] + 34, 0], PWC.akt1, a, true);  // AKT brakes the other branch
           arrow(pt, [40, PWMEM - 34, 0], PWC.pten, a, true);                  // PTEN wipes the lipid message
+          tag('AKT brakes the other branch too', [90, 60, 0], PWC.akt1);
           tag('the brakes: blunt ends, not arrows', [-40, -210, 0], PWC.pten);
         }
       }
@@ -1034,6 +1062,11 @@
         const bm = [152, -14, 0], ek = [206, -126, 0];
         mol('braf', bm, PWC.braf, 0.25 + 0.65 * a);
         mol('mek1', bm, PWC.mek1, 0.25 + 0.65 * a);
+        /* how a RAF reaches RAS, with both partners from one experiment */
+        const rr = [84, -56, 0];
+        mol('rasraf', rr, PWC.ras, 0.25 + 0.5 * a, 2.0);
+        mol('raf1', rr, PWC.raf1, 0.25 + 0.6 * a, 2.0);
+        if (K === 'relay' && a > 0.4) tag('a RAF reaching RAS \u2014 measured together', [rr[0] + 20, rr[1] - 30, 0], PWC.raf1);
         if (K === 'relay') { tag('BRAF', [bm[0] - 34, bm[1] + 26, 0], PWC.braf);
           tag('MEK1, in BRAF\u2019s grip \u2014 measured together', [bm[0] + 34, bm[1] - 20, 0], PWC.mek1); }
         arrow(rasAt, [bm[0] - 26, bm[1] + 30, 0], PWC.braf, a);
@@ -1123,9 +1156,10 @@ wrapText(S[2] + ((PWX[S[3]] && PWX[S[3]].line) ? ' ' + PWX[S[3]].line : ''), 13,
       ctx.fillText('shapes and sizes measured \u00b7 positions and movement drawn', W - 14, fy - 21);
       ctx.fillStyle = 'rgba(150,170,205,0.8)';
       ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
-      const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['GRB2', PWC.grb2], ['GRB7', PWC.grb7],
-                    ['SOS1', PWC.sos1], ['RAS', PWC.ras], ['BRAF', PWC.braf], ['MEK1', PWC.mek1], ['ERK2', PWC.erk2],
-                    ['PI3K', PWC.pi3k], ['AKT', PWC.akt1], ['mTOR', PWC.mtor], ['PTEN', PWC.pten]];
+      const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['SHC1', PWC.shc1], ['GRB2', PWC.grb2],
+                    ['GRB7', PWC.grb7], ['SOS1', PWC.sos1], ['RAS', PWC.ras], ['RAF1', PWC.raf1], ['BRAF', PWC.braf],
+                    ['MEK1', PWC.mek1], ['ERK2', PWC.erk2], ['PI3K', PWC.pi3k], ['AKT', PWC.akt1],
+                    ['mTOR', PWC.mtor], ['S6K', PWC.s6k], ['IRS1', PWC.irs1], ['PTEN', PWC.pten]];
       /* Thirteen molecules do not fit on one line beside the hint text, and losing PTEN or mTOR
          off the end makes the picture harder to read, so the remainder goes on a second line and
          the dashes move up to leave room for it. */

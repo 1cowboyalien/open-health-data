@@ -25,7 +25,7 @@
   // Phones: a way to the full computer layout and back, and how fine the phone layout is drawn (window.phoneSite, the viewport script).
   // 🖥 on the folded bar and a row in the opened Controls ("Size: S M L · 🖥 Full site"); in the full layout a "📱 Phone layout" button stays on screen.
   (function () {
-    const PS = window.phoneSite; if (!PS || !PS.state().phone) return;
+    const PS = window.phoneSite; if (!PS || !PS.state().phone || !PS.state().forced) return;   // only in the phone layout, which now opens only with ?fit=phone
     const c = document.createElement('style');
     c.textContent = '.phSiteRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:6px 0 2px}.phSiteRow button{font-size:12px;padding:2px 9px}.phSiteRow button.on{border-color:var(--accent);color:#fff}' +
       '.navpin.folded>.phSiteRow{display:none!important}html.fitwide .phSiteRow .phz{display:none}' +

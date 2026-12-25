@@ -188,7 +188,10 @@ data = json.dumps({"tests": tests, "sources": sources, "span": span, "tx": tx, "
                    "brk": brk, "brkw": COMPRESS_WIDTH, "mrd": mrd, "siteZones": site_zones}, separators=(",", ":"))
 
 html = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><script>/* Sideways phone = the computer layout, scaled to fit: a phone in landscape (short side of its screen 500 px or less) lays the page
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><script>/* A PHONE GETS THE NORMAL (COMPUTER) SITE, SCALED TO ITS SCREEN (Dan, 2026-12-24: the separate phone layout was not working for people).
+Upright it is laid out 980 px wide (what a phone's browser gives any ordinary website), sideways 1200 px; pinch zooms in. The phone layout
+is still built in and opens only with ?fit=phone in the address (then "Size S M L" and "Full site" show in Controls).
+Older note: a phone in landscape (short side of its screen 500 px or less) lays the page
 out 1200 px wide and the browser shrinks it to the screen, like a desktop site (pinch zoom still works). Upright it is the phone layout.
 ?fit=wide forces the scaled computer layout, ?fit=phone the phone layout. Switches when the phone turns. */
 (function(){var v=document.querySelector('meta[name=viewport]'),q=new URLSearchParams(location.search).get('fit'),land=matchMedia('(orientation: landscape)');
@@ -196,12 +199,12 @@ out 1200 px wide and the browser shrinks it to the screen, like a desktop site (
 shrunk to it (phone.zoom in localStorage: s = 1.5, m = 1.25 the default, l = 1 = the phone's own size). "Full site" (phone.site = full)
 gives an upright phone the scaled computer layout too. window.phoneSite changes either without a reload. */
 var ZS={s:1.5,m:1.25,l:1};function get(k){try{return localStorage.getItem(k);}catch(e){return null;}}
-window.phoneSite={zoom:function(z){try{localStorage.setItem('phone.zoom',z);}catch(e){}set();window.dispatchEvent(new Event('resize'));},full:function(on){try{localStorage.setItem('phone.site',on?'full':'phone');}catch(e){}set();window.dispatchEvent(new Event('resize'));},
- state:function(){return {zoom:ZS[get('phone.zoom')]?get('phone.zoom'):'m',full:get('phone.site')==='full',phone:Math.min(screen.width,screen.height)<=500};}};
-function set(){var phone=Math.min(screen.width,screen.height)<=500,wide=q==='wide'||(q!=='phone'&&phone&&(land.matches||get('phone.site')==='full'));
- var across=land.matches?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),k=Math.min(1,across/1200).toFixed(3);
- var Z=phone?(ZS[get('phone.zoom')]||1.25):1,up=Math.min(screen.width,screen.height),zk=(1/Z).toFixed(3),ios=/iPhone|iPod/.test(navigator.userAgent);
- var c=wide?'width=1200,initial-scale='+k+',minimum-scale='+k:Z>1?'width='+Math.round(up*Z)+',initial-scale='+zk+(ios?',maximum-scale='+zk:''):'width=device-width,initial-scale=1'+(ios?',maximum-scale=1':'');if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
+window.phoneSite={zoom:function(z){try{localStorage.setItem('phone.zoom',z);}catch(e){}set();window.dispatchEvent(new Event('resize'));},full:function(on){var u=new URL(location.href);if(on)u.searchParams.delete('fit');else u.searchParams.set('fit','phone');location.href=u.toString();},
+ state:function(){return {zoom:ZS[get('phone.zoom')]?get('phone.zoom'):'m',full:q!=='phone',forced:q==='phone',phone:Math.min(screen.width,screen.height)<=500};}};
+function set(){var phone=Math.min(screen.width,screen.height)<=500,wide=q==='wide'||(q!=='phone'&&phone);
+ var across=land.matches?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),LW=land.matches?1200:980,k=Math.min(1,across/LW).toFixed(3);
+ var Z=phone?(ZS[get('phone.zoom')]||1.25):1;document.documentElement.classList.toggle('phzS',!wide&&Z>=1.5);var up=Math.min(screen.width,screen.height),zk=(1/Z).toFixed(3),ios=/iPhone|iPod/.test(navigator.userAgent);
+ var c=wide?'width='+LW+',initial-scale='+k+',minimum-scale='+k:Z>1?'width='+Math.round(up*Z)+',initial-scale='+zk+(ios?',maximum-scale='+zk:''):'width=device-width,initial-scale=1'+(ios?',maximum-scale=1':'');if(v.content!==c)v.content=c;document.documentElement.classList.toggle('fitwide',wide);}
 set();land.addEventListener('change',set);})();</script>
 <title>Library</title>
 <style>
@@ -1541,6 +1544,9 @@ if os.path.exists(cell_json):
     # pathway_structure.json, the same way: public measured coordinates of the proteins that carry
     # the signal on inside the cell (build_pathway_structure.py), nothing about the patient.
     path_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathway_structure.json")
+    ev_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathway_evidence.json")
+    procjs += "\nconst PATHWAY_EV=" + (open(ev_json).read().strip().replace("</", "<\\/")
+                                      if os.path.exists(ev_json) else "null") + ";\n"
     procjs += "\nconst PATHWAY_STRUCT=" + (open(path_json).read().strip().replace("</", "<\\/")
                                            if os.path.exists(path_json) else "null") + ";\n"
     procjs += ("\nconst CELL_DATA=" + open(cell_json).read().strip().replace("</", "<\\/") + ";\n"

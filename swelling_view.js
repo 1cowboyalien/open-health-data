@@ -61,13 +61,14 @@
         const x0 = x.getPixelForValue(pos(ms(B[B.length - 1].date))), y0 = y.getPixelForValue(med('hi')), y1 = y.getPixelForValue(med('lo'));
         if (x0 < a.right) { ctx.fillStyle = 'rgba(150,150,150,0.10)'; ctx.fillRect(x0, y0, a.right - x0, y1 - y0);
           ctx.strokeStyle = 'rgba(150,150,150,0.55)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(a.right, y0); ctx.moveTo(x0, y1); ctx.lineTo(a.right, y1); ctx.stroke(); ctx.setLineDash([]);
-          const t = 'usual range of lesion-free places'; ctx.fillStyle = css('--muted'); ctx.font = '10px system-ui'; if (a.right - x0 > ctx.measureText(t).width + 10) ctx.fillText(t, x0 + 5, y1 - 3);
+          const hush = !!ctx.canvas.closest('.nfOff');   // notes hidden: no explanation lines drawn inside the chart either
+          const t = 'usual range of lesion-free places'; ctx.fillStyle = css('--muted'); ctx.font = '10px system-ui'; if (!hush && a.right - x0 > ctx.measureText(t).width + 10) ctx.fillText(t, x0 + 5, y1 - 3);
           const r1 = PR.ranges && PR.ranges.place && PR.ranges.place[0], t2 = 'projection: a level, not a trend' + (r1 && !ML() && V.each ? ' · one place ±' + r1.hi + ' points' : '');
           ctx.fillStyle = '#e0a020'; ctx.font = 'bold 10px system-ui';
-          if (a.right - x0 > ctx.measureText(t2).width + 10) { ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = css('--card'); ctx.strokeText(t2, x0 + 5, a.top + 34); ctx.restore(); ctx.fillText(t2, x0 + 5, a.top + 34); } } } }   // outlined so the date lines do not cut through it
+          if (!hush && a.right - x0 > ctx.measureText(t2).width + 10) { ctx.save(); ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = css('--card'); ctx.strokeText(t2, x0 + 5, a.top + 34); ctx.restore(); ctx.fillText(t2, x0 + 5, a.top + 34); } } } }   // outlined so the date lines do not cut through it
     ctx.strokeStyle = css('--ink2'); ctx.globalAlpha = .6; ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(a.left, y.getPixelForValue(0)); ctx.lineTo(a.right, y.getPixelForValue(0)); ctx.stroke();
     ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.fillStyle = css('--muted'); ctx.font = '10px system-ui';
-    ctx.fillText('0 = same as ' + fd(SW.control) + ' · grey = what lesion-free places read on each scan' + (ML() ? ' (for the total)' : ''), a.left + 4, a.top + 22);
+    if (!ctx.canvas.closest('.nfOff')) ctx.fillText('0 = same as ' + fd(SW.control) + ' · grey = what lesion-free places read on each scan' + (ML() ? ' (for the total)' : ''), a.left + 4, a.top + 22);
     if (V.tx) (LS.treatments || []).forEach(tr => { let x0 = x.getPixelForValue(pos(ms(tr.start))), x1 = x.getPixelForValue(pos(ms(tr.end)));
       if (x1 - x0 < 6) { const m = (x0 + x1) / 2; x0 = m - 3; x1 = m + 3; }
       const wb = /whole-brain/i.test(tr.treatment);

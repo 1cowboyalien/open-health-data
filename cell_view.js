@@ -333,6 +333,7 @@
                mtor: [210, 140, 255], mlst8: [170, 150, 210], pten: [110, 235, 255],
                grb7: [255, 160, 210], htail: [205, 220, 250],
                shc1: [150, 215, 255], s6k: [255, 165, 140], irs1: [200, 200, 235], raf1: [255, 150, 185],
+               erbb3: [185, 170, 255],
                lip: [255, 120, 185], mem: SFC.mem, dna: SFC.dna, gene: [235, 242, 255]};
   /* Anything of hers a scene wants to say. Keyed by the scene's own key, so a scene named in
      CELL_DATA.pw gets that sentence appended to its caption and a scene not named there simply
@@ -352,41 +353,44 @@
   const PWSCENE = [
     [10, 'Two kinases, and the message is a shape', 'Below the membrane each receptor carries a kinase (purple) and a '
       + 'long floppy tail. When two receptors pair, each kinase switches the other on, and they stick phosphate groups (yellow) along '
-      + 'both tails. Nothing has been made and nothing has moved yet: the cell has simply changed the shape of something it already had.', 'tails'],
+      + 'both tails. Nothing has been made and nothing has moved yet: the cell has simply changed the shape of something it already had.', 'tails', 'seconds'],
     [10, 'A docking site appears, and something sticks to it', 'Each phosphate on the tail is a handle. GRB2 (blue) is already '
       + 'drifting about in the cell doing nothing; its grabbing end fits a phosphate exactly, so it sticks. That is the whole mechanism of this '
-      + 'pathway \u2014 not messengers being sent, but handles appearing and proteins falling onto them.', 'dock'],
+      + 'pathway \u2014 not messengers being sent, but handles appearing and proteins falling onto them.', 'dock', 'seconds'],
     [11, 'A second adaptor, and the gene next door', 'GRB7 (pink) docks on the same kind of handle, and this one is '
       + 'measured against the receptor itself: the pale piece in its grip is ten residues of the HER2 tail around phosphotyrosine 1139, '
       + 'solved while GRB7 was holding it. GRB7\u2019s gene sits right beside the receptor\u2019s on chromosome 17, so the stretch of DNA '
-      + 'that gets copied over and over usually carries both.', 'grb7'],
+      + 'that gets copied over and over usually carries both.', 'grb7', 'seconds'],
     [11, 'RAS is a switch, and SOS1 flips it', 'GRB2 is holding SOS1 (orange), and SOS1 grips RAS (green) and makes it drop the '
       + 'worn-out GDP it holds so a fresh GTP can take its place. RAS with GTP is ON. This grip is measured: one experiment caught SOS1 and RAS '
-      + 'together, and that is the pair you are looking at.', 'ras'],
+      + 'together, and that is the pair you are looking at.', 'ras', 'seconds'],
     [12, 'The relay to the nucleus', 'Switched-on RAS pulls BRAF (pink) to the membrane and wakes it. BRAF switches on MEK1 (amber), MEK1 '
       + 'switches on ERK2 (pale green), and ERK2 travels into the nucleus and turns genes on. BRAF and MEK1 were solved gripping each other, so that '
-      + 'handover is measured. Three steps, because each one is a place the cell can turn the message up or down.', 'relay'],
+      + 'handover is measured. Three steps, because each one is a place the cell can turn the message up or down.', 'relay', 'minutes'],
     [12, 'The other branch: stay alive, keep growing', 'The same tail also calls PI3K (blue) down to the membrane, where it turns a '
       + 'lipid of the membrane itself into a message (pink). AKT (amber) has an end that only sticks to that lipid, so it gathers where the message is, '
-      + 'and drives growth and survival through mTOR (purple). PTEN (cyan) is the brake: it wipes the lipid message off again.', 'akt'],
+      + 'and drives growth and survival through mTOR (purple). PTEN (cyan) is the brake: it wipes the lipid message off again.', 'akt', 'minutes'],
     [11, 'Why more receptors change everything', 'None of this machinery is faulty, and none of it is a target of her antibodies: '
       + 'the drugs work above the membrane. What amplification changes is how often the message starts. With a crowded surface, pairs keep forming '
-      + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop'],
+      + 'with nothing asking them to, both branches run continuously, and the nucleus keeps being told to grow \u2014 and part of what it makes is more receptor.', 'loop', 'without stopping'],
     [12, 'It is a controller, not a pipeline', 'Everything so far pointed one way, which makes this look like a chain of '
       + 'commands. It is not. Switched-on ERK2 reaches back and turns SOS1 down, so the pathway throttles its own input. mTOR does the '
       + 'same to the branch that woke it. PTEN wipes the lipid message off the membrane. The blunt ends are brakes, not arrows: a '
-      + 'healthy cell holds this thing steady with them, and the message dies down on its own once the growth signal stops.', 'brakes'],
+      + 'healthy cell holds this thing steady with them, and the message dies down on its own once the growth signal stops.', 'brakes', 'minutes to hours'],
     [12, 'Where her drugs can and cannot reach', 'The membrane is the dividing line. Antibodies are large proteins that stay outside '
       + 'it: they grip the receptor\u2019s outer part, block pairing, or carry a payload inside, but nothing below the membrane in this '
       + 'picture is touched by them directly. A kinase blocker is a small molecule that gets into the cell and jams the kinase itself '
       + '\u2014 the purple part, just under the membrane \u2014 which is why that kind of drug can act where an antibody cannot, and why '
-      + 'small molecules are the ones usually asked about for disease in the brain.', 'reach'],
+      + 'small molecules are the ones usually asked about for disease in the brain.', 'reach', null],
     [13, 'How many of these are running at once', 'Every scene so far has drawn one of each, because that is the only way to '
       + 'see a shape. A cell is not like that. Receptors sit in the membrane in their hundreds of thousands, and the adaptors, the switch '
       + 'and the kinases inside are there in comparable numbers, so the handful of steps you just watched is not happening once. It runs in '
       + 'parallel, continuously, all over the cell. That is what amplification buys: not a faster pathway, but far more copies of the same '
-      + 'one running at the same moment. The pair in the middle is the one you have been watching.', 'many']];
-  const PWKEY = 'Inside the cell, key. What is measured: the shape and the size of every molecule here. Each is drawn from a '
+      + 'one running at the same moment. The pair in the middle is the one you have been watching.', 'many', null]];
+  const PWKEY = 'Inside the cell, key. Arrow weight: how many papers stand behind that step, from OmniPath '
+    + '(a hair-thin line is a step with one or two papers; a thick one has hundreds). A blunt end is a brake, '
+    + 'not a push. The time beside each title is roughly how long that step takes in a living cell: textbook '
+    + 'ranges, general biology, not measured in anyone. What is measured: the shape and the size of every molecule here. Each is drawn from a '
     + 'public experiment in the Protein Data Bank, one bead every few building blocks, and they are all drawn to one scale, so a molecule twice '
     + 'the width of another really is about twice as wide. Five of them were solved while holding their partner, so those grips are measured as '
     + 'well, not arranged by us: SOS1 holding RAS, BRAF holding MEK1, PI3K with its p85 brake, mTOR with mLST8, and GRB7 holding a piece of the '
@@ -907,7 +911,15 @@
       const kinS = (at, a, sc) => { for (const b of PWKIN) bead([at[0] + b[0] * sc, at[1] + b[1] * sc, at[2] + b[2] * sc], PWC.kin, 1.35, a); };
       /* brake = true draws the biologist's blunt end instead of an arrowhead, because a line that
          turns something DOWN should not look like a line that turns something on. */
-      const arrow = (from, to, col, a, brake) => arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a, b: !!brake});
+      /* ev, when given, is the [from, to] gene pair in pathway_evidence.json: the arrow is then
+         drawn with a weight that follows how many papers stand behind that step, so a claim with
+         two papers does not look like a claim with two hundred. No evidence entry = ordinary weight. */
+      const arrow = (from, to, col, a, brake, ev) => {
+        const e = ev ? PWEV(ev[0], ev[1]) : null;
+        const n = e && e.in_omnipath ? e.papers : null;
+        const w = n === null ? 1.4 : Math.max(0.8, Math.min(3.4, 0.8 + Math.log10(1 + n) * 1.15));
+        arrows.push({f: pwProj(from), t: pwProj(to), c: col, a: a, b: !!brake, w: w, n: n});
+      };
       /* the membrane across the top, and the nucleus below */
       /* two sheets of heads, drawn wide enough to read as a membrane and no wider */
       for (let i = -19; i <= 19; i++) for (const d of [0, -14]) {
@@ -952,7 +964,7 @@
         if (K === 'dock') tag('SHC1, called first', shAt, PWC.shc1);
         tag('GRB2, stuck on a phosphate', grb2At, PWC.grb2);
         if (a > 0.4) arrow(tA[sites[1]], [shAt[0] + 30, shAt[1] + 20, 0], PWC.shc1, (a - 0.4) * 2.2);
-        if (a > 0.5) arrow(shAt, [grb2At[0] + 30, grb2At[1] + 26, 0], PWC.grb2, (a - 0.5) * 2);
+        if (a > 0.5) arrow(shAt, [grb2At[0] + 30, grb2At[1] + 26, 0], PWC.grb2, (a - 0.5) * 2, false, ['SHC1','GRB2']);
       }
       if (K === 'brakes') {
         /* The same cast as the loop scene, with the returns drawn. Which molecule brakes which is
@@ -981,12 +993,12 @@
         tag('S6K', [sk[0], sk[1] - 44, 0], PWC.s6k);
         tag('IRS1, the docking protein', ir, PWC.irs1);
         if (a > 0.2) {
-          arrow(mt, [sk[0] - 36, sk[1] + 10, 0], PWC.s6k, a);                 // mTOR switches S6K on
-          arrow(sk, [ir[0] + 54, ir[1] - 10, 0], PWC.s6k, a, true);           // S6K shuts IRS1 down
-          arrow(mt, [ir[0] + 60, ir[1] + 18, 0], PWC.mtor, a, true);          // and so does mTOR
-          arrow(sk, [mt[0] + 40, mt[1] - 20, 0], PWC.s6k, a, true);           // S6K turns mTOR itself down
-          arrow(ek, [so[0] + 40, so[1] - 24, 0], PWC.erk2, a, true);          // ERK2 turns SOS1 down
-          arrow([ak[0], ak[1] - 30, 0], [bm[0] - 20, bm[1] + 34, 0], PWC.akt1, a, true);  // AKT brakes the other branch
+          arrow(mt, [sk[0] - 36, sk[1] + 10, 0], PWC.s6k, a, false, ['MTOR','RPS6KB1']);                 // mTOR switches S6K on
+          arrow(sk, [ir[0] + 54, ir[1] - 10, 0], PWC.s6k, a, true, ['RPS6KB1','IRS1']);           // S6K shuts IRS1 down
+          arrow(mt, [ir[0] + 60, ir[1] + 18, 0], PWC.mtor, a, true, ['MTOR','IRS1']);          // and so does mTOR
+          arrow(sk, [mt[0] + 40, mt[1] - 20, 0], PWC.s6k, a, true, ['RPS6KB1','MTOR']);           // S6K turns mTOR itself down
+          arrow(ek, [so[0] + 40, so[1] - 24, 0], PWC.erk2, a, true, ['MAPK1','SOS1']);          // ERK2 turns SOS1 down
+          arrow([ak[0], ak[1] - 30, 0], [bm[0] - 20, bm[1] + 34, 0], PWC.akt1, a, true, ['AKT1','BRAF']);  // AKT brakes the other branch
           arrow(pt, [40, PWMEM - 34, 0], PWC.pten, a, true);                  // PTEN wipes the lipid message
           tag('AKT brakes the other branch too', [90, 60, 0], PWC.akt1);
           tag('the brakes: blunt ends, not arrows', [-40, -210, 0], PWC.pten);
@@ -1047,7 +1059,7 @@
         mol('sosras', at, PWC.ras, 0.25 + 0.7 * a);
         if (K === 'ras') { tag('SOS1, brought in by GRB2', [at[0] - 30, at[1] + 30, 0], PWC.sos1);
           tag('RAS, in its grip \u2014 measured together', [at[0] + 36, at[1] - 16, 0], PWC.ras); }
-        if (a > 0.3) arrow(grb2At, [at[0] - 20, at[1] + 34, 0], PWC.sos1, (a - 0.3) * 1.4);
+        if (a > 0.3) arrow(grb2At, [at[0] - 20, at[1] + 34, 0], PWC.sos1, (a - 0.3) * 1.4, false, ['GRB2','SOS1']);
       }
       const rasAt = [14, 74, 0];
       if (K === 'ras' || K === 'relay' || K === 'loop') {
@@ -1069,21 +1081,29 @@
         if (K === 'relay' && a > 0.4) tag('a RAF reaching RAS \u2014 measured together', [rr[0] + 20, rr[1] - 30, 0], PWC.raf1);
         if (K === 'relay') { tag('BRAF', [bm[0] - 34, bm[1] + 26, 0], PWC.braf);
           tag('MEK1, in BRAF\u2019s grip \u2014 measured together', [bm[0] + 34, bm[1] - 20, 0], PWC.mek1); }
-        arrow(rasAt, [bm[0] - 26, bm[1] + 30, 0], PWC.braf, a);
+        arrow(rasAt, [bm[0] - 26, bm[1] + 30, 0], PWC.braf, a, false, ['HRAS','BRAF']);
         const drop = K === 'relay' ? ease((within - 0.72) / 0.22) : 0;
         mol('erk2', [ek[0], ek[1] - drop * 70, ek[2]], PWC.erk2, 0.25 + 0.65 * b);
         tag(drop > 0.5 ? 'ERK2, going into the nucleus' : 'ERK2', [ek[0], ek[1] - drop * 70, 0], PWC.erk2);
-        if (b > 0.2) arrow(bm, ek, PWC.erk2, b);
+        if (b > 0.2) arrow(bm, ek, PWC.erk2, b, false, ['MAP2K1','MAPK1']);
         if (drop > 0.3) arrow([ek[0], ek[1] - 70, 0], [ek[0] - 40, PWNUC - 30, 0], PWC.gene, drop);
       }
       if (K === 'akt' || K === 'loop') {
         const a = K === 'akt' ? ease((within - 0.1) / 0.28) : 1;
         const pk = [-258, 118, 0], lipN = 10;
+        /* HER3 is here because the evidence put it here. The direct step from the receptor to PI3K
+           is the thinnest arrow in this picture; HER3 to PI3K's brake is not. HER3's own kinase is
+           the dead one of the family, so it does not relay - it carries the docking sites. */
+        const h3 = [-96, PWMEM - 96, -18];
+        mol('erbb3', h3, PWC.erbb3, 0.25 + 0.6 * a);
+        /* below the molecule, not above it: tag() drops anything within 70 px of the top edge */
+        if (K === 'akt') tag('HER3, the partner that carries this branch', [h3[0] - 20, h3[1] - 86, 0], PWC.erbb3);
         mol('pi3k', pk, PWC.pi3k, 0.25 + 0.6 * a);
         mol('p85', pk, PWC.p85, 0.2 + 0.5 * a);
         if (K === 'akt') { tag('PI3K', [pk[0], pk[1] - 40, 0], PWC.pi3k);
           tag('p85, its brake \u2014 measured together', [pk[0] - 10, pk[1] + 40, 0], PWC.p85); }
-        arrow(tA[sites[3]], [pk[0] + 40, pk[1] - 20, 0], PWC.pi3k, a);
+        arrow(h3, [pk[0] + 46, pk[1] - 26, 0], PWC.erbb3, a, false, ['ERBB3', 'PIK3R1']);
+        arrow(tA[sites[3]], [pk[0] + 40, pk[1] - 20, 0], PWC.pi3k, a, false, ['ERBB2', 'PIK3CA']);
         const spread = K === 'akt' ? ease((within - 0.35) / 0.3) : 1;
         for (let i = 0; i < lipN; i++) if (i / lipN < spread)
           bead([-110 + i * 26, PWMEM - 24, 0], PWC.lip, 3.2, 0.9);
@@ -1124,7 +1144,8 @@
         const dx = a.t[0] - a.f[0], dy = a.t[1] - a.f[1], len = Math.hypot(dx, dy) || 1;
         const ux = dx / len, uy = dy / len, x1 = a.f[0] + ux * 16, y1 = a.f[1] + uy * 16;
         const x2 = a.f[0] + ux * (len - 16) * Math.min(1, a.a * 1.3), y2 = a.f[1] + uy * (len - 16) * Math.min(1, a.a * 1.3);
-        ctx.strokeStyle = 'rgba(' + a.c + ',' + (0.5 * a.a).toFixed(2) + ')'; ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(' + a.c + ',' + ((a.n === null ? 0.5 : 0.34 + Math.min(0.46, Math.log10(1 + a.n) * 0.2)) * a.a).toFixed(2) + ')';
+        ctx.lineWidth = a.w || 1.4;
         ctx.setLineDash(a.b ? [2, 3] : [5, 4]); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
         if (a.b) {                                   // a brake: a bar across the end, no head
           ctx.strokeStyle = 'rgba(' + a.c + ',' + (0.85 * a.a).toFixed(2) + ')'; ctx.lineWidth = 2.4;
@@ -1143,6 +1164,13 @@
       ctx.fillStyle = 'rgba(2,4,8,0.74)'; ctx.fillRect(0, 0, W, 64);
       ctx.font = '13px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(235,242,255,0.98)';
       ctx.fillText('Inside the cell \u00b7 ' + S[1], 13, 21, W - 26);
+      if (S[4]) {                                   // how long this step takes in a real cell
+        const tw = ctx.measureText('Inside the cell \u00b7 ' + S[1]).width;
+        ctx.save(); ctx.font = '11px -apple-system,system-ui,sans-serif';
+        ctx.fillStyle = 'rgba(150,170,205,0.95)';
+        ctx.fillText('\u00b7 ' + S[4], Math.min(13 + tw + 10, W - 150), 21);
+        ctx.restore();
+      }
       ctx.font = '11px -apple-system,system-ui,sans-serif'; ctx.fillStyle = 'rgba(190,205,230,0.92)';
 wrapText(S[2] + ((PWX[S[3]] && PWX[S[3]].line) ? ' ' + PWX[S[3]].line : ''), 13, 38, W - 26, 15, 2);
       if (PWX[S[3]] && PWX[S[3]].big) {
@@ -1158,7 +1186,7 @@ wrapText(S[2] + ((PWX[S[3]] && PWX[S[3]].line) ? ' ' + PWX[S[3]].line : ''), 13,
       ctx.fillText('drag to turn · + − to zoom · click a dash to jump to a scene', W - 14, fy - 38);
       const keys = [['receptor kinase', PWC.kin], ['phosphate', PWC.p], ['SHC1', PWC.shc1], ['GRB2', PWC.grb2],
                     ['GRB7', PWC.grb7], ['SOS1', PWC.sos1], ['RAS', PWC.ras], ['RAF1', PWC.raf1], ['BRAF', PWC.braf],
-                    ['MEK1', PWC.mek1], ['ERK2', PWC.erk2], ['PI3K', PWC.pi3k], ['AKT', PWC.akt1],
+                    ['MEK1', PWC.mek1], ['ERK2', PWC.erk2], ['HER3', PWC.erbb3], ['PI3K', PWC.pi3k], ['AKT', PWC.akt1],
                     ['mTOR', PWC.mtor], ['S6K', PWC.s6k], ['IRS1', PWC.irs1], ['PTEN', PWC.pten]];
       /* Thirteen molecules do not fit on one line beside the hint text, and losing PTEN or mTOR
          off the end makes the picture harder to read, so the remainder goes on a second line and

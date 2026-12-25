@@ -24,6 +24,8 @@ What is measured here, and what is not:
       4QTA  ERK2, the kinase at the end of the cascade that goes into the nucleus
       3O96  AKT1, the kinase at the end of the other branch
       1D5R  PTEN, the brake on that branch
+      3LMG  HER3's kinase domain. HER3 is the partner that carries the PI3K branch: the
+            evidence for HER2 reaching PI3K directly is thin, and HER3 to p85 is not.
       4XWX  SHC1's docking domain, the adaptor the receptor usually calls before GRB2
       3WF7  S6K's kinase domain, the hub of the feedback that turns this branch down
       5U1M  IRS1's docking domain, what that feedback actually switches off
@@ -88,6 +90,8 @@ CHAINS = [
      "part of the same complex, in the measured position", "mtor"),
     ("pten",  "1D5R", "A", "PTEN",
      "the brake: undoes the lipid message PI3K made", None),
+    ("erbb3", "3LMG", "A", "HER3's kinase part",
+     "the partner that actually carries the PI3K branch; its own kinase is the dead one of the family", None),
     ("shc1",  "4XWX", "A", "SHC1",
      "the adaptor the receptor usually calls first; GRB2 then binds SHC1", None),
     ("rasraf", "6VJJ", "A", "RAS (held by RAF1)",

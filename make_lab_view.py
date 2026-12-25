@@ -1644,6 +1644,12 @@ dr_json = os.path.join(os.path.dirname(out), "deepread", "deepread.json")
 if os.path.exists(dr_json):
     mediajs += ("\nconst DEEPREAD_DATA=" + open(dr_json).read().strip().replace("</", "<\\/") + ";\n"
                 + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "deepread_view.js")).read())
+# Signalling web (its own Library section; pathways_view.js): only if local/pathways/pathways.json exists (made outside this
+# repo: section name, title, notes and the list of views). The page itself is served read-only by serve_viewer.py at /pathway-web/.
+pw_json = os.path.join(os.path.dirname(out), "pathways", "pathways.json")
+if os.path.exists(pw_json):
+    mediajs += ("\nconst PATHWAYS_DATA=" + open(pw_json).read().strip().replace("</", "<\\/") + ";\n"
+                + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pathways_view.js")).read())
 # Ask (chat about the records, drawn by ask_view.js): only if local/ask.json exists, e.g.
 # {"chatServer": "http://127.0.0.1:8820"}. The chat server is separate and not part of this repo;
 # the page shows the Ask features only when that server answers.
@@ -1681,5 +1687,6 @@ print(f"wrote {out}: {len(tests)} numeric tests from {len(sources)} sources: {so
       + ("; media: local/media/media.json" if os.path.exists(media_json) else "")
       + ("; tissue cut plan: local/l02cut/l02cut.json" if os.path.exists(l02_json) else "")
       + ("; deep read: local/deepread/deepread.json" if os.path.exists(dr_json) else "")
+      + ("; signalling web: local/pathways/pathways.json" if os.path.exists(pw_json) else "")
       + ("; ask: local/ask.json" if askjs else "")
       + ("; phone start screen: local/phone/model.json" if phonejs else ""))

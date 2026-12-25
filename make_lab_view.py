@@ -940,7 +940,7 @@ function skinData(id){
  if(typeof PROC_DATA!=='undefined'&&id.startsWith('proc:'))return{kind:'ticks',ts:(PROC_DATA.events||[]).map(e=>skT(e.date)).filter(Boolean),
   spans:(PROC_DATA.stays||[]).map(x=>[skT(x.from),skT(x.to)]).filter(x=>x[0]&&x[1])};
  /* minimized bars of the other dated panels: costs as the running total, photos and the other scan kinds as date marks */
- if(typeof COST_DATA!=='undefined'&&id.startsWith('cost:')){const iD=COST_DATA.cols.indexOf('date'),iA=COST_DATA.cols.indexOf('allowed'),by={};COST_DATA.lines.forEach(l=>{if(l[iD])by[l[iD]]=(by[l[iD]]||0)+(+l[iA]||0)});
+ if(typeof COST_DATA!=='undefined'&&id.startsWith('cost:')){const iD=COST_DATA.cols.indexOf('date'),iA=COST_DATA.cols.indexOf(COST_DATA.best?'best':'allowed'),by={};COST_DATA.lines.forEach(l=>{if(l[iD])by[l[iD]]=(by[l[iD]]||0)+(+l[iA]||0)});
   let run=0;return{kind:'num',edges:true,pts:Object.keys(by).sort().map(d=>({t:skT(d),v:run+=by[d]})).filter(p=>p.t),lo:null,hi:null}}
  if(typeof PHOTO_DATA!=='undefined'&&id.startsWith('photo:'))return{kind:'ticks',ts:(PHOTO_DATA.items||[]).map(i=>typeof i.t==='number'?i.t:i.t?skT(String(i.t).slice(0,10)):0).filter(Boolean)};
  {const sd=(o,k)=>((o&&o[k])||[]).map(s=>skT(s.date)).filter(Boolean);

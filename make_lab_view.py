@@ -868,8 +868,10 @@ function liftTools(h,body,id){let raf=0;
   const hr=h.getBoundingClientRect(),lift=row.getBoundingClientRect().top-hr.top+(row.offsetHeight-h.offsetHeight)/2;
   row.style.marginLeft='auto';row.style.marginRight=(hr.right-ctl.getBoundingClientRect().left+10)+'px';
   body.style.marginTop=(-Math.max(0,Math.round(lift)))+'px'};
- const later=()=>{if(!raf)raf=requestAnimationFrame(fit)};
- new ResizeObserver(later).observe(h);new MutationObserver(later).observe(body,{childList:true,subtree:true});fit()}
+ const later=()=>{if(!raf)raf=setTimeout(fit,16)};   // a timer, not requestAnimationFrame, so a hidden tab refits too
+ // watch the button group as well: a button added to it later (e.g. notefold's "Hide notes") narrows the room
+ const ro=new ResizeObserver(later);ro.observe(h);const c0=h.querySelector('.ctl');if(c0)ro.observe(c0);
+ new MutationObserver(later).observe(body,{childList:true,subtree:true});fit()}
 /* Table fold: a panel with a chart and then a table (with its notes) under it gets a "Table" button among its panel buttons
    that hides the table and everything after it, so the chart has the room. Remembered per panel ('tblfold'). */
 let tblFold=store.get('tblfold',{})||{};

@@ -232,17 +232,19 @@
       body.insertBefore(n, box); }
     if (Array.isArray(S.chapter) && !S.chapter.length) { const n = document.createElement('div'); n.className = 'sub'; n.style.padding = '10px';
       n.textContent = 'No chapter is ticked. Tick chapters in the Library, or choose "All chapters" above.'; box.append(n); }
-    if (!S.chapter && !S.win && !S.stories && !showHidden && INTRO.length) {
+    /* the collage chapter is not on the timeline: shown with every chapter, or when its own chapter is picked */
+    const intro = !S.win && !S.stories && !showHidden ? INTRO.filter(i => !S.chapter || inCh(i.chapter)) : [];
+    if (intro.length) {
       const sec = document.createElement('section'); sec.className = 'photoSec';
       sec.innerHTML = '<h3>Before &amp; after</h3>';
-      INTRO.forEach((it, k) => { const row = document.createElement('div'); row.className = 'photoIntro'; row.append(card(it, INTRO, k, true));
+      intro.forEach((it, k) => { const row = document.createElement('div'); row.className = 'photoIntro'; row.append(card(it, intro, k, true));
         const tx = document.createElement('div'); tx.className = 'sub';
         tx.innerHTML = (it.panels || []).map(p => '<div><b>' + esc(p.pos[0].toUpperCase() + p.pos.slice(1)) + ':</b> ' + esc(p.taken ? String(p.taken).replace('/', ' to ') : 'date unknown') +
           (p.people && p.people.length ? ' · ' + esc(p.people.join(', ')) : '') + (p.note ? '<br><span style="opacity:.8">' + esc(p.note) + '</span>' : '') + '</div>').join('');
         row.append(tx); sec.append(row); });
       box.append(sec);
     }
-    if (!its.length) { const e = document.createElement('div'); e.className = 'sub'; e.style.padding = '12px';
+    if (!its.length && !intro.length) { const e = document.createElement('div'); e.className = 'sub'; e.style.padding = '12px';
       e.textContent = S.stories ? 'No stories yet. When ' + TELLER + ' tells the story of a photo, it will show here.' : 'No photos match.'; box.append(e); }
     const byCh = new Map(); its.forEach(i => { (byCh.get(i.chapter) || byCh.set(i.chapter, []).get(i.chapter)).push(i); });
     [...byCh.entries()].sort((a, b) => (CHI[a[0]] ?? 99) - (CHI[b[0]] ?? 99)).forEach(([ch, list]) => {

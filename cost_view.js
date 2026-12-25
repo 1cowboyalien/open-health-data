@@ -242,7 +242,7 @@
       const m = new Map(); DONE.forEach(x => { const k = keyOf(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
       const rows = [...m.entries()].map(([k, xs]) => ({k, xs, v: sumBy(xs), p: sumBy(xs.filter(x => sureOf(x) === 'posted'))})).sort((a, b) => b.v - a.v);
       const mx = Math.max(1, ...rows.map(r => r.v));
-      return '<div class="cst-h">' + esc(title) + '</div><div class="cst-wrap"><table class="cst-t"><tr><th>' + esc(title === 'By hospital' ? 'Hospital' : 'Kind of care') + '</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : 'Sticker') + '</th><th style="min-width:110px">Posted rate (solid) vs estimated</th></tr>' +
+      return '<div class="cst-h">' + esc(title) + '</div><div class="cst-wrap"><table class="cst-t"><tr><th>' + esc(title === 'By hospital' ? 'Hospital' : 'Kind of care') + '</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th><th style="min-width:110px">Posted rate (solid) vs estimated</th></tr>' +
         rows.map(r => '<tr><td>' + esc(labelOf(r.k)) + '</td><td class="n">' + r.xs.length + '</td><td class="n">' + (r.v ? usd(r.v) : 'not priced') + '</td><td><div class="cst-meter" title="' + (r.v ? Math.round(100 * r.p / r.v) + '% from posted Blue rates' : '') + '">' +
           '<i style="width:' + (100 * r.v / mx) + '%;background:#85b7eb"></i><i style="width:' + (100 * r.p / mx) + '%;background:#2a78d6"></i></div></td></tr>').join('') + '</table></div>'; };
     const sec = document.createElement('div');
@@ -254,7 +254,7 @@
       const k = x.fac + '|' + x.code + '|' + f; if (!fl.has(k)) fl.set(k, {x, f, n: 0, v: 0}); const o = fl.get(k); o.n++; o.v += val(x); }));
     const F = [...fl.values()].sort((a, b) => b.v - a.v);
     const fd_ = document.createElement('div');
-    fd_.innerHTML = '<div class="cst-h">⚑ Flags: problems and big differences in the posted prices (' + F.length + ')</div><div class="cst-wrap" style="max-height:260px"><table class="cst-t"><tr><th>Hospital</th><th>Item</th><th>Flag</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : 'Sticker') + '</th></tr>' +
+    fd_.innerHTML = '<div class="cst-h">⚑ Flags: problems and big differences in the posted prices (' + F.length + ')</div><div class="cst-wrap" style="max-height:260px"><table class="cst-t"><tr><th>Hospital</th><th>Item</th><th>Flag</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th></tr>' +
       F.map(o => '<tr><td>' + esc(FACN[o.x.fac] || o.x.fac) + '</td><td>' + esc(o.x.code) + ' <span class="cst-sub">' + esc(o.x.item) + '</span></td><td class="cst-flag">' + esc(o.f) + '</td><td class="n">' + o.n + '</td><td class="n">' + usd(o.v) + '</td></tr>').join('') + '</table></div>' +
       '<div class="cst-card"><b>' + esc(D.medicare.label) + '.</b> ' + esc(D.medicare.text) + '</div>' +
       '<div class="cst-note">' + D.caveats.map(esc).join('<br>') + '<br>How sure each price is: ' + Object.entries(D.basis).map(([k, t]) => tag(k) + ' ' + esc(t)).join(' · ') +

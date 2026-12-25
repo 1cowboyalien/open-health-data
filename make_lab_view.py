@@ -500,7 +500,7 @@ let closedP=store.get('closed',{})||{};
 const CLOSE_NAMES={kf:'Keyframes',tx:'Treatments',det:'Detail panel'};
 function closedSync(){$('kfCard').classList.toggle('pclosed',!!closedP.kf);$('txCard').classList.toggle('pclosed',!!closedP.tx);
  $('single').classList.toggle('pclosed',!!closedP.det);$('mrd').classList.toggle('pclosed',!!closedP.det);
- const bar=CLOSEDBAR;bar.innerHTML='';Object.keys(closedP).forEach(k=>{const b=document.createElement('button');b.textContent='+ '+CLOSE_NAMES[k];b.title='Bring the '+CLOSE_NAMES[k]+' panel back';
+ const bar=CLOSEDBAR;bar.innerHTML='';Object.keys(closedP).forEach(k=>{const b=document.createElement('button');b.textContent='+ '+CLOSE_NAMES[k];b.title='Bring the '+CLOSE_NAMES[k].replace(/ panel$/,'')+' panel back';
   b.onclick=()=>setClosed(k,false);bar.appendChild(b)})}
 async function closeAll(){if(!await uiAsk('Close every panel? The Compare panels and dose charts are unticked (tick them in the Library to bring them back); Keyframes, Treatments and the detail panel get a + button at the top right.',undefined,'Close all'))return;
  if(sel.length)setLabSel(sel.slice(),false);txDose=[];store.set('txdose',txDose);closedP={kf:1,tx:1,det:1};store.set('closed',closedP);closedSync();render()}
@@ -825,7 +825,14 @@ function renderWin(){axisMarksCheck();if(!$('ptpop').classList.contains('hide'))
  const ok=mode==='single'?(charts.get('single')||{}).$t===cur:sel.every(id=>MRD.isId(id)||(charts.get(id)||{}).$t===id);
  if(!ok)return render();
  keepScroll(()=>{[...charts.keys()].filter(k=>!labKeys.includes(k)).forEach(k=>{charts.get(k).destroy();charts.delete(k)});
-  renderBand();if(mode==='single')renderSingle(true);else sel.forEach((id,i)=>MRD.isId(id)?MRD.refresh(id):refreshChart(charts.get(id),BYID[id],{compact:true,dateLabel:false,showX:true}))})}
+  renderBand();if(mode==='single')renderSingle(true);else{sel.forEach((id,i)=>MRD.isId(id)?MRD.refresh(id):refreshChart(charts.get(id),BYID[id],{compact:true,dateLabel:false,showX:true}));cmpEmptyNotes()}})}
+/* a lab chart with no result in the time window says so and offers to move the window to its results */
+function cmpEmptyNotes(){document.querySelectorAll('#cmpList .cmp').forEach(w=>{const t=BYID[w.dataset.id],cv=w.querySelector('canvas:not(.skin)'),cb=cv&&cv.parentElement;if(!t||!cb)return;
+ let n=cb.querySelector('.cmpnone');if(t.pts.some(inWin)){if(n)n.remove();return}
+ if(!n){n=document.createElement('div');n.className='cmpnone';n.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;font-size:12px;color:var(--ink2);background:var(--card);padding:6px 10px;border:1px solid var(--line);border-radius:8px;max-width:90%';cb.appendChild(n)}
+ const p=t.pts,T=x=>x.ts!=null?x.ts:ms(x.date),a=Math.min(...p.map(T)),b=Math.max(...p.map(T));n.innerHTML='';
+ const s=document.createElement('span');s.textContent='No results in this time window. '+p.length+' result'+(p.length>1?'s':'')+(p.length>1&&p[0].date!==p[p.length-1].date?' from '+p[0].date+' to '+p[p.length-1].date:' on '+p[0].date)+'. ';
+ const g=document.createElement('button');g.type='button';g.textContent=p.length>1?'Show them':'Show it';g.title='Move the time window to these results';g.onclick=()=>{const pad=Math.max((b-a)*.15,45*DAY);setWin(a-pad,b+pad)};n.append(s,g)})}
 function renderSingle(reuse){const t=BYID[cur],p=t.pts,last=p[p.length-1],lo=last.lo,hi=last.hi,vals=p.map(x=>x.v),pv=p.filter(inWin);
  $('title').textContent=labLabel(t)+(t.unit?' ('+t.unit+')':'');
  $('desc').textContent=pv.length+' of '+p.length+' results in window · '+t.panel+' · all results '+p[0].date+' to '+last.date+' · '+t.sources.join(', ')+(t.loinc?' · LOINC '+t.loinc:'')+(labLabel(t).includes(t.name)?'':' · named "'+t.name+'" by the lab');
@@ -930,6 +937,17 @@ function skinData(id){
  if(typeof PROC_DATA!=='undefined'&&id==='proc:list')return{kind:'proc',list:true};
  if(typeof PROC_DATA!=='undefined'&&id.startsWith('proc:'))return{kind:'ticks',ts:(PROC_DATA.events||[]).map(e=>skT(e.date)).filter(Boolean),
   spans:(PROC_DATA.stays||[]).map(x=>[skT(x.from),skT(x.to)]).filter(x=>x[0]&&x[1])};
+ /* minimized bars of the other dated panels: costs as the running total, photos and the other scan kinds as date marks */
+ if(typeof COST_DATA!=='undefined'&&id.startsWith('cost:')){const iD=COST_DATA.cols.indexOf('date'),iA=COST_DATA.cols.indexOf('allowed'),by={};COST_DATA.lines.forEach(l=>{if(l[iD])by[l[iD]]=(by[l[iD]]||0)+(+l[iA]||0)});
+  let run=0;return{kind:'num',edges:true,pts:Object.keys(by).sort().map(d=>({t:skT(d),v:run+=by[d]})).filter(p=>p.t),lo:null,hi:null}}
+ if(typeof PHOTO_DATA!=='undefined'&&id.startsWith('photo:'))return{kind:'ticks',ts:(PHOTO_DATA.items||[]).map(i=>typeof i.t==='number'?i.t:i.t?skT(String(i.t).slice(0,10)):0).filter(Boolean)};
+ {const sd=(o,k)=>((o&&o[k])||[]).map(s=>skT(s.date)).filter(Boolean);
+  if(typeof PET_DATA!=='undefined'&&(id.startsWith('pet:')||id.startsWith('ptv:')))return{kind:'ticks',ts:sd(PET_DATA,'scans')};
+  if(typeof CT_DATA!=='undefined'&&(id.startsWith('ct:')||id.startsWith('ctv:')))return{kind:'ticks',ts:sd(CT_DATA,'scans')};
+  if(typeof NM_DATA!=='undefined'&&id==='nm:dates')return{kind:'ticks',ts:sd(NM_DATA,'scans')};
+  if(typeof NM_DATA!=='undefined'&&(id==='nm:bone'||id==='nmp:bone'))return{kind:'ticks',ts:sd(NM_DATA,'bone')};
+  if(typeof NM_DATA!=='undefined'&&(id==='nm:muga'||id==='nmp:muga'||id==='nm:ef'))return{kind:'ticks',ts:sd(NM_DATA,'muga')};
+  if(typeof SPINE_DATA!=='undefined'&&id.startsWith('spine:'))return{kind:'ticks',ts:sd(SPINE_DATA,'visits')}}
  if(typeof PATH_DATA!=='undefined'&&id.startsWith('path:'))return{kind:'ticks',ts:(PATH_DATA.cases||[]).map(c=>skT(c.date)).filter(Boolean)};
  return null}
 function skinAttach(h,id){const st=skinOf(id);if(st==='off')return;const cv=document.createElement('canvas');cv.className='skin';h.prepend(cv);if(id==='img:brain:viewer'||(id==='proc:timeline'&&st==='tall'))h.classList.add('film');
@@ -1243,7 +1261,7 @@ function cmpPanel(id,i,box){{const isM=MRD.isId(id),t=isM?null:BYID[id];if(!isM&
   const cb=document.createElement('div');cb.style.cssText='position:relative;height:'+hOf(id,160)+'px';
   const cv=document.createElement('canvas');cv.setAttribute('role','img');cv.setAttribute('aria-label','Trend of '+t.name);cb.appendChild(cv);
   w.append(h,cb);box.appendChild(w);
-  charts.set(id,makeChart(cv,t,{compact:true,dateLabel:false,showX:true}))}}
+  charts.set(id,makeChart(cv,t,{compact:true,dateLabel:false,showX:true}));cmpEmptyNotes()}}
 
 const wa=$('wa'),wb=$('wb');[wa,wb].forEach(e=>{e.min=0;e.max=NDAYS;e.step=1});
 const wp=$('wp');wp.min=0;wp.step=1;

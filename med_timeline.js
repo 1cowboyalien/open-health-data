@@ -546,7 +546,8 @@ async function savePanel(){const name=await uiAsk('Name for this Panel preset:',
    Keyframes added after the macro was saved are not in mon and keep their current visibility. */
 const kfNow=()=>Object.fromEntries((E.moments||[]).map(m=>[m.id,momentOn(m)]));
 function kfDiffers(mon){return !!mon&&(E.moments||[]).some(m=>m.id in mon&&momentOn(m)!==!!mon[m.id])}
-function applyKf(mon){if(!mon)return;let ch=false;(E.moments||[]).forEach(m=>{if(m.id in mon&&momentOn(m)!==!!mon[m.id]){m.on=!!mon[m.id];ch=true}});
+/* a macro shows the keyframes it was saved with; one added since (not named in it) is hidden, so "★ N keyframes shown" is what you get */
+function applyKf(mon){if(!mon)return;let ch=false;(E.moments||[]).forEach(m=>{if(m.procGen)return;const on=!!mon[m.id];if(momentOn(m)!==on){m.on=on;ch=true}});
  if(ch&&canEdit())saveEdits()}   // keyframe visibility is shared: saved only while Editing (View only changes this screen)
 function useMacro(M){const r=M.tl&&(E.ranges||[]).find(x=>x.id===M.tl),l=M.panel&&(E.panels||[]).find(x=>x.id===M.panel);
  setActive(r?r.id:activeR.t,l?l.id:activeR.p,M.id);const rl=l?applyView(l.v):false;applyKf(M.mon);if(r){W={a:r.a,b:r.b};store.set('window',W);syncWin()}

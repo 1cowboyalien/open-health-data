@@ -71,6 +71,7 @@
 
   function draw(id, body) {
     BODY = body; body.innerHTML = ''; clearTimeout(timer); timer = null;
+    const hu = body.closest('.cmp'), hs = hu && hu.querySelector('.cmph .u'); if (hs) hs.textContent = MRD.unit(id);   // the title bar names the scan on screen
     const redraw = () => draw(id, body), s = scan();
     if (!s.wins.includes(st.win)) st.win = 'a';
     const bar = document.createElement('div'); bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:4px';

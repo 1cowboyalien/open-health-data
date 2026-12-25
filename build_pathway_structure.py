@@ -15,12 +15,18 @@ What is measured here, and what is not:
       4OVU  PI3K p110-alpha (chain A) with its p85 brake (chain B)
       4JSV  mTOR (chain A) with mLST8 (chain C)
 
+      6VJJ  RAS (chain A) held by RAF1's RAS-binding domain (chain B) - the step from the
+            switch to the relay, measured with both partners
+
   measured on their own (one chain each):
       1GRI  GRB2, the adaptor that docks on the switched-on receptor
       5P21  HRAS carrying GTP, the switch in its ON position
       4QTA  ERK2, the kinase at the end of the cascade that goes into the nucleus
       3O96  AKT1, the kinase at the end of the other branch
       1D5R  PTEN, the brake on that branch
+      4XWX  SHC1's docking domain, the adaptor the receptor usually calls before GRB2
+      3WF7  S6K's kinase domain, the hub of the feedback that turns this branch down
+      5U1M  IRS1's docking domain, what that feedback actually switches off
 
       2L4K  GRB7 (chain A) holding a ten-residue piece of the HER2 tail (chain B) around
             phosphotyrosine 1139 - the one contact here that is the receptor's own tail.
@@ -82,6 +88,16 @@ CHAINS = [
      "part of the same complex, in the measured position", "mtor"),
     ("pten",  "1D5R", "A", "PTEN",
      "the brake: undoes the lipid message PI3K made", None),
+    ("shc1",  "4XWX", "A", "SHC1",
+     "the adaptor the receptor usually calls first; GRB2 then binds SHC1", None),
+    ("rasraf", "6VJJ", "A", "RAS (held by RAF1)",
+     "RAS in the grip of RAF1's RAS-grabbing end", "rasraf"),
+    ("raf1",  "6VJJ", "B", "RAF1's RAS-grabbing end",
+     "how a RAF reaches RAS: the one contact of that step solved with both partners", "rasraf"),
+    ("s6k",   "3WF7", "A", "S6K",
+     "switched on by mTOR, and the hub that turns the branch back down", None),
+    ("irs1",  "5U1M", "A", "IRS1 (its docking end)",
+     "the docking protein S6K and mTOR shut down; the real target of that brake", None),
     ("grb7",  "2L4K", "A", "GRB7",
      "a second adaptor that docks on the same receptor tail; its gene sits beside the receptor's",
      "grb7tail"),
@@ -98,6 +114,8 @@ TOGETHER = {
     "brafmek": "4MNE holds BRAF and MEK1 in one crystal, so this handover is measured.",
     "pi3k": "4OVU holds p110\u03b1 and the p85 fragment together, so the brake's position is measured.",
     "mtor": "4JSV holds mTOR and mLST8 together, so their fit is measured.",
+    "rasraf": ("6VJJ holds RAS and RAF1's RAS-binding end in one crystal, so the step from the switch "
+               "to the relay is measured too."),
     "grb7tail": ("2L4K holds the GRB7 SH2 domain and a ten-residue piece of the HER2 tail "
                  "around phosphotyrosine 1139 in one experiment, so this docking is measured, "
                  "and it is the receptor's own tail, not a stand-in."),

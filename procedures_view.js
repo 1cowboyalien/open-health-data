@@ -27,7 +27,7 @@
   const LANES = P.lanes, LK = LANES.map(l => l.key);
   const LCOL = Object.fromEntries(LANES.map(l => [l.key, l.color || '#888']));
   const LMOM = Object.fromEntries(LANES.map(l => [l.key, l.moment || 'grey']));   // viewer moment colour names (red/orange/purple/green/grey)
-  const SPAL = ['#2a7fd4', '#d4572a', '#2aa876', '#a83fd0', '#d4a72a', '#d42a8a', '#4a5568'];
+  const SPAL = ['#2a7fd4', '#d4572a', '#2aa876', '#a83fd0', '#d4a72a', '#d42a8a', '#4a5568', '#1fa3b8', '#8a5a2b'];   // one per site in display.json (9 since the 2021 OB/GYN office and Cedars-Sinai visits)
   const SCOL = Object.fromEntries(P.sites.map((s, i) => [s.key, SPAL[i % SPAL.length]]));
   const SNAME = Object.fromEntries(P.sites.map(s => [s.key, s.short]));
   const BYEV = Object.fromEntries(P.events.map(e => [e.id, e]));

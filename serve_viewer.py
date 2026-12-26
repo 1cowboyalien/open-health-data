@@ -24,6 +24,8 @@ Usage:
   and GET /l02-cut/state = {"rw": false, rev, at, state} from local/l02cut/state.json (the model's settings, saved by a separate
   home server). Both may be links to files elsewhere. Read-only here: nothing is ever written, so the model shows those settings
   with its controls switched off and re-reads them every few seconds. /l02-cut/state is not logged (it is polled).
+- Signalling web (pathways_view.js): GET /pathway-web/ = local/pathways/page.html (a self-contained 3D page made outside
+  this repo: the mutated genes, the proteins two or more of them touch, and the lines between them). May be a link. Read-only.
 - Deep read (deepread_view.js): GET /deep-read/ = local/deepread/page.html (a self-contained page made outside this repo:
   the records before and after a deep read, as a web of topics and checked connections). May be a link to a file elsewhere. Read-only.
 - Photos (photo story panels, photos_view.js): GET /photos/thumb/<id>.jpg and /photos/web/<id>.(jpg|mov|mp4) from local/photos/ only
@@ -192,6 +194,9 @@ L02CUT_STATE = os.path.join(LOCAL, "l02cut", "state.json")
 # The deep read page (deepread_view.js): one self-contained page, read-only here.
 DEEPREAD_AT = "/deep-read"
 DEEPREAD_PAGE = os.path.join(LOCAL, "deepread", "page.html")
+# The signalling web page (pathways_view.js): one self-contained page, read-only here.
+PATHWAYS_AT = "/pathway-web"
+PATHWAYS_PAGE = os.path.join(LOCAL, "pathways", "page.html")
 SLIDES_SHIM = ("(function(){try{var u=new URL(location.href);if(u.searchParams.get('phone')==null){u.searchParams.set('phone','0');"
                "history.replaceState(history.state,'',u.pathname+u.search+u.hash)}}catch(e){}"
                "try{var S=Storage.prototype,g=S.getItem,s=S.setItem,r=S.removeItem,"
@@ -394,6 +399,17 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.isfile(DEEPREAD_PAGE):
             return self.send(404, {"error": "not found"})
         return self.send(200, open(DEEPREAD_PAGE, "rb").read(), "text/html; charset=utf-8",
+                         headers=(("X-Robots-Tag", "noindex, nofollow"),))
+
+    def pathways(self, sub):
+        """Signalling web page (pathways_view.js): the one page at /pathway-web/, read-only; 404 until
+        local/pathways/page.html exists."""
+        if sub == "":
+            self.send_response(301); self.send_header("Location", PATHWAYS_AT + "/")
+            self.send_header("Content-Length", "0"); self.end_headers(); return
+        if not os.path.isfile(PATHWAYS_PAGE):
+            return self.send(404, {"error": "not found"})
+        return self.send(200, open(PATHWAYS_PAGE, "rb").read(), "text/html; charset=utf-8",
                          headers=(("X-Robots-Tag", "noindex, nofollow"),))
 
     def media_file(self, rel):
@@ -599,6 +615,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.l02cut(path[len(L02CUT_AT):])
         if path in (DEEPREAD_AT, DEEPREAD_AT + "/"):   # deep read page, read-only
             return self.deepread(path[len(DEEPREAD_AT):])
+        if path in (PATHWAYS_AT, PATHWAYS_AT + "/"):   # signalling web page, read-only
+            return self.pathways(path[len(PATHWAYS_AT):])
         if path in ("/review", "/review/"):   # the review page's first address
             return self.review_moved()
         if path.startswith("/media/"):   # Media panel: videos, sound and preview pictures in local/media/{web,poster}/ only

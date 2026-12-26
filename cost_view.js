@@ -9,31 +9,42 @@
                    or column for that day's / month's lines with codes, price basis, flags and sources.
      cost:detail = "Costs · breakdown": totals by kind and hospital (bar = Blue estimate, solid part = posted rates), the price
                    flags (file errors, big gaps between hospitals), caveats, and every line with a search box.
-   Amount switch: Blue Cross estimate (allowed amount), sticker (gross charge), or a what-if amount when COST_DATA.whatif exists
+   Amount switch: real bills + estimates (when COST_DATA.best exists: per-line columns best, billed, set, best_basis), Blue Cross estimate (allowed amount), sticker (gross charge), or a what-if amount when COST_DATA.whatif exists
    (e.g. Medicare Advantage rates from a date; per-line column 'mc').
    It plugs into the same hooks as the MRD, imaging, procedure and DNA panels (MRD.isId/title/unit/h0/panel/refresh/section).
-   Data: COST_DATA = {built, cols:[...], lines:[[date,cat,fac,event,code,code_basis,qty,sticker,allowed,basis,flags,source,item,act_billed,act_allowed]],
-     cats:[{key,label,color}], facs:{key:label}, total:{sticker,allowed}, unpriced:{cat:n}, medicare:{date,label,short,text}, whatif:{key,from_,label,text}|null,
+   Data: COST_DATA = {built, cols:[...], lines:[[date,cat,fac,event,code,code_basis,qty,sticker,allowed,basis,flags,source,item,act_billed,act_allowed,mc,best,billed,set,best_basis]],
+     cats:[{key,label,color}], facs:{key:label}, total:{sticker,allowed}, unpriced:{cat:n}, medicare:{date,label,short,text}, whatif:{key,from_,label,text}|null, best:{text,basis:{key:text},family:{amount,text}}|null,
      basis:{key:text}, code_basis:{key:text}, caveats:[text], source} */
 (() => {
   const D = COST_DATA, IDT = 'cost:total', IDD = 'cost:detail';
   const C = Object.fromEntries(D.cols.map((c, i) => [c, i]));
   const L = D.lines.map(r => ({date: r[C.date], t: ms(r[C.date]), cat: r[C.cat], fac: r[C.fac], event: r[C.event], code: r[C.code],
-    cb: r[C.code_basis], qty: r[C.qty], st: r[C.sticker], al: r[C.allowed], mc: C.mc != null ? r[C.mc] : r[C.allowed], basis: r[C.basis], flags: r[C.flags], src: r[C.source], item: r[C.item]}));
-  const DONE = L.filter(x => x.cat !== 'planned'), PLAN = L.filter(x => x.cat === 'planned');
+    cb: r[C.code_basis], qty: r[C.qty], st: r[C.sticker], al: r[C.allowed], mc: C.mc != null ? r[C.mc] : r[C.allowed], basis: r[C.basis], flags: r[C.flags], src: r[C.source], item: r[C.item],
+    bk: C.best != null ? r[C.best] : 0, bl: C.billed != null ? r[C.billed] : 0, set: C.set != null ? r[C.set] : '', bb: C.best_basis != null ? r[C.best_basis] : ''}));
+  // set: 'b' = a line from a real bill (only in the 'real bills' amount), 'x' = an estimate that a real bill replaced (left out of it), '' = both
+  const ALL = L.filter(x => x.cat !== 'planned'), EST = ALL.filter(x => x.set !== 'b'), BKN = ALL.filter(x => x.set !== 'x'), HASB = !!D.best;
+  let DONE = EST;   // the lines of the amount in use (setMode)
+  const PLAN = L.filter(x => x.cat === 'planned');
   const CAT = Object.fromEntries(D.cats.map(c => [c.key, c]));
   const FACN = D.facs;
   const FPAL = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#6250d6', '#008300', '#e34948', '#7c8a99'];
-  const FACS = [...new Set(DONE.map(x => x.fac))].sort((a, b) => sumBy(DONE.filter(x => x.fac === b), 'al') - sumBy(DONE.filter(x => x.fac === a), 'al'));
+  const FACS = [...new Set(ALL.map(x => x.fac))].sort((a, b) => sumBy(EST.filter(x => x.fac === b), 'al') - sumBy(EST.filter(x => x.fac === a), 'al'));
   const FCOL = Object.fromEntries(FACS.map((f, i) => [f, FPAL[i % FPAL.length]]));
   const SURE = [{key: 'posted', label: 'Posted Blue rate', color: '#2a78d6'}, {key: 'ratio', label: "Hospital's usual discount", color: '#85b7eb'},
                 {key: 'borrowed', label: 'Borrowed from other hospitals', color: '#b4b2a9'},
                 {key: 'list price', label: 'Published list price (outside the hospitals)', color: '#c98500'},
                 {key: 'Medicare doctor fee', label: 'Medicare doctor fee schedule', color: '#6250d6'}];
-  const sureOf = x => x.basis === 'posted-percent' ? 'posted' : x.basis;
-  const PANELS = {[IDT]: {title: 'Costs · running total', unit: 'estimate from posted hospital prices', h0: 300},
+  const SUREB = [{key: 'paid', label: 'Real bill, real payment', color: '#1baf7a'}, {key: 'billed', label: 'Real bill, payment estimated', color: '#2a78d6'},
+                 {key: 'est', label: 'No bill on file: estimate', color: '#b4b2a9'}];
+  const sureOf = x => V.amt === 'bk' ? (x.set !== 'b' ? 'est' : x.bb === 'paid' ? 'paid' : 'billed') : x.basis === 'posted-percent' ? 'posted' : x.basis;
+  const solid = x => V.amt === 'bk' ? x.set === 'b' : sureOf(x) === 'posted';   // the firm part of a total: a real bill, or a posted rate
+  const PANELS = {[IDT]: {title: 'Costs · running total', unit: HASB ? 'real bills where on file, estimates for the rest' : 'estimate from posted hospital prices', h0: 300},
                   [IDD]: {title: 'Costs · breakdown', unit: 'by kind, hospital, flags and every line', h0: 420}};
   const V = Object.assign({amt: 'al', view: 'run', by: 'cat', off: [], pick: null, q: '', showAll: false}, store.get('cost.view', {}));
+  if (!V.v2) { V.amt = HASB ? 'bk' : V.amt; V.v2 = 1; }
+  if (V.amt === 'bk' && !HASB) V.amt = 'al';
+  const setMode = () => { DONE = V.amt === 'bk' ? BKN : EST; };
+  setMode();
   const save = () => store.set('cost.view', V);
   const BODIES = new Map();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -41,16 +52,17 @@
   const k$ = v => v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : v >= 1e4 ? '$' + Math.round(v / 1e3) + 'k' : v >= 1e3 ? '$' + (v / 1e3).toFixed(1) + 'k' : '$' + Math.round(v);
   const fd = d => new Date(ms(d)).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
   const fm = t => { const d = new Date(t); return MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear(); };
-  function sumBy(xs, k) { k = k || V.amt; return xs.reduce((s, x) => s + (k === 'al' ? x.al : k === 'mc' ? x.mc : x.st), 0); }
-  const val = x => V.amt === 'al' ? x.al : V.amt === 'mc' ? x.mc : x.st;
+  function sumBy(xs, k) { k = k || V.amt; return xs.reduce((s, x) => s + (k === 'al' ? x.al : k === 'mc' ? x.mc : k === 'bk' ? x.bk : k === 'bl' ? x.bl : x.st), 0); }
+  const val = x => V.amt === 'al' ? x.al : V.amt === 'mc' ? x.mc : V.amt === 'bk' ? x.bk : x.st;
   const groups = () => V.by === 'cat' ? D.cats.filter(c => DONE.some(x => x.cat === c.key && val(x) > 0)).map(c => ({key: c.key, label: c.label, color: c.color}))
     : V.by === 'fac' ? FACS.filter(f => DONE.some(x => x.fac === f && val(x) > 0)).map(f => ({key: f, label: FACN[f] || f, color: FCOL[f]}))
-    : SURE.filter(s => DONE.some(x => sureOf(x) === s.key && val(x) > 0));
+    : (V.amt === 'bk' ? SUREB : SURE).filter(s => DONE.some(x => sureOf(x) === s.key && val(x) > 0));
   const gkey = x => V.by === 'cat' ? x.cat : V.by === 'fac' ? x.fac : sureOf(x);
   const on = g => !V.off.includes(V.by + ':' + g);
   const WI = D.whatif || null;   // optional what-if amount per line (e.g. Medicare Advantage rates from a date)
   if (V.amt === 'mc' && !WI) V.amt = 'al';
-  const amtName = () => V.amt === 'al' ? 'Blue Cross estimate' : V.amt === 'mc' ? 'estimate with ' + WI.label : 'sticker price';
+  const amtName = () => V.amt === 'bk' ? 'real bills where on file, estimates for the rest' : V.amt === 'al' ? 'Blue Cross estimate' : V.amt === 'mc' ? 'estimate with ' + WI.label : 'sticker price';
+  const bkBtn = () => HASB ? [btn('Real bills + estimates', V.amt === 'bk', D.best.text, () => { V.amt = 'bk'; save(); redrawAll(); })] : [];
   const wiBtn = () => WI ? [btn(WI.label, V.amt === 'mc', WI.text, () => { V.amt = 'mc'; save(); redrawAll(); })] : [];
 
   if (!document.getElementById('costCss')) { const st = document.createElement('style'); st.id = 'costCss';
@@ -66,12 +78,12 @@
       '.cst-wrap{overflow:auto;max-width:100%}.cst-t{width:100%;border-collapse:collapse;font-size:12px}.cst-t th{text-align:left;font-weight:600;color:var(--ink2);font-size:11px;padding:3px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card)}' +
       '.cst-t td{padding:3px 6px;border-bottom:1px solid var(--line);vertical-align:top}.cst-t td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}' +
       '.cst-meter{position:relative;height:9px;min-width:90px;background:var(--bg);border-radius:2px;overflow:hidden}.cst-meter i{position:absolute;top:0;bottom:0;left:0}' +
-      '.cst-tag{display:inline-block;font-size:10px;padding:0 5px;border-radius:3px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}.cst-tag.posted{border-color:#2a78d6;color:#2a78d6}.cst-tag.ratio{border-color:#85b7eb}.cst-tag.borrowed{border-style:dashed}.cst-tag.unpriced{opacity:.6}' +
+      '.cst-tag{display:inline-block;font-size:10px;padding:0 5px;border-radius:3px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}.cst-tag.posted{border-color:#2a78d6;color:#2a78d6}.cst-tag.paid{border-color:#1baf7a;color:#128a5f}.cst-tag.ratio{border-color:#85b7eb}.cst-tag.borrowed{border-style:dashed}.cst-tag.unpriced{opacity:.6}' +
       '.cst-flag{color:#c2410c}.cst-note{font-size:11px;color:var(--muted);line-height:1.45;margin-top:6px}.cst-h{font-size:12.5px;font-weight:600;margin:10px 0 4px}';
     document.head.append(st); }
   const btn = (label, isOn, tip, fn) => { const b = document.createElement('button'); b.className = 'cst-b' + (isOn ? ' on' : ''); b.textContent = label; b.title = tip; b.onclick = fn; return b; };
   const lab = t => { const s = document.createElement('span'); s.className = 'cst-sub'; s.textContent = t; return s; };
-  const redrawAll = () => BODIES.forEach((b, id) => { if (b.isConnected) (id === IDT ? drawTotal : drawDetail)(id, b); });
+  const redrawAll = () => { setMode(); BODIES.forEach((b, id) => { if (b.isConnected) (id === IDT ? drawTotal : drawDetail)(id, b); }); };
 
   /* ---------- running totals ---------- */
   const days = () => { const m = new Map(); DONE.forEach(x => { if (!on(gkey(x))) return; const v = val(x); if (!v) return;
@@ -83,7 +95,7 @@
     body.innerHTML = '';
     const G = groups().filter(g => on(g.key)), D_ = days(), all = DONE.filter(x => on(gkey(x)));
     const total = sumBy(all), inWin = all.filter(x => x.t >= W.a && x.t <= W.b), before = cumAt(W.a - 1, all);
-    const posted = sumBy(all.filter(x => sureOf(x) === 'posted'));
+    const posted = sumBy(all.filter(solid)), bk = V.amt === 'bk';
     // header: hero number + small stats + switches
     const top = document.createElement('div'); top.className = 'cst-top';
     const hero = document.createElement('div'); hero.className = 'cst-hero';
@@ -94,21 +106,26 @@
     const restText = () => 'Running total, ' + amtName() + ', all care ' + fm(DONE[0].t) + ' – ' + fm(DONE[DONE.length - 1].t) + (V.off.length ? ' (some hidden)' : '');
     const stats = document.createElement('div'); stats.className = 'cst-stats';
     const stat = (b, t, tip) => { const s = document.createElement('div'); s.className = 'cst-stat'; s.title = tip || ''; s.innerHTML = '<b>' + esc(b) + '</b>' + esc(t); return s; };
-    stats.append(stat(k$(sumBy(DONE, 'st')), 'sticker prices', "What the hospitals' price lists charge before any discount"),
-      stat(k$(sumBy(DONE, 'al')), 'Blue Cross estimate', 'What the plan and family together would owe at the posted Blue Cross rates'),
-      stat(Math.round(100 * posted / Math.max(total, 1)) + '%', 'from posted rates', "Share of this total that uses the hospital's own posted Blue Cross rate; the rest is estimated"),
+    const pct = Math.round(100 * posted / Math.max(total, 1)) + '%';
+    if (bk) stats.append(stat(k$(sumBy(DONE, 'bl')), 'charged', 'Hospital charges before any discount: from the real bill where there is one, else the posted sticker price'),
+      stat(pct, 'backed by real bills', 'Share of this total that comes from a real bill. The rest has no bill on file and is estimated'),
+      stat(k$(sumBy(EST, 'al')), 'estimate alone', 'The same care priced only from posted hospital prices, without the bills'),
       stat(k$(sumBy(inWin)), 'in this time window', fm(W.a) + ' – ' + fm(W.b)),
-      ...(WI ? [stat((V.amt === 'mc' ? '−' : '') + k$(Math.abs(sumBy(DONE, 'al') - sumBy(DONE, 'mc'))), V.amt === 'mc' ? 'vs Blue Cross' : 'less if ' + WI.label.split(' (')[0], WI.text)] : []),
-      stat('?', "family's share", 'Not in any file: needs the plan\'s statements (deductible, coinsurance, out-of-pocket maximum)'));
+      ...(D.best.family ? [stat(usd(D.best.family.amount), 'family paid, on these bills', D.best.family.text)] : []));
+    else stats.append(stat(k$(sumBy(DONE, 'st')), 'sticker prices', "What the hospitals' price lists charge before any discount"),
+      stat(k$(sumBy(DONE, 'al')), 'Blue Cross estimate', 'What the plan and family together would owe at the posted Blue Cross rates'),
+      stat(pct, 'from posted rates', "Share of this total that uses the hospital's own posted Blue Cross rate; the rest is estimated"),
+      stat(k$(sumBy(inWin)), 'in this time window', fm(W.a) + ' – ' + fm(W.b)),
+      ...(WI ? [stat((V.amt === 'mc' ? '−' : '') + k$(Math.abs(sumBy(DONE, 'al') - sumBy(DONE, 'mc'))), V.amt === 'mc' ? 'vs Blue Cross' : 'less if ' + WI.label.split(' (')[0], WI.text)] : []));
     top.append(hero, stats); body.append(top);
     const bar = document.createElement('div'); bar.className = 'cst-bar';
-    bar.append(lab('Amount:'), btn('Blue Cross estimate', V.amt === 'al', 'Allowed amount at the posted Blue Cross rates', () => { V.amt = 'al'; save(); redrawAll(); }),
+    bar.append(lab('Amount:'), ...bkBtn(), btn('Blue Cross estimate', V.amt === 'al', 'Allowed amount at the posted Blue Cross rates', () => { V.amt = 'al'; save(); redrawAll(); }),
       btn('Sticker', V.amt === 'st', "Hospitals' gross charges before discounts", () => { V.amt = 'st'; save(); redrawAll(); }), ...wiBtn(),
       lab(' Show:'), btn('Running total', V.view === 'run', 'Running total since diagnosis', () => { V.view = 'run'; save(); redrawAll(); }),
       btn('By month', V.view === 'mon', 'What each month added', () => { V.view = 'mon'; save(); redrawAll(); }),
       lab(' Colour:'), btn('kind of care', V.by === 'cat', '', () => { V.by = 'cat'; save(); redrawAll(); }),
       btn('hospital', V.by === 'fac', '', () => { V.by = 'fac'; save(); redrawAll(); }),
-      btn('how sure', V.by === 'sure', 'Posted rate (fact) vs estimated', () => { V.by = 'sure'; save(); redrawAll(); }));
+      btn('how sure', V.by === 'sure', V.amt === 'bk' ? 'Real bill vs estimated' : 'Posted rate (fact) vs estimated', () => { V.by = 'sure'; save(); redrawAll(); }));
     body.append(bar);
     // chart
     const box = document.createElement('div'); box.style.cssText = 'position:relative;height:' + hOf(id, PANELS[id].h0) + 'px';
@@ -134,7 +151,7 @@
     }
     // biggest jumps in the window get a label (running total view)
     const jumps = V.view === 'run' ? D_.filter(d => d[0] >= W.a && d[0] <= W.b).map(d => ({t: d[0], xs: d[1], v: sumBy(d[1])})).sort((a, b) => b.v - a.v).slice(0, 5) : [];
-    const short = xs => { const c = {}; xs.forEach(x => { const k = x.cat === 'infusion drug' ? x.event.split(' ')[0].replace(/^fam-trastuzumab$/i, 'Enhertu') : x.cat === 'radiation' ? x.event.split(',')[0] : (CAT[x.cat] || {}).label || x.cat; c[k] = (c[k] || 0) + val(x); });
+    const short = xs => { const c = {}; xs.forEach(x => { const k = x.cat === 'infusion drug' ? x.event.replace(/^(Injection|Inj\.?),? /i, '').split(/[ ,(]/)[0].replace(/^fam-trastuzumab$/i, 'Enhertu') : x.cat === 'radiation' ? x.event.split(',')[0] : (CAT[x.cat] || {}).label || x.cat; c[k] = (c[k] || 0) + val(x); });
       return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0].replace(/^fam-trastuzumab deruxtecan/i, 'Enhertu').replace(/^(\w)/, s => s.toUpperCase()); };
     let hits = [];
     const layer = {id: 'costLayer', afterDatasetsDraw(c) {
@@ -168,7 +185,7 @@
         hits.push({x0: px - 4, x1: px + 4, y0: a.top, y1: a.top + 40, pri: 1, lines: [D.medicare.label, D.medicare.text]}); }
       PLAN.forEach(p => { if (p.t < W.a || p.t > W.b) return; const px = x.getPixelForValue(pos(p.t)), py = y.getPixelForValue(V.view === 'run' ? cumAt(W.b, all) : 0);
         ctx.strokeStyle = css('--ink2'); ctx.setLineDash([2, 3]); ctx.strokeRect(px - 5, py - 16, 10, 14); ctx.setLineDash([]);
-        hits.push({x0: px - 6, x1: px + 6, y0: py - 18, y1: py, pri: 1, lines: ['Planned ' + fd(p.date) + ': ' + p.event, 'Surgeon fee alone ' + usd(val(p)) + ' (' + amtName() + '); not in the total']}); });
+        hits.push({x0: px - 6, x1: px + 6, y0: py - 18, y1: py, pri: 1, lines: [fd(p.date) + ': ' + p.event, usd(V.amt === 'st' ? p.st : p.al) + '; not in the total']}); });
       // hover line + date
       if (hoverX != null) { const px = x.getPixelForValue(hoverX); if (px >= a.left && px <= a.right) { ctx.strokeStyle = css('--muted'); ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.setLineDash([]); } }
@@ -197,7 +214,7 @@
     body.append(lg);
     if (V.pick) body.append(pickCard());
     const note = document.createElement('div'); note.className = 'cst-note';
-    note.textContent = D.caveats[0] + ' ' + D.caveats[1] + ' Dashed purple line: ' + D.medicare.label + '.';
+    note.textContent = (V.amt === 'bk' ? D.best.text : D.caveats[0] + ' ' + D.caveats[1]) + ' Dashed purple line: ' + D.medicare.label + '.';
     body.append(note);
     // count up the big number when the panel opens
     const t0 = performance.now(), dur = 900, from = Math.max(0, total * .55);
@@ -221,13 +238,15 @@
     return box;
   }
   const tag = b => '<span class="cst-tag ' + esc(b === 'posted-percent' ? 'posted' : b === 'list price' ? 'list' : b === 'Medicare doctor fee' ? 'mdf' : b) + '" title="' + esc(D.basis[b] || '') + '">' + esc(b) + '</span>';
+  const billTag = x => '<span class="cst-tag ' + (x.bb === 'paid' ? 'paid' : 'posted') + '" title="' + esc((D.best.basis || {})[x.bb] || '') + '">' + (x.bb === 'paid' ? 'real bill' : 'real bill, ' + esc(x.bb)) + '</span>';
   function linesTable(xs, withDate, limit) {
     const rows = xs.slice(0, limit || 400);
-    return '<div class="cst-wrap" style="max-height:340px"><table class="cst-t"><tr>' + (withDate ? '<th>Date</th>' : '') + '<th>What (fact from the records)</th><th>Hospital</th><th>Code</th><th class="n">Sticker</th><th class="n">Blue est.</th>' + (V.amt === 'mc' ? '<th class="n">Medicare what-if</th>' : '') + '<th>Price from</th></tr>' +
+    return '<div class="cst-wrap" style="max-height:340px"><table class="cst-t"><tr>' + (withDate ? '<th>Date</th>' : '') + '<th>What (fact from the records)</th><th>Hospital</th><th>Code</th><th class="n">' + (V.amt === 'bk' ? 'Charged' : 'Sticker') + '</th><th class="n">' + (V.amt === 'bk' ? 'Paid or owed' : 'Blue est.') + '</th>' + (V.amt === 'mc' ? '<th class="n">Medicare what-if</th>' : '') + '<th>Price from</th></tr>' +
       rows.map(x => '<tr>' + (withDate ? '<td class="n">' + esc(x.date) + '</td>' : '') + '<td>' + esc(x.event) + (x.flags ? '<div class="cst-flag" style="font-size:10.5px">⚑ ' + esc(x.flags) + '</div>' : '') +
         '<div class="cst-sub" title="' + esc(x.src) + '">' + esc(x.item || '') + '</div></td><td>' + esc(FACN[x.fac] || x.fac) + '</td>' +
         '<td title="' + esc(D.code_basis[x.cb] || '') + '">' + esc(x.code || '—') + (x.qty && x.qty !== 1 ? ' ×' + x.qty : '') + '<div class="cst-sub">' + esc(x.cb) + '</div></td>' +
-        '<td class="n">' + (x.st ? usd(x.st) : '—') + '</td><td class="n">' + (x.al ? usd(x.al) : x.basis === 'in per diem' ? 'in day rate' : '—') + '</td>' + (V.amt === 'mc' ? '<td class="n">' + (x.mc !== x.al ? usd(x.mc) : '') + '</td>' : '') + '<td>' + tag(x.basis) + '</td></tr>').join('') +
+        (V.amt === 'bk' ? '<td class="n">' + (x.bl ? usd(x.bl) : '—') + '</td><td class="n">' + (x.bk ? usd(x.bk) : x.set !== 'b' && x.basis === 'in per diem' ? 'in day rate' : x.set === 'b' ? '$0' : '—') + '</td>' :
+          '<td class="n">' + (x.st ? usd(x.st) : '—') + '</td><td class="n">' + (x.al ? usd(x.al) : x.basis === 'in per diem' ? 'in day rate' : '—') + '</td>') + (V.amt === 'mc' ? '<td class="n">' + (x.mc !== x.al ? usd(x.mc) : '') + '</td>' : '') + '<td>' + (V.amt === 'bk' && x.set === 'b' ? billTag(x) : tag(x.basis)) + '</td></tr>').join('') +
       '</table></div>' + (xs.length > rows.length ? '<div class="cst-sub">' + (xs.length - rows.length) + ' more lines: narrow the search</div>' : '');
   }
 
@@ -235,15 +254,15 @@
   function drawDetail(id, body) {
     body.innerHTML = '';
     const bar = document.createElement('div'); bar.className = 'cst-bar';
-    bar.append(lab('Amount:'), btn('Blue Cross estimate', V.amt === 'al', '', () => { V.amt = 'al'; save(); redrawAll(); }),
+    bar.append(lab('Amount:'), ...bkBtn(), btn('Blue Cross estimate', V.amt === 'al', '', () => { V.amt = 'al'; save(); redrawAll(); }),
       btn('Sticker', V.amt === 'st', '', () => { V.amt = 'st'; save(); redrawAll(); }), ...wiBtn());
     body.append(bar);
     const table = (title, keyOf, labelOf) => {
       const m = new Map(); DONE.forEach(x => { const k = keyOf(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
-      const rows = [...m.entries()].map(([k, xs]) => ({k, xs, v: sumBy(xs), p: sumBy(xs.filter(x => sureOf(x) === 'posted'))})).sort((a, b) => b.v - a.v);
+      const rows = [...m.entries()].map(([k, xs]) => ({k, xs, v: sumBy(xs), p: sumBy(xs.filter(solid))})).sort((a, b) => b.v - a.v);
       const mx = Math.max(1, ...rows.map(r => r.v));
-      return '<div class="cst-h">' + esc(title) + '</div><div class="cst-wrap"><table class="cst-t"><tr><th>' + esc(title === 'By hospital' ? 'Hospital' : 'Kind of care') + '</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th><th style="min-width:110px">Posted rate (solid) vs estimated</th></tr>' +
-        rows.map(r => '<tr><td>' + esc(labelOf(r.k)) + '</td><td class="n">' + r.xs.length + '</td><td class="n">' + (r.v ? usd(r.v) : 'not priced') + '</td><td><div class="cst-meter" title="' + (r.v ? Math.round(100 * r.p / r.v) + '% from posted Blue rates' : '') + '">' +
+      return '<div class="cst-h">' + esc(title) + '</div><div class="cst-wrap"><table class="cst-t"><tr><th>' + esc(title === 'By hospital' ? 'Hospital' : 'Kind of care') + '</th><th class="n">Lines</th><th class="n">' + (V.amt === 'bk' ? 'Paid or owed' : V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th><th style="min-width:110px">' + (V.amt === 'bk' ? 'Real bill' : 'Posted rate') + ' (solid) vs estimated</th></tr>' +
+        rows.map(r => '<tr><td>' + esc(labelOf(r.k)) + '</td><td class="n">' + r.xs.length + '</td><td class="n">' + (r.v ? usd(r.v) : 'not priced') + '</td><td><div class="cst-meter" title="' + (r.v ? Math.round(100 * r.p / r.v) + (V.amt === 'bk' ? '% from real bills' : '% from posted Blue rates') : '') + '">' +
           '<i style="width:' + (100 * r.v / mx) + '%;background:#85b7eb"></i><i style="width:' + (100 * r.p / mx) + '%;background:#2a78d6"></i></div></td></tr>').join('') + '</table></div>'; };
     const sec = document.createElement('div');
     sec.innerHTML = table('By kind of care', x => x.cat, k => (CAT[k] || {}).label || k) + table('By hospital', x => x.fac, k => FACN[k] || k);
@@ -254,10 +273,10 @@
       const k = x.fac + '|' + x.code + '|' + f; if (!fl.has(k)) fl.set(k, {x, f, n: 0, v: 0}); const o = fl.get(k); o.n++; o.v += val(x); }));
     const F = [...fl.values()].sort((a, b) => b.v - a.v);
     const fd_ = document.createElement('div');
-    fd_.innerHTML = '<div class="cst-h">⚑ Flags: problems and big differences in the posted prices (' + F.length + ')</div><div class="cst-wrap" style="max-height:260px"><table class="cst-t"><tr><th>Hospital</th><th>Item</th><th>Flag</th><th class="n">Lines</th><th class="n">' + (V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th></tr>' +
+    fd_.innerHTML = '<div class="cst-h">⚑ Flags: problems and big differences in the posted prices (' + F.length + ')</div><div class="cst-wrap" style="max-height:260px"><table class="cst-t"><tr><th>Hospital</th><th>Item</th><th>Flag</th><th class="n">Lines</th><th class="n">' + (V.amt === 'bk' ? 'Paid or owed' : V.amt === 'al' ? 'Blue est.' : V.amt === 'mc' ? 'Medicare what-if' : 'Sticker') + '</th></tr>' +
       F.map(o => '<tr><td>' + esc(FACN[o.x.fac] || o.x.fac) + '</td><td>' + esc(o.x.code) + ' <span class="cst-sub">' + esc(o.x.item) + '</span></td><td class="cst-flag">' + esc(o.f) + '</td><td class="n">' + o.n + '</td><td class="n">' + usd(o.v) + '</td></tr>').join('') + '</table></div>' +
       '<div class="cst-card"><b>' + esc(D.medicare.label) + '.</b> ' + esc(D.medicare.text) + '</div>' +
-      '<div class="cst-note">' + D.caveats.map(esc).join('<br>') + '<br>How sure each price is: ' + Object.entries(D.basis).map(([k, t]) => tag(k) + ' ' + esc(t)).join(' · ') +
+      '<div class="cst-note">' + (HASB ? esc(D.best.text) + '<br>' : '') + D.caveats.map(esc).join('<br>') + '<br>How sure each price is: ' + Object.entries(D.basis).map(([k, t]) => tag(k) + ' ' + esc(t)).join(' · ') +
       '<br>Source: ' + esc(D.source) + ' (built ' + esc(D.built) + ')</div>';
     body.append(fd_);
     // every line with a search box
@@ -266,7 +285,7 @@
     inp.style.cssText = 'width:100%;max-width:360px;font-size:12px;padding:3px 6px;margin-bottom:4px';
     const out = document.createElement('div');
     const show = () => { const q = inp.value.trim().toLowerCase(); V.q = inp.value; save();
-      const xs = DONE.filter(x => !q || [x.date, x.event, x.code, FACN[x.fac], x.basis, x.cb, x.flags, x.item, (CAT[x.cat] || {}).label].join(' ').toLowerCase().includes(q));
+      const xs = DONE.filter(x => !q || [x.date, x.event, x.code, FACN[x.fac], x.basis, x.set === 'b' ? 'real bill' : '', x.cb, x.flags, x.item, (CAT[x.cat] || {}).label].join(' ').toLowerCase().includes(q));
       out.innerHTML = '<div class="cst-sub">' + xs.length + ' lines · ' + usd(sumBy(xs)) + ' ' + amtName() + '</div>' + linesTable(xs, true, 250); };
     inp.oninput = show; body.append(h, inp, out); show();
   }
@@ -286,7 +305,7 @@
     o.section(el, q);
     const hay = ('costs cost money price prices bill bills billing insurance blue cross medicare dollars total spending ' + D.cats.map(c => c.label).join(' ') + ' ' + Object.values(FACN).join(' ')).toLowerCase();
     if (q && !hay.includes(q)) return;
-    const SEC = section(el, 'cost', 'Costs', k$(sumBy(DONE, 'al')) + ' est.', false, 'sec', q), s0 = SEC.firstChild;
+    const SEC = section(el, 'cost', 'Costs', k$(HASB ? sumBy(BKN, 'bk') : sumBy(EST, 'al')) + (HASB ? '' : ' est.'), false, 'sec', q), s0 = SEC.firstChild;
     panelBtns(SEC, 'Costs panel', 'grp:cost', [IDT, IDD], 'Costs');
     const row = (id, label, count, tip) => { const d = document.createElement('div'); d.className = 't';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sel.includes(id); cb.setAttribute('aria-label', 'Show ' + label);
@@ -294,7 +313,7 @@
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = label; nm.title = tip;
       const n = document.createElement('span'); n.className = 'n'; n.textContent = count;
       d.append(cb, nm, onlyBtn('Show only ' + label + ' (deselect the others)', () => onlyLab('id:' + id, [id], label), soloLab && soloLab.key === 'id:' + id), n); d.onclick = () => { cb.checked = !cb.checked; setLabSel([id], cb.checked); }; return d; };
-    SEC.append(row(IDT, 'Running total', k$(sumBy(DONE, 'al')), 'The running total of care costs since diagnosis on the time axis'),
+    SEC.append(row(IDT, 'Running total', k$(HASB ? sumBy(BKN, 'bk') : sumBy(EST, 'al')), 'The running total of care costs since diagnosis on the time axis'),
       row(IDD, 'Breakdown, flags and every line', DONE.length + ' lines', 'Totals by kind and hospital, price flags, caveats and every line'));
   };
 
